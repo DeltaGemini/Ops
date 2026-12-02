@@ -86,10 +86,15 @@ def temp_max(node: NodeRow, sensor: dict[str, Any] | None) -> tuple[float, str]:
     prefs = node.prefs or {}
     if prefs.get("temp_max"):
         return float(prefs["temp_max"]), "set"
-    if sensor and sensor.get("max"):
-        return float(sensor["max"]), "sensor"
     arch = ((node.snapshot or {}).get("host") or {}).get("arch", "")
-    return DEFAULT_TEMP_MAX.get(arch, FALLBACK_TEMP_MAX), "default"
+    default = DEFAULT_TEMP_MAX.get(arch)
+    if sensor and sensor.get("max"):
+        reported = float(sensor["max"])
+        # Single-board computers often report a shutdown point (for example
+        # 110 °C on a Raspberry Pi) well above where they start throttling.
+        if default is None or reported <= default:
+            return reported, "sensor"
+    return default or FALLBACK_TEMP_MAX, "default"
 
 
 def fan_max(db: Database, node: NodeRow, fan: dict[str, Any]) -> tuple[float | None, str]:

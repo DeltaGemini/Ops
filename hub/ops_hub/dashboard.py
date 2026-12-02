@@ -53,7 +53,7 @@ def build_nodes(state: HubState, now: float | None = None, with_widgets: bool = 
                         if service
                         else None
                     ),
-                    "url": container_url(c, address),
+                    "url": container_url(c, address, service),
                 }
             )
             if with_widgets:

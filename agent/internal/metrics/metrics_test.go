@@ -75,6 +75,41 @@ func TestGlancesV4(t *testing.T) {
 	}
 }
 
+func TestFilterDisksGlancesInContainer(t *testing.T) {
+	// Glances in Docker with the host root at /mnt/root: Docker's file mounts
+	// come first and share the root device.
+	in := []glancesFS{
+		{Device: "/dev/sda2", FSType: "ext4", Mount: "/etc/hostname", Size: 100, Used: 20, Percent: 20},
+		{Device: "/dev/sda2", FSType: "ext4", Mount: "/etc/hosts", Size: 100, Used: 20, Percent: 20},
+		{Device: "/dev/sda1", FSType: "vfat", Mount: "/mnt/root/boot/firmware", Size: 10, Used: 1, Percent: 10},
+		{Device: "/dev/sda2", FSType: "ext4", Mount: "/mnt/root", Size: 100, Used: 20, Percent: 20},
+		{Device: "/dev/sdb1", FSType: "ext4", Mount: "/mnt/root/srv/data", Size: 900, Used: 800, Percent: 88.9},
+		{Device: "/dev/sdb1", FSType: "ext4", Mount: "/mnt/root/var/lib/docker", Size: 900, Used: 800, Percent: 88.9},
+		{Device: "/dev/sdc1", FSType: "ext4", Mount: "/etc/resolv.conf", Size: 50, Used: 5, Percent: 10},
+	}
+	got := filterDisks(in)
+	want := []string{"/", "/boot/firmware", "/etc/resolv.conf", "/srv/data"}
+	if len(got) != len(want) {
+		t.Fatalf("disks: %+v", got)
+	}
+	for i, w := range want {
+		if got[i].Mount != w {
+			t.Fatalf("disk %d: got %q, want %q (%+v)", i, got[i].Mount, w, got)
+		}
+	}
+}
+
+func TestHostMount(t *testing.T) {
+	for in, want := range map[string]string{
+		"/rootfs": "/", "/rootfs/srv/x": "/srv/x", "/hostfs/boot": "/boot",
+		"/mnt/root": "/", "/mnt/rootless": "/mnt/rootless", "/srv/data": "/srv/data", "/host": "/",
+	} {
+		if got := hostMount(in); got != want {
+			t.Errorf("hostMount(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestGlancesFallsBackToV3(t *testing.T) {
 	srv := fakeGlances("3", `[]`)
 	defer srv.Close()

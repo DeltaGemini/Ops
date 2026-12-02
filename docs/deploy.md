@@ -43,7 +43,7 @@ writing files by hand.
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.1.0
+    image: ghcr.io/OWNER/ops-hub:0.1.1
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -104,7 +104,7 @@ services:
       - "127.0.0.1:2375:2375"   # reachable from this host only
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.1.0
+    image: ghcr.io/OWNER/ops-agent:0.1.1
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
@@ -196,6 +196,17 @@ in web server mode (`glances -w`, port 61208). Check it answers:
 curl -s http://127.0.0.1:61208/api/4/sensors
 ```
 
+If Glances runs in a container with the host's root mounted at `/rootfs`,
+`/hostfs`, `/host` or `/mnt/root`, the agent shows host paths (`/srv/data`
+rather than `/mnt/root/srv/data`) and hides the files Docker mounts into
+every container (`/etc/hostname` and friends). Nodes without temperature or
+fan sensors chart CPU and memory use instead.
+
+Single-board computers often report a shutdown point (110 °C on a Raspberry
+Pi) rather than where they throttle, so on arm the temperature scale stops at
+85 °C unless the sensor reports something lower or you set it in **Chart
+settings**.
+
 For a sensor Glances can't see, such as a fan driven by its own controller,
 add a custom source. Each one is a `GET` to a JSON endpoint and a dot path to
 one number in the reply:
@@ -280,3 +291,11 @@ Agent:
 
 Container labels Ops reads: `ops.name` (tile title), `ops.url` (link),
 `ops.widget` (service type, for images it does not recognise).
+
+Without `ops.url`, the link (and the "Not responding" check) uses the node's
+address and a published port: the service's known web port if Ops recognises
+the image, otherwise container port 80, then a TLS port (443, 8443, 9443),
+then the lowest other port. Ports published only on `127.0.0.1` or `::1` are
+skipped, and services without a web UI (Tailscale, Watchtower, the socket
+proxy, MQTT brokers) get no link and no check. If a tile still points at the
+wrong port, set its address with the key button or an `ops.url` label.
