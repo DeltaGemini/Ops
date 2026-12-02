@@ -50,7 +50,7 @@ def health() -> dict[str, str]:
 @router.get("/hub", tags=["hub"])
 def get_hub(state: HubState = Depends(get_state)) -> dict[str, Any]:
     """Role and term of this hub, so clients can find the primary."""
-    return hub_info(state)
+    return hub_info(state, detail=False)
 
 
 # --- auth -----------------------------------------------------------------
@@ -175,7 +175,7 @@ def outages(
 @router.get("/alerts", tags=["alerts"], dependencies=[Depends(require_admin)])
 def alerts(state: HubState = Depends(get_state)) -> dict[str, Any]:
     return {
-        "live": build_alerts(build_nodes(state)),
+        "live": build_alerts(build_nodes(state), hub_info(state)),
         "ntfy": {"configured": state.notifier.configured, "server": state.notifier.server},
         "sends_alerts": state.settings.writable,
     }

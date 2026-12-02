@@ -10,18 +10,48 @@ from typing import Any
 from . import __version__
 from .discovery import container_url, service_for
 from .metrics import primary_temp, temp_max
+from .replication import peer_timeout
 from .state import HubState
 from .themes import DEFAULT_THEME
 
 
-def hub_info(state: HubState) -> dict[str, Any]:
-    return {
+def peer_status(state: HubState, now: float | None = None) -> list[dict[str, Any]]:
+    """Primary: the standby hubs allowed to copy the database, and whether
+    they still do."""
+    now = time.time() if now is None else now
+    out = []
+    for p in state.db.list_peers():
+        interval = p["info"].get("interval") or 60
+        seen = p["last_seen"]
+        out.append(
+            {
+                "name": p["info"].get("hub_name") or p["name"],
+                "peer": p["name"],
+                "last_copy_at": seen,
+                "interval": interval,
+                "online": seen is not None and now - seen < peer_timeout(interval, state.settings.offline_after),
+            }
+        )
+    return out
+
+
+def hub_info(state: HubState, detail: bool = True) -> dict[str, Any]:
+    """This hub's role. With `detail` (logged-in callers only), also how the
+    other hub is doing, which includes addresses and error messages."""
+    info: dict[str, Any] = {
         "name": state.settings.hub_name,
         "role": state.settings.role,
         "term": state.db.term,
         "writable": state.settings.writable,
         "version": __version__,
     }
+    if not detail:
+        return info
+    if state.replicator is not None:
+        info["primary"] = state.replicator.status()
+    else:
+        info["standbys"] = peer_status(state)
+    return info
 
 
 def container_key(node: str, name: str) -> str:
@@ -108,9 +138,26 @@ def widget_view(container: dict[str, Any], configs: dict[str, Any], cache: dict[
     }
 
 
-def build_alerts(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def build_alerts(nodes: list[dict[str, Any]], hub: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Live problems for the header badge and the top of the Alerts page."""
     alerts = []
+    hub = hub or {}
+    primary = hub.get("primary")
+    if primary and not primary["reachable"]:
+        alerts.append(
+            {
+                "kind": "primary_unreachable",
+                "severity": "critical",
+                "node": primary.get("name") or "primary",
+                "since": primary.get("last_copy_at"),
+                "error": primary.get("error"),
+            }
+        )
+    for p in hub.get("standbys") or []:
+        if p["last_copy_at"] is not None and not p["online"]:
+            alerts.append(
+                {"kind": "standby_offline", "severity": "warning", "node": p["name"], "since": p["last_copy_at"]}
+            )
     for n in nodes:
         if not n["online"]:
             since = (n["outages"]["open"] or {}).get("started_at") or n["last_seen"]
@@ -125,11 +172,12 @@ def build_alerts(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def build_dashboard(state: HubState) -> dict[str, Any]:
     nodes = build_nodes(state)
+    hub = hub_info(state)
     return {
-        "hub": hub_info(state),
+        "hub": hub,
         "generated_at": time.time(),
         "nodes": nodes,
-        "alerts": build_alerts(nodes),
+        "alerts": build_alerts(nodes, hub),
         "layout": state.db.get_setting("layout") or {"version": 1, "groups": [], "hidden": [], "overrides": {}},
         "theme": state.db.get_setting("theme") or DEFAULT_THEME,
     }

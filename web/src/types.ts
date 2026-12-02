@@ -1,12 +1,34 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Shapes returned by the hub API (/api/v1).
 
+/** On a standby: how copying the primary's database is going. */
+export interface PrimaryStatus {
+  name: string | null;
+  url: string | null;
+  last_copy_at: number | null;
+  last_attempt_at: number | null;
+  error: string | null;
+  interval: number;
+  reachable: boolean;
+}
+
+/** On a primary: a standby allowed to copy the database. */
+export interface StandbyStatus {
+  name: string;
+  peer: string;
+  last_copy_at: number | null;
+  interval: number;
+  online: boolean;
+}
+
 export interface HubInfo {
   name: string;
   role: "primary" | "standby";
   term: number;
   writable: boolean;
   version: string;
+  primary?: PrimaryStatus;
+  standbys?: StandbyStatus[];
 }
 
 export interface Port {
@@ -111,12 +133,13 @@ export interface NodePrefs {
 export type MaxSource = "set" | "sensor" | "source" | "default" | "highest_seen";
 
 export interface Alert {
-  kind: "offline" | "hot";
+  kind: "offline" | "hot" | "primary_unreachable" | "standby_offline";
   severity: "critical" | "warning";
   node: string;
   since?: number | null;
   value?: number;
   max?: number;
+  error?: string | null;
 }
 
 export type Point = [number, number];

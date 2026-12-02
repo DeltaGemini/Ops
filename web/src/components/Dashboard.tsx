@@ -119,11 +119,7 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
 
   return (
     <main className={`page${editing ? " editing" : ""}`}>
-      {!data.hub.writable && (
-        <div className="banner" data-tone="warning" role="status">
-          This is the standby hub. It mirrors the primary and is read-only.
-        </div>
-      )}
+      <HubBanners hub={data.hub} />
       {offline.map((n) => (
         <div key={n.name} className="banner" data-tone="critical" role="status">
           {n.name} is offline (last seen {ago(n.last_seen)}). Its tiles show the last known data.
@@ -400,5 +396,50 @@ function SortableTile({ item, layout, editing, hidden, writable, onToggleHidden,
         }
       />
     </div>
+  );
+}
+
+/** What the other hub is doing: on a standby, the primary it copies; on a
+ * primary, any standby that has stopped copying. */
+function HubBanners({ hub }: { hub: DashboardData["hub"] }) {
+  const p = hub.primary;
+  if (p) {
+    const primaryName = p.name ?? "the primary";
+    if (!p.reachable) {
+      return (
+        <div className="banner" data-tone="critical" role="status">
+          This standby can't reach {primaryName}
+          {p.last_copy_at ? ` (last copy ${ago(p.last_copy_at)})` : ""}. It shows what agents report to it directly. Nothing can
+          be changed until {primaryName} is back.
+          {p.error && <span className="banner-detail">{p.error}</span>}
+        </div>
+      );
+    }
+    return (
+      <div className="banner" data-tone="warning" role="status">
+        This is the standby hub. It mirrors {primaryName} and is read-only
+        {p.last_copy_at ? ` (last copy ${ago(p.last_copy_at)})` : " (waiting for the first copy)"}. Make changes on{" "}
+        {primaryName}.
+      </div>
+    );
+  }
+  if (!hub.writable) {
+    return (
+      <div className="banner" data-tone="warning" role="status">
+        This is the standby hub. It mirrors the primary and is read-only.
+      </div>
+    );
+  }
+  return (
+    <>
+      {(hub.standbys ?? [])
+        .filter((s) => s.last_copy_at !== null && !s.online)
+        .map((s) => (
+          <div key={s.peer} className="banner" data-tone="warning" role="status">
+            Standby hub {s.name} hasn't copied this hub's database since {ago(s.last_copy_at)}. If this hub fails, the
+            standby's view will be out of date.
+          </div>
+        ))}
+    </>
   );
 }

@@ -10,7 +10,15 @@ interface Props {
 
 function alertText(a: Alert): string {
   if (a.kind === "offline") return `${a.node} is offline${a.since ? ` since ${ago(a.since)}` : ""}`;
+  if (a.kind === "primary_unreachable")
+    return `Primary hub ${a.node} is unreachable${a.since ? `; last copy ${ago(a.since)}` : ""}${a.error ? ` (${a.error})` : ""}`;
+  if (a.kind === "standby_offline") return `Standby hub ${a.node} hasn't copied the database since ${ago(a.since ?? null)}`;
   return `${a.node} is running hot: ${Math.round(a.value ?? 0)} °C of ${Math.round(a.max ?? 0)} °C`;
+}
+
+/** Hub outages are recorded as "hub:NAME". */
+function outageName(node: string): string {
+  return node.startsWith("hub:") ? `${node.slice(4)} (hub)` : node;
 }
 
 const NETWORK: Record<string, string> = {
@@ -114,6 +122,11 @@ export function AlertsPage({ data }: Props) {
             {data.nodes.map((n) => (
               <option key={n.name}>{n.name}</option>
             ))}
+            {[...new Set((outages ?? []).map((o) => o.node).filter((n) => n.startsWith("hub:")))].map((n) => (
+              <option key={n} value={n}>
+                {outageName(n)}
+              </option>
+            ))}
           </select>
         </div>
         {outages === null ? (
@@ -134,11 +147,15 @@ export function AlertsPage({ data }: Props) {
               <tbody>
                 {shown.map((o) => (
                   <tr key={o.id} data-open={o.ended_at === null || undefined}>
-                    <td>{o.node}</td>
+                    <td>{outageName(o.node)}</td>
                     <td>{clock(o.started_at)}</td>
                     <td>{o.ended_at ? duration(o.ended_at - o.started_at) : "ongoing"}</td>
                     <td>
-                      {o.source === "hub" ? "hub (lost contact)" : `node (${NETWORK[o.local_network ?? "unknown"]})`}
+                      {o.node.startsWith("hub:")
+                        ? "the other hub (lost contact)"
+                        : o.source === "hub"
+                          ? "hub (lost contact)"
+                          : `node (${NETWORK[o.local_network ?? "unknown"]})`}
                     </td>
                   </tr>
                 ))}

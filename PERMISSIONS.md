@@ -3,9 +3,8 @@
 Everything each Ops component is allowed to do. Every pull request that
 changes what a component can access must update this file in the same PR.
 
-Status: **phase 2** (hub, agent, dashboard, node health, service widgets,
-alerts). Components not built yet are
-marked as such.
+Status: **phase 3** (hub, agent, dashboard, node health, service widgets,
+alerts, standby hub). Components not built yet are marked as such.
 
 ## Agent
 
@@ -49,6 +48,10 @@ Runs on every node. **Read-only**: it never changes anything on the node.
 - **Host commands run:** none.
 - **Runs as:** a non-root user (uid 65532 in the image).
 - **Listening ports:** none. The agent only connects out to a hub.
+- **Hub fallback:** hubs are tried in the order listed in `OPS_HUB_URLS`.
+  While connected to a later one (the standby), the agent opens a TLS
+  connection to each earlier hub once a minute, checks its pinned
+  certificate, sends nothing and closes it; when one answers, it moves back.
 
 ## Executor
 
@@ -68,22 +71,27 @@ service.
     LAN or a VPN; put a TLS reverse proxy in front if you need HTTPS.
   - agent endpoint: `8443/tcp`, TLS with a self-signed certificate that
     agents pin by fingerprint (`OPS_AGENT_LISTEN`). It serves only
-    `/agent/v1/connect`.
+    `/agent/v1/connect` and, on the primary, `/peer/v1/replica` (below).
 - **Docker socket and root:** none. The hub never touches Docker and runs as a
   non-root user (uid 10001 in the image).
 - **Data directory** (`OPS_DATA_DIR`, `/data` in the image):
   - `ops.db`: SQLite database: layout, theme, nodes and their chart
     settings, last snapshot and metrics per node, metrics history (every
     sample for 48 hours, 5-minute averages for 30 days), outage history
-    (one year), widget settings, term number.
+    (one year), widget settings, registered standby hubs, term number. On a
+    standby this file is the latest copy of the primary's, replaced about
+    once a minute.
+  - `local.db` (standby only): what agents reported to the standby
+    directly, and when it couldn't reach the primary. Merged into each
+    fresh copy, so nothing agents say to the standby is lost.
   - `widget-secrets.key`: the key that encrypts widget credentials (mode
     0600), created on first start unless `OPS_SECRET_KEY_FILE` names a file
     you provide.
   - `session.key`: random key that signs login sessions (mode 0600).
   - `agent-tls.key` / `agent-tls.crt`: the agent endpoint's key (mode 0600)
     and certificate.
-- **Stored hashed:** node agent keys (SHA-256). The plain key is shown once
-  when a node is added and never stored.
+- **Stored hashed:** node agent keys and standby peer keys (SHA-256). The
+  plain key is shown once when it is issued and never stored.
 - **Stored encrypted:** service widget credentials (API keys; AdGuard Home
   username and password), with Fernet (AES-128-CBC and HMAC-SHA256) using
   the widget secrets key above. The API never returns them, only whether a
@@ -91,7 +99,24 @@ service.
   elsewhere; a standby hub needs the same file.
 - **Secrets read:** the admin password (`OPS_ADMIN_PASSWORD_FILE`), the ntfy
   access token if any (`OPS_NTFY_TOKEN_FILE`, read for each alert, never
-  logged), and the widget secrets key (`OPS_SECRET_KEY_FILE`).
+  logged), the widget secrets key (`OPS_SECRET_KEY_FILE`) and, on a
+  standby, its peer key (`OPS_PEER_KEY_FILE`).
+- **Database copies (primary → standby):** the primary serves
+  `GET /peer/v1/replica` on its agent endpoint to hubs registered with
+  `ops-hub add-peer`, each with its own key. The reply is the **whole
+  database**: everything listed under `ops.db` above, including node key
+  hashes (so the standby can accept agents) and widget credentials, still
+  encrypted (the standby needs the same widget secrets key to use them). It
+  never includes the admin password, the session key, the widget secrets key
+  or the TLS key, which are files outside the database. The copy is made
+  with SQLite's backup API in memory (nothing written to disk), compressed,
+  and at most one request per peer every 10 s is served. A standby never
+  serves copies.
+- **Standby → primary:** every `OPS_REPLICA_INTERVAL` seconds (default 60),
+  the standby connects to `OPS_PRIMARY_URL`, checks the certificate against
+  `OPS_PRIMARY_FINGERPRINT` **before** sending its key, downloads the copy,
+  checks its integrity and schema, merges its local data in, and swaps it in
+  atomically. It sends nothing else to the primary and never writes to it.
 - **Service widgets:** every minute the hub sends `GET` requests to each
   running, discovered service on an online node, at its discovered address
   or the address set on its tile. Without credentials it only checks the
@@ -109,12 +134,16 @@ service.
   "accept a self-signed certificate" switch is on.
 - **Alerts:** a primary hub posts to ntfy (`OPS_NTFY_URL`, `OPS_NTFY_TOPIC`)
   when a node goes offline for about a minute, comes back, or runs within
-  5 % of its temperature maximum, and when you press "Send a test alert". A
-  standby records outages but sends nothing.
+  5 % of its temperature maximum, when its standby stops copying the
+  database, and when you press "Send a test alert". A standby posts only
+  when it can't reach the primary, and when the primary is back.
 - **Login:** one local admin. Sessions are signed, `HttpOnly`,
   `SameSite=Strict` cookies valid for 30 days. Repeated failed logins lock the
   client out for 60 s.
-- **A standby hub** serves everything read-only and refuses every change.
+- **A standby hub** serves everything read-only and refuses every change,
+  including the node and peer commands of `ops-hub` (run those on the
+  primary). Service widgets are still checked from the standby, so its tiles
+  stay live.
 
 ## Scanner worker
 
@@ -127,12 +156,13 @@ _Not built yet (phase 6)._
 
 | Component | Destination | Purpose |
 |---|---|---|
-| Agent | the hubs listed in `OPS_HUB_URLS` | report status (WebSocket over TLS) |
+| Agent | the hubs listed in `OPS_HUB_URLS` | report status (WebSocket over TLS); while on a later hub, a TLS handshake with each earlier one every minute |
 | Agent | the Docker socket proxy (`OPS_DOCKER_HOST`, normally `127.0.0.1`) | read containers |
 | Agent | Glances (`OPS_GLANCES_URL`, normally `127.0.0.1`) | read host metrics |
 | Agent | each URL in `OPS_METRIC_SOURCES` | read one sensor value each |
 | Hub | each discovered service's address on your network | service widgets (reachability, and stats once credentials are set) |
 | Hub | your ntfy server (`OPS_NTFY_URL`), if configured | alerts |
+| Standby hub | the primary's agent endpoint (`OPS_PRIMARY_URL`) | copy the database (TLS, pinned) |
 | Web UI | the hub it was loaded from | API calls; no third-party scripts, fonts or images (the console theme's font is bundled) |
 
 ## What Ops never does

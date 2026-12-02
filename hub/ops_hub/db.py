@@ -8,8 +8,10 @@ light enough for a Raspberry Pi.
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -19,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -70,6 +72,15 @@ CREATE TABLE IF NOT EXISTS outages (
     local_network TEXT
 );
 CREATE INDEX IF NOT EXISTS outages_node ON outages (node, started_at);
+-- Other hubs allowed to copy this hub's database (the standby). Keys are
+-- stored only as a hash.
+CREATE TABLE IF NOT EXISTS peers (
+    name       TEXT PRIMARY KEY,
+    key_hash   TEXT NOT NULL UNIQUE,
+    created_at REAL NOT NULL,
+    last_seen  REAL,
+    info       TEXT
+);
 -- Per-tile widget settings. `secret` is encrypted (see secretbox.py).
 CREATE TABLE IF NOT EXISTS widget_config (
     item         TEXT PRIMARY KEY,
@@ -106,14 +117,30 @@ class NodeRow:
     prefs: dict[str, Any] | None = None
 
 
+class SchemaTooNew(RuntimeError):
+    """The database was written by a newer version of Ops."""
+
+
+def schema_version_of(path: Path | str) -> int:
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        row = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
+        return int(row[0]) if row else 1
+    finally:
+        conn.close()
+
+
 class Database:
     def __init__(self, path: Path | str):
         self.path = str(path)
         if self.path != ":memory:":
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._open()
+
+    def _open(self) -> None:
         self._conn = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
         self._conn.row_factory = sqlite3.Row
-        self._lock = threading.RLock()
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA foreign_keys=ON")
@@ -122,9 +149,11 @@ class Database:
             for column, kind in _NODE_COLUMNS.items():
                 if column not in have:
                     self._conn.execute(f"ALTER TABLE nodes ADD COLUMN {column} {kind}")
-            if self.get_meta("schema_version") is None:
-                self.set_meta("schema_version", str(SCHEMA_VERSION))
-            elif int(self.get_meta("schema_version") or 1) < SCHEMA_VERSION:
+            version = self.get_meta("schema_version")
+            if version is not None and int(version) > SCHEMA_VERSION:
+                self._conn.close()
+                raise SchemaTooNew(f"database schema {version} is newer than this Ops ({SCHEMA_VERSION})")
+            if version is None or int(version) < SCHEMA_VERSION:
                 self.set_meta("schema_version", str(SCHEMA_VERSION))
             if self.get_meta("term") is None:
                 self.set_meta("term", "1")
@@ -132,6 +161,85 @@ class Database:
     def close(self) -> None:
         with self._lock:
             self._conn.close()
+
+    # --- replication -------------------------------------------------------
+
+    def snapshot(self) -> bytes:
+        """A consistent copy of the whole database, gzip-compressed.
+
+        Uses SQLite's online backup API into memory, so nothing is written
+        to disk (kind to SD cards) and writers wait only for the copy.
+        """
+        mem = sqlite3.connect(":memory:")
+        try:
+            with self._lock:
+                self._conn.backup(mem)
+            return gzip.compress(mem.serialize(), compresslevel=1)
+        finally:
+            mem.close()
+
+    def replace_with(self, new_file: Path | str) -> None:
+        """Swap in another database file (a prepared replica) atomically."""
+        if self.path == ":memory:":
+            raise ValueError("an in-memory database can't be replaced")
+        with self._lock:
+            self._conn.close()
+            try:
+                os.replace(new_file, self.path)
+                for suffix in ("-wal", "-shm"):
+                    try:
+                        os.remove(self.path + suffix)
+                    except FileNotFoundError:
+                        pass
+            finally:
+                self._open()
+
+    # --- peers ---------------------------------------------------------------
+
+    def add_peer(self, name: str, key: str) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO peers (name, key_hash, created_at) VALUES (?, ?, ?)",
+                (name, hash_key(key), time.time()),
+            )
+
+    def set_peer_key(self, name: str, key: str) -> bool:
+        with self._lock:
+            cur = self._conn.execute("UPDATE peers SET key_hash = ? WHERE name = ?", (hash_key(key), name))
+        return cur.rowcount == 1
+
+    def remove_peer(self, name: str) -> bool:
+        with self._lock:
+            cur = self._conn.execute("DELETE FROM peers WHERE name = ?", (name,))
+        return cur.rowcount == 1
+
+    def peer_for_key(self, key: str) -> str | None:
+        with self._lock:
+            row = self._conn.execute("SELECT name FROM peers WHERE key_hash = ?", (hash_key(key),)).fetchone()
+        return row["name"] if row else None
+
+    def touch_peer(self, name: str, info: dict[str, Any], when: float | None = None) -> None:
+        with self._lock:
+            self._conn.execute(
+                "UPDATE peers SET last_seen = ?, info = ? WHERE name = ?",
+                (when or time.time(), json.dumps(info, separators=(",", ":")), name),
+            )
+
+    def list_peers(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute("SELECT name, created_at, last_seen, info FROM peers ORDER BY name").fetchall()
+        return [{**dict(r), "info": json.loads(r["info"]) if r["info"] else {}} for r in rows]
+
+    # --- local overlay (standby) ---------------------------------------------
+
+    def ensure_node(self, name: str) -> None:
+        """Make sure a row exists for `name` (the standby's own record of
+        what agents told it directly; no key is kept there)."""
+        with self._lock:
+            self._conn.execute(
+                "INSERT OR IGNORE INTO nodes (name, key_hash, created_at) VALUES (?, ?, ?)",
+                (name, "local:" + name, time.time()),
+            )
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:

@@ -194,13 +194,14 @@ def test_no_outages_during_startup_grace(state):
     assert state.db.open_outages() == {}
 
 
-def test_standby_records_but_does_not_alert(make_state, ntfy_server):
+def test_standby_leaves_node_outages_to_the_primary(make_state, ntfy_server):
     state = make_state(role="standby", ntfy_url=ntfy_server, ntfy_topic="ops-alerts")
     state.db.add_node("node-a", KEY)
     now = time.time()
     state.db.touch_node("node-a", now - 300)
+    state.replicator.last_ok = now  # the primary is fine
     asyncio.run(Monitor(state, started_at=now - 1000).tick(now))
-    assert "node-a" in state.db.open_outages()
+    assert state.db.open_outages() == {}
     assert _FakeNtfy.received == []
 
 
@@ -242,6 +243,9 @@ def test_agent_outage_filters():
 
         def touch_node(self, name):
             pass
+
+        def writers(self, name):
+            return [self]
 
         def add_agent_outages(self, name, rows):
             self.rows += rows

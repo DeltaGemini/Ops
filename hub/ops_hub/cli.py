@@ -7,8 +7,12 @@
     ops-hub rotate-key NAME
     ops-hub remove-node NAME
     ops-hub fingerprint
+    ops-hub add-peer NAME        (on the primary: let a standby copy the database)
+    ops-hub rotate-peer-key NAME
+    ops-hub remove-peer NAME
 
-Node keys are printed once and stored only as a hash.
+Node and peer keys are printed once and stored only as a hash. On a standby,
+manage nodes on the primary: the standby's database is a copy.
 """
 
 from __future__ import annotations
@@ -33,6 +37,71 @@ def new_node_key() -> str:
     return "opsn_" + secrets.token_urlsafe(32)
 
 
+def new_peer_key() -> str:
+    return "opsp_" + secrets.token_urlsafe(32)
+
+
+def _primary_only(settings: Settings) -> bool:
+    if settings.writable:
+        return True
+    print(
+        "This hub is the standby; its database is a copy of the primary's and is replaced every "
+        f"{settings.replica_interval} s. Run this on the primary hub.",
+        file=sys.stderr,
+    )
+    return False
+
+
+def _print_peer(settings: Settings, name: str, key: str) -> None:
+    cert, _ = ensure_certificate(settings.data_dir)
+    print(f"Peer:                 {name}")
+    print(f"Peer key:             {key}")
+    print(f"Primary fingerprint:  {fingerprint(cert)}")
+    print(f"Agent port:           {settings.agent_listen[1]}")
+    print()
+    print("Store the peer key as a secret file on the standby (OPS_PEER_KEY_FILE).")
+    print("It is shown only once; use 'ops-hub rotate-peer-key' to issue a new one.")
+
+
+def cmd_add_peer(settings: Settings, args: argparse.Namespace) -> int:
+    if not _primary_only(settings):
+        return 1
+    if not NODE_NAME.match(args.name):
+        print("Peer names use letters, digits, '.', '_' and '-' (max 64).", file=sys.stderr)
+        return 2
+    db = Database(settings.db_path)
+    key = new_peer_key()
+    try:
+        db.add_peer(args.name, key)
+    except sqlite3.IntegrityError:
+        print(f"A peer called {args.name!r} already exists.", file=sys.stderr)
+        return 1
+    _print_peer(settings, args.name, key)
+    return 0
+
+
+def cmd_rotate_peer_key(settings: Settings, args: argparse.Namespace) -> int:
+    if not _primary_only(settings):
+        return 1
+    db = Database(settings.db_path)
+    key = new_peer_key()
+    if not db.set_peer_key(args.name, key):
+        print(f"No peer called {args.name!r}.", file=sys.stderr)
+        return 1
+    _print_peer(settings, args.name, key)
+    return 0
+
+
+def cmd_remove_peer(settings: Settings, args: argparse.Namespace) -> int:
+    if not _primary_only(settings):
+        return 1
+    if not Database(settings.db_path).remove_peer(args.name):
+        print(f"No peer called {args.name!r}.", file=sys.stderr)
+        return 1
+    print(f"Removed peer {args.name!r}. It can no longer copy the database.")
+    return 0
+
+
 def _print_enrolment(settings: Settings, name: str, key: str) -> None:
     cert, _ = ensure_certificate(settings.data_dir)
     print(f"Node:             {name}")
@@ -45,6 +114,8 @@ def _print_enrolment(settings: Settings, name: str, key: str) -> None:
 
 
 def cmd_add_node(settings: Settings, args: argparse.Namespace) -> int:
+    if not _primary_only(settings):
+        return 1
     if not NODE_NAME.match(args.name):
         print("Node names use letters, digits, '.', '_' and '-' (max 64).", file=sys.stderr)
         return 2
@@ -60,6 +131,8 @@ def cmd_add_node(settings: Settings, args: argparse.Namespace) -> int:
 
 
 def cmd_rotate_key(settings: Settings, args: argparse.Namespace) -> int:
+    if not _primary_only(settings):
+        return 1
     db = Database(settings.db_path)
     key = new_node_key()
     if not db.set_node_key(args.name, key):
@@ -70,6 +143,8 @@ def cmd_rotate_key(settings: Settings, args: argparse.Namespace) -> int:
 
 
 def cmd_remove_node(settings: Settings, args: argparse.Namespace) -> int:
+    if not _primary_only(settings):
+        return 1
     db = Database(settings.db_path)
     if not db.remove_node(args.name):
         print(f"No node called {args.name!r}.", file=sys.stderr)
@@ -87,6 +162,9 @@ def cmd_list_nodes(settings: Settings, args: argparse.Namespace) -> int:
     for row in rows:
         seen = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(row.last_seen)) if row.last_seen else "never"
         print(f"{row.name:<24} last seen {seen:<20} address {row.address or '-'}")
+    for peer in db.list_peers():
+        seen = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(peer["last_seen"])) if peer["last_seen"] else "never"
+        print(f"{'peer ' + peer['name']:<24} last copy {seen:<20}")
     return 0
 
 
@@ -113,6 +191,11 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
         log.info("alerts go to ntfy on %s", state.notifier.server)
     else:
         log.info("ntfy is not configured: alerts are shown on the dashboard only")
+    if state.replicator is not None:
+        log.info(
+            "standby: copying the primary's database from %s every %d s",
+            settings.primary_url, settings.replica_interval,
+        )
     log.info(
         "starting %s hub %r: web on %s:%d, agents on %s:%d (TLS, %s)",
         settings.role, settings.hub_name, *settings.web_listen, *settings.agent_listen, fingerprint(cert),
@@ -140,6 +223,8 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
 
     async def run() -> None:
         background = [asyncio.create_task(Monitor(state).run()), asyncio.create_task(state.widgets.run())]
+        if state.replicator is not None:
+            background.append(asyncio.create_task(state.replicator.run()))
         try:
             await asyncio.gather(web.serve(), agents.serve())
         finally:
@@ -163,6 +248,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("name")
     sub.add_parser("list-nodes", help="list nodes")
     sub.add_parser("fingerprint", help="print the agent endpoint's certificate fingerprint")
+    p = sub.add_parser("add-peer", help="let a standby hub copy this hub's database; prints its key")
+    p.add_argument("name")
+    p = sub.add_parser("rotate-peer-key", help="issue a new key for a standby hub")
+    p.add_argument("name")
+    p = sub.add_parser("remove-peer", help="stop a standby hub copying this hub's database")
+    p.add_argument("name")
     args = parser.parse_args(argv)
 
     try:
@@ -179,5 +270,8 @@ def main(argv: list[str] | None = None) -> int:
         "remove-node": cmd_remove_node,
         "list-nodes": cmd_list_nodes,
         "fingerprint": cmd_fingerprint,
+        "add-peer": cmd_add_peer,
+        "rotate-peer-key": cmd_rotate_peer_key,
+        "remove-peer": cmd_remove_peer,
     }
     return handlers[args.command](settings, args)

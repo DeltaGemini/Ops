@@ -230,6 +230,14 @@ a {
   font-size: var(--ops-text-sm);
 }
 
+.banner { flex-wrap: wrap; }
+
+.banner-detail {
+  flex-basis: 100%;
+  font-size: var(--ops-text-xs);
+  opacity: 0.85;
+}
+
 .banner[data-tone="warning"] {
   background: var(--ops-color-warning-bg);
   color: var(--ops-color-warning);

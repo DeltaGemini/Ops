@@ -8,6 +8,7 @@ variables.
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,6 +43,11 @@ class Settings:
     ntfy_topic: str | None = None
     ntfy_token_file: Path | None = None
     secret_key_file: Path | None = None
+    # Standby only: where to copy the primary's database from.
+    primary_url: str | None = None
+    primary_fingerprint: str | None = None
+    peer_key_file: Path | None = None
+    replica_interval: int = 60
 
     @property
     def secret_key_path(self) -> Path:
@@ -50,6 +56,11 @@ class Settings:
     @property
     def db_path(self) -> Path:
         return self.data_dir / "ops.db"
+
+    @property
+    def local_db_path(self) -> Path:
+        """Standby only: what agents told this hub directly."""
+        return self.data_dir / "local.db"
 
     @property
     def writable(self) -> bool:
@@ -66,6 +77,29 @@ class Settings:
             value = env.get(name, "").strip()
             return Path(value) if value else None
 
+        primary_url = env.get("OPS_PRIMARY_URL", "").strip().rstrip("/") or None
+        primary_fp = env.get("OPS_PRIMARY_FINGERPRINT", "").strip().lower() or None
+        peer_key_file = path("OPS_PEER_KEY_FILE")
+        interval = env.get("OPS_REPLICA_INTERVAL", "60").strip()
+        if not interval.isdigit() or not 15 <= int(interval) <= 3600:
+            raise ConfigError(f"OPS_REPLICA_INTERVAL must be whole seconds between 15 and 3600, got {interval!r}")
+        if role == "standby":
+            missing = [
+                n
+                for n, v in (
+                    ("OPS_PRIMARY_URL", primary_url),
+                    ("OPS_PRIMARY_FINGERPRINT", primary_fp),
+                    ("OPS_PEER_KEY_FILE", peer_key_file),
+                )
+                if not v
+            ]
+            if missing:
+                raise ConfigError(f"a standby hub needs {', '.join(missing)}")
+            if not primary_url.startswith("https://"):
+                raise ConfigError(f"OPS_PRIMARY_URL must be the primary's agent endpoint, https://HOST:8443; got {primary_url!r}")
+            if not re.fullmatch(r"sha256:[0-9a-f]{64}", primary_fp):
+                raise ConfigError("OPS_PRIMARY_FINGERPRINT must look like sha256: followed by 64 hex digits")
+
         return cls(
             role=role,
             hub_name=env.get("OPS_HUB_NAME", "hub").strip() or "hub",
@@ -81,6 +115,10 @@ class Settings:
             ntfy_topic=env.get("OPS_NTFY_TOPIC", "").strip() or None,
             ntfy_token_file=path("OPS_NTFY_TOKEN_FILE"),
             secret_key_file=path("OPS_SECRET_KEY_FILE"),
+            primary_url=primary_url,
+            primary_fingerprint=primary_fp,
+            peer_key_file=peer_key_file,
+            replica_interval=int(interval),
         )
 
 

@@ -13,12 +13,13 @@ import logging
 import time
 from typing import Annotated, Union
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
 from pydantic import Field, TypeAdapter, ValidationError
 
 from . import __version__
 from . import metrics as history
 from .models import Heartbeat, Hello, Metrics, OutageReport, Snapshot
+from .replication import MIN_REQUEST_GAP, REPLICA_PATH
 from .state import HubState
 
 log = logging.getLogger("ops.agents")
@@ -30,7 +31,7 @@ AgentMessage = TypeAdapter(
 MAX_MESSAGES_PER_MINUTE = 120
 
 
-def _bearer(ws: WebSocket) -> str | None:
+def _bearer(ws: WebSocket | Request) -> str | None:
     header = ws.headers.get("authorization", "")
     scheme, _, token = header.partition(" ")
     return token.strip() if scheme.lower() == "bearer" and token.strip() else None
@@ -48,8 +49,12 @@ def record_agent_outages(state: HubState, name: str, report: OutageReport, now: 
         for o in report.outages
         if 0 < o.start < o.end <= now + 300 and o.end - o.start <= MAX_OUTAGE
     ]
-    state.db.touch_node(name)
-    return state.db.add_agent_outages(name, rows) if rows else 0
+    added = 0
+    for db in state.writers(name):
+        db.touch_node(name)
+        if rows:
+            added = db.add_agent_outages(name, rows)
+    return added
 
 
 def create_agent_app(state: HubState) -> FastAPI:
@@ -83,7 +88,8 @@ def create_agent_app(state: HubState) -> FastAPI:
                 pass
 
         log.info("node %s connected", name)
-        state.db.touch_node(name)
+        for db in state.writers(name):
+            db.touch_node(name)
         await ws.send_json(
             {
                 "type": "welcome",
@@ -112,16 +118,18 @@ def create_agent_app(state: HubState) -> FastAPI:
                 except (json.JSONDecodeError, ValidationError) as exc:
                     log.warning("node %s sent an invalid message: %s", name, str(exc)[:200])
                     continue
-                if isinstance(msg, Hello):
-                    state.db.set_agent_info(name, msg.model_dump(exclude={"type"}))
-                elif isinstance(msg, Snapshot):
-                    state.db.set_snapshot(name, msg.model_dump(exclude={"type"}))
-                elif isinstance(msg, Metrics):
-                    history.record(state.db, name, msg.model_dump(exclude={"type"}))
-                elif isinstance(msg, OutageReport):
+                if isinstance(msg, OutageReport):
                     record_agent_outages(state, name, msg)
-                else:
-                    state.db.touch_node(name)
+                    continue
+                for db in state.writers(name):
+                    if isinstance(msg, Hello):
+                        db.set_agent_info(name, msg.model_dump(exclude={"type"}))
+                    elif isinstance(msg, Snapshot):
+                        db.set_snapshot(name, msg.model_dump(exclude={"type"}))
+                    elif isinstance(msg, Metrics):
+                        history.record(db, name, msg.model_dump(exclude={"type"}))
+                    else:
+                        db.touch_node(name)
         except asyncio.TimeoutError:
             log.info("node %s went quiet; closing its connection", name)
             try:
@@ -134,5 +142,42 @@ def create_agent_app(state: HubState) -> FastAPI:
             if state.connections.get(name) is ws:
                 del state.connections[name]
                 log.info("node %s disconnected", name)
+
+    last_copy: dict[str, float] = {}
+
+    @app.get(REPLICA_PATH, include_in_schema=False)
+    async def replica(request: Request) -> Response:
+        """A consistent copy of this hub's database, for a registered standby."""
+        key = _bearer(request)
+        peer = state.db.peer_for_key(key) if key else None
+        if peer is None:
+            log.warning("database copy refused: unknown key from %s", request.client.host if request.client else "?")
+            return Response("Unknown peer key", status_code=401)
+        if not state.settings.writable:
+            return Response("This hub is a standby; copy from the primary.", status_code=409)
+        now = time.monotonic()
+        if now - last_copy.get(peer, -MIN_REQUEST_GAP) < MIN_REQUEST_GAP:
+            return Response("Too many requests", status_code=429)
+        last_copy[peer] = now
+        interval = request.headers.get("x-ops-replica-interval", "")
+        state.db.touch_peer(
+            peer,
+            {
+                "hub_name": request.headers.get("x-ops-hub-name", "")[:64],
+                "version": request.headers.get("user-agent", "")[:64],
+                "interval": int(interval) if interval.isdigit() else None,
+                "address": request.client.host if request.client else None,
+            },
+        )
+        data = await asyncio.to_thread(state.db.snapshot)
+        return Response(
+            data,
+            media_type="application/gzip",
+            headers={
+                "X-Ops-Hub-Name": state.settings.hub_name,
+                "X-Ops-Term": str(state.db.term),
+                "Cache-Control": "no-store",
+            },
+        )
 
     return app

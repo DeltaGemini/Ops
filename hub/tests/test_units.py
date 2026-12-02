@@ -107,8 +107,26 @@ def test_throttle():
 
 
 def test_settings_from_env():
-    s = Settings.from_env({"OPS_HUB_ROLE": "standby", "OPS_HUB_LISTEN": ":9000", "OPS_DATA_DIR": "/tmp/x"})
+    standby = {
+        "OPS_HUB_ROLE": "standby",
+        "OPS_HUB_LISTEN": ":9000",
+        "OPS_DATA_DIR": "/tmp/x",
+        "OPS_PRIMARY_URL": "https://192.0.2.10:8443/",
+        "OPS_PRIMARY_FINGERPRINT": "sha256:" + "ab" * 32,
+        "OPS_PEER_KEY_FILE": "/run/secrets/peer_key",
+    }
+    s = Settings.from_env(standby)
     assert s.role == "standby" and not s.writable and s.web_listen == ("0.0.0.0", 9000)
+    assert s.primary_url == "https://192.0.2.10:8443" and s.replica_interval == 60
+    for missing in ("OPS_PRIMARY_URL", "OPS_PRIMARY_FINGERPRINT", "OPS_PEER_KEY_FILE"):
+        with pytest.raises(ConfigError, match=missing):
+            Settings.from_env({k: v for k, v in standby.items() if k != missing})
+    with pytest.raises(ConfigError):
+        Settings.from_env({**standby, "OPS_PRIMARY_URL": "http://192.0.2.10:8443"})
+    with pytest.raises(ConfigError):
+        Settings.from_env({**standby, "OPS_PRIMARY_FINGERPRINT": "sha256:nope"})
+    with pytest.raises(ConfigError):
+        Settings.from_env({**standby, "OPS_REPLICA_INTERVAL": "5"})
     with pytest.raises(ConfigError):
         Settings.from_env({"OPS_HUB_ROLE": "boss"})
     with pytest.raises(ConfigError):

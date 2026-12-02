@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -115,7 +116,7 @@ func TestRejectsWrongFingerprint(t *testing.T) {
 		Hubs: []config.Hub{{URL: "wss://" + strings.TrimPrefix(srv.URL, "https://"), Fingerprint: wrong}},
 	}
 	a := &Agent{Config: cfg, Source: staticSource{}, Log: quietLog()}
-	err := a.session(context.Background(), cfg.Hubs[0])
+	err := a.session(context.Background(), cfg.Hubs[0], nil)
 	if err == nil || !strings.Contains(err.Error(), "does not match the pinned") {
 		t.Fatalf("expected a fingerprint error, got %v", err)
 	}
@@ -148,6 +149,71 @@ func TestFallsBackToSecondHub(t *testing.T) {
 	}
 }
 
+func TestReturnsToPrimaryWhenItIsBack(t *testing.T) {
+	standby := &fakeHub{got: make(chan struct{})}
+	sb := httptest.NewTLSServer(standby.handler(t))
+	defer sb.Close()
+
+	// The primary starts down: reserve an address and close it.
+	primary := &fakeHub{got: make(chan struct{})}
+	pr := httptest.NewUnstartedServer(primary.handler(t))
+	pr.StartTLS()
+	prURL, prFP := "wss://"+strings.TrimPrefix(pr.URL, "https://"), fingerprintOf(pr)
+	addr := pr.Listener.Addr().String()
+	pr.Close()
+
+	cfg := &config.Config{
+		Key: "opsn_example", Interval: 10 * time.Second,
+		Hubs: []config.Hub{
+			{URL: prURL, Fingerprint: prFP},
+			{URL: "wss://" + strings.TrimPrefix(sb.URL, "https://"), Fingerprint: fingerprintOf(sb)},
+		},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	a := &Agent{Config: cfg, Source: staticSource{}, Log: quietLog(),
+		MinBackoff: 10 * time.Millisecond, ReturnCheck: 50 * time.Millisecond}
+	go a.Run(ctx)
+	select {
+	case <-standby.got:
+	case <-ctx.Done():
+		t.Fatal("agent did not fall back to the standby")
+	}
+
+	// Bring the primary back on the same address and certificate.
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Skipf("could not reuse the address: %v", err)
+	}
+	back := httptest.NewUnstartedServer(primary.handler(t))
+	back.Listener.Close()
+	back.Listener = ln
+	back.TLS = pr.TLS
+	back.StartTLS()
+	defer back.Close()
+	select {
+	case <-primary.got:
+	case <-ctx.Done():
+		t.Fatal("agent did not move back to the primary")
+	}
+	if !a.offlineSince.IsZero() || len(a.pending) != 0 {
+		t.Fatalf("moving hubs must not count as an outage: %+v", a.pending)
+	}
+}
+
+func TestReachableNeedsTheRightCertificate(t *testing.T) {
+	srv := httptest.NewTLSServer(http.NotFoundHandler())
+	defer srv.Close()
+	h := config.Hub{URL: "wss://" + strings.TrimPrefix(srv.URL, "https://"), Fingerprint: fingerprintOf(srv)}
+	if !reachable(context.Background(), h) {
+		t.Fatal("hub with the pinned certificate should be reachable")
+	}
+	h.Fingerprint = "sha256:" + strings.Repeat("0", 64)
+	if reachable(context.Background(), h) {
+		t.Fatal("a hub with another certificate must not count as reachable")
+	}
+}
+
 type fakeMetrics struct{}
 
 func (fakeMetrics) Enabled() bool { return true }
@@ -169,7 +235,7 @@ func TestSendsMetricsAndOutageReport(t *testing.T) {
 	a.markOffline(time.Now().Add(-time.Minute))
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	go a.session(ctx, cfg.Hubs[0])
+	go a.session(ctx, cfg.Hubs[0], nil)
 	deadline := time.After(4 * time.Second)
 	for {
 		hub.mu.Lock()

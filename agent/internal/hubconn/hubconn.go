@@ -3,8 +3,10 @@
 // Package hubconn keeps the agent's outbound connection to a hub.
 //
 // The agent always dials out; it never listens. Hubs are tried in order
-// (primary first). Each hub's certificate is pinned by SHA-256 fingerprint,
-// so no certificate authority is needed.
+// (primary first). While connected to a later hub (the standby), the agent
+// checks the earlier ones every minute and moves back as soon as one
+// answers. Each hub's certificate is pinned by SHA-256 fingerprint, so no
+// certificate authority is needed.
 package hubconn
 
 import (
@@ -16,7 +18,9 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"net"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/coder/websocket"
@@ -31,7 +35,11 @@ const (
 	path              = "/agent/v1/connect"
 	heartbeatInterval = 30 * time.Second
 	fullResendEvery   = 5 * time.Minute
+	returnCheckEvery  = 60 * time.Second
 )
+
+// errReturn ends a session on a later hub because an earlier one answers.
+var errReturn = errors.New("an earlier hub is reachable again")
 
 // MetricsSource produces host metrics on demand.
 type MetricsSource interface {
@@ -72,6 +80,8 @@ type Agent struct {
 
 	// Backoff limits; zero values use sensible defaults.
 	MinBackoff, MaxBackoff time.Duration
+	// How often to check earlier hubs while on a later one; zero means 60 s.
+	ReturnCheck time.Duration
 
 	// Outage tracking, touched only by Run's goroutine and the session it
 	// runs.
@@ -169,17 +179,27 @@ func (a *Agent) Run(ctx context.Context) {
 	}
 	backoff := minB
 	for ctx.Err() == nil {
-		for _, h := range a.Config.Hubs {
+		returning := false
+		for i, h := range a.Config.Hubs {
 			started := time.Now()
-			err := a.session(ctx, h)
+			err := a.session(ctx, h, a.Config.Hubs[:i])
 			if ctx.Err() != nil {
 				return
+			}
+			if errors.Is(err, errReturn) {
+				a.Log.Info("moving back to an earlier hub", "from", h.URL)
+				returning = true
+				break
 			}
 			a.markOffline(time.Now())
 			a.Log.Warn("hub connection ended", "hub", h.URL, "error", err)
 			if time.Since(started) > time.Minute {
 				backoff = minB
 			}
+		}
+		if returning {
+			backoff = minB
+			continue
 		}
 		wait := backoff/2 + rand.N(backoff/2+1)
 		a.Log.Info("retrying hubs", "in", wait.Round(time.Millisecond))
@@ -192,7 +212,60 @@ func (a *Agent) Run(ctx context.Context) {
 	}
 }
 
-func (a *Agent) session(ctx context.Context, h config.Hub) error {
+// reachable reports whether a hub completes a TLS handshake with its pinned
+// certificate. Nothing is sent, so the agent key stays with the agent.
+func reachable(ctx context.Context, h config.Hub) bool {
+	u, err := url.Parse(h.URL)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	host := u.Host
+	if u.Port() == "" {
+		host = net.JoinHostPort(u.Hostname(), "443")
+	}
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	if h.Fingerprint != "" {
+		cfg.InsecureSkipVerify = true //nolint:gosec // replaced by the fingerprint pin
+		cfg.VerifyConnection = VerifyFingerprint(h.Fingerprint)
+	}
+	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 5 * time.Second}, Config: cfg}
+	dctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	conn, err := d.DialContext(dctx, "tcp", host)
+	if err != nil {
+		return false
+	}
+	conn.Close()
+	return true
+}
+
+// watchEarlier checks the earlier hubs until one answers, then reports it.
+func (a *Agent) watchEarlier(ctx context.Context, earlier []config.Hub, found chan<- struct{}) {
+	every := a.ReturnCheck
+	if every <= 0 {
+		every = returnCheckEvery
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			for _, h := range earlier {
+				if reachable(ctx, h) {
+					select {
+					case found <- struct{}{}:
+					default:
+					}
+					return
+				}
+			}
+		}
+	}
+}
+
+func (a *Agent) session(ctx context.Context, h config.Hub, earlier []config.Hub) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -220,6 +293,11 @@ func (a *Agent) session(ctx context.Context, h config.Hub) error {
 	}
 	a.Log.Info("connected to hub", "hub", h.URL, "name", w.HubName, "role", w.Role, "term", w.Term)
 	a.markOnline(time.Now())
+
+	backAgain := make(chan struct{}, 1)
+	if len(earlier) > 0 {
+		go a.watchEarlier(ctx, earlier, backAgain)
+	}
 
 	interval := a.Config.Interval
 	if w.Interval >= 2 && w.Interval <= 3600 && a.Config.Interval == 10*time.Second {
@@ -301,7 +379,7 @@ func (a *Agent) session(ctx context.Context, h config.Hub) error {
 			}
 			lastSent = now
 		}
-		if err := a.wait(ctx, conn, readErr, metricsTick, tick.C, sendMetrics); err != nil {
+		if err := a.wait(ctx, conn, readErr, backAgain, metricsTick, tick.C, sendMetrics); err != nil {
 			return err
 		}
 	}
@@ -309,13 +387,16 @@ func (a *Agent) session(ctx context.Context, h config.Hub) error {
 
 // wait blocks until the next snapshot is due, sending metrics as they fall
 // due in the meantime.
-func (a *Agent) wait(ctx context.Context, conn *websocket.Conn, readErr <-chan error,
+func (a *Agent) wait(ctx context.Context, conn *websocket.Conn, readErr <-chan error, backAgain <-chan struct{},
 	metricsTick, snapshotTick <-chan time.Time, sendMetrics func() error) error {
 	for {
 		select {
 		case <-ctx.Done():
 			conn.Close(websocket.StatusGoingAway, "agent stopping")
 			return ctx.Err()
+		case <-backAgain:
+			conn.Close(websocket.StatusNormalClosure, "moving back to an earlier hub")
+			return errReturn
 		case err := <-readErr:
 			return fmt.Errorf("read: %w", err)
 		case <-metricsTick:

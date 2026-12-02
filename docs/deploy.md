@@ -43,7 +43,7 @@ writing files by hand.
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.1.1
+    image: ghcr.io/OWNER/ops-hub:0.2.0
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -104,7 +104,7 @@ services:
       - "127.0.0.1:2375:2375"   # reachable from this host only
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.1.1
+    image: ghcr.io/OWNER/ops-agent:0.2.0
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
@@ -244,6 +244,84 @@ an API key (AdGuard Home: its username and password). The hub must be able
 to reach each service at the address shown; set another one on the tile if
 not. Credentials are stored encrypted and never shown again.
 
+## 7. Standby hub (optional)
+
+A second hub on another node keeps the dashboard up when the primary's node
+is down. It copies the primary's database about once a minute, serves the
+same dashboard read-only, and accepts agents that fall back to it. It never
+takes over by itself (manual takeover arrives with the executor, in a later
+version).
+
+**On the primary**, register the standby. The key is printed once:
+
+```bash
+docker exec ops-hub ops-hub add-peer hub-b
+```
+
+Store the **peer key** in a file on the standby node, readable only by uid
+10001, and give the standby the **same widget secrets key file** as the
+primary, so it can use the service credentials in the copy:
+
+```bash
+sudo install -d -m 0750 /srv/ops-secrets
+read -rsp "peer key: " k && echo && printf '%s' "$k" | sudo tee /srv/ops-secrets/peer_key >/dev/null
+sudo chown 10001:10001 /srv/ops-secrets/peer_key && sudo chmod 0400 /srv/ops-secrets/peer_key
+```
+
+Copy `admin_password` and `widget_secrets_key` from the primary the same
+way (same owner and mode).
+
+**On the standby node**, deploy the same image in standby mode:
+
+```yaml
+services:
+  ops-hub:
+    image: ghcr.io/OWNER/ops-hub:0.2.0
+    container_name: ops-hub
+    restart: unless-stopped
+    environment:
+      OPS_HUB_NAME: hub-b
+      OPS_HUB_ROLE: standby
+      OPS_PRIMARY_URL: https://192.0.2.10:8443
+      OPS_PRIMARY_FINGERPRINT: sha256:CHANGE_ME_PRIMARY_FINGERPRINT
+      OPS_PEER_KEY_FILE: /run/secrets/peer_key
+      OPS_ADMIN_PASSWORD_FILE: /run/secrets/admin_password
+      OPS_SECRET_KEY_FILE: /run/secrets/widget_secrets_key
+    ports:
+      - "8080:8080"
+      - "8443:8443"
+    volumes:
+      - ops-hub-data:/data
+      - /srv/ops-secrets/peer_key:/run/secrets/peer_key:ro
+      - /srv/ops-secrets/admin_password:/run/secrets/admin_password:ro
+      - /srv/ops-secrets/widget_secrets_key:/run/secrets/widget_secrets_key:ro
+volumes:
+  ops-hub-data:
+```
+
+Check it copied: `docker logs ops-hub` shows the standby starting, and the
+standby's dashboard says "It mirrors hub-a … (last copy just now)".
+
+**Agents:** list both hubs, primary first, with both fingerprints in the
+same order. Get the standby's with `docker exec ops-hub ops-hub fingerprint`
+on the standby.
+
+```yaml
+      OPS_HUB_URLS: wss://192.0.2.10:8443,wss://192.0.2.11:8443
+      OPS_HUB_FINGERPRINTS: sha256:CHANGE_ME_PRIMARY,sha256:CHANGE_ME_STANDBY
+```
+
+An agent that can't reach the primary connects to the standby within
+seconds, and moves back within about a minute of the primary answering
+again. While the primary is down, the standby shows a red banner, records
+the outage and, if ntfy is configured, sends one alert. The primary likewise
+alerts if the standby stops copying.
+
+**Cost:** each copy is the whole database, compressed: about 3 MB for three
+nodes with full history (around 4 GB a day of LAN traffic at the default
+interval), and well under a second of CPU on a Raspberry Pi 4. Raise
+`OPS_REPLICA_INTERVAL` to copy less often.
+
 ## Node management
 
 ```bash
@@ -251,7 +329,13 @@ docker exec ops-hub ops-hub list-nodes
 docker exec ops-hub ops-hub rotate-key node-a   # issue a new key, old one stops working
 docker exec ops-hub ops-hub remove-node node-a
 docker exec ops-hub ops-hub fingerprint
+docker exec ops-hub ops-hub add-peer hub-b          # let a standby copy the database
+docker exec ops-hub ops-hub rotate-peer-key hub-b
+docker exec ops-hub ops-hub remove-peer hub-b
 ```
+
+Run these on the primary. On a standby they are refused: its database is a
+copy and would be replaced within a minute.
 
 ## Configuration reference
 
@@ -272,12 +356,16 @@ Hub:
 | `OPS_NTFY_URL` | – | your ntfy server, for alerts |
 | `OPS_NTFY_TOPIC` | – | ntfy topic to post alerts to |
 | `OPS_NTFY_TOKEN_FILE` | – | file holding an ntfy access token, if needed |
+| `OPS_PRIMARY_URL` | – | standby only: the primary's agent endpoint, `https://HOST:8443` |
+| `OPS_PRIMARY_FINGERPRINT` | – | standby only: the primary's `sha256:` fingerprint |
+| `OPS_PEER_KEY_FILE` | – | standby only: file holding the key from `ops-hub add-peer` |
+| `OPS_REPLICA_INTERVAL` | `60` | standby only: seconds between copies (15 to 3600) |
 
 Agent:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OPS_HUB_URLS` | – | hubs to connect to, primary first, comma-separated |
+| `OPS_HUB_URLS` | – | hubs to connect to, primary first, comma-separated; the agent moves back to an earlier hub as soon as it answers |
 | `OPS_HUB_FINGERPRINTS` | – | each hub's `sha256:` fingerprint, same order |
 | `OPS_AGENT_KEY_FILE` | – | file holding this node's key |
 | `OPS_NODE_NAME` | – | informational; the hub identifies nodes by key |
