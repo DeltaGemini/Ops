@@ -1,6 +1,6 @@
 # Licence policy for third-party dependencies and bundled assets.
 #
-# Ops is licensed under the GNU AGPL v3.0. A dependency is accepted only when its
+# Ops is licensed AGPL-3.0-or-later. A dependency is accepted only when its
 # licence is listed under [allow]. Anything listed under [deny], and anything
 # unknown or missing, fails the build.
 #
