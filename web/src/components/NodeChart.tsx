@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { useCallback, useEffect, useState } from "react";
+import { api, ApiError } from "../api";
+import { linePath, segments, timeTicks, VIEW_H, VIEW_W } from "../chart";
+import { fanValue } from "../format";
+import type { ChartData, MaxSource, NodeView } from "../types";
+import { Modal } from "./Modal";
+
+const WINDOWS = [
+  { id: "2h", label: "2 h" },
+  { id: "24h", label: "24 h" },
+  { id: "7d", label: "7 d" },
+];
+const REFRESH_MS = 60_000;
+const FAN_CLASSES = 4;
+
+const SOURCE_NOTE: Partial<Record<MaxSource, string>> = {
+  default: "typical maximum",
+  highest_seen: "highest seen so far, set the real maximum",
+};
+
+/** Small sample of a line's colour and dash pattern for the legend. */
+function Swatch({ className }: { className: string }) {
+  return (
+    <svg className="legend-swatch" viewBox="0 0 24 8" aria-hidden="true">
+      <line x1="0" y1="4" x2="24" y2="4" className={className} />
+    </svg>
+  );
+}
+
+interface Props {
+  node: NodeView;
+  writable: boolean;
+}
+
+export function NodeChart({ node, writable }: Props) {
+  const [window_, setWindow] = useState("2h");
+  const [data, setData] = useState<ChartData | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [settings, setSettings] = useState(false);
+
+  const load = useCallback(() => {
+    api
+      .nodeMetrics(node.name, window_)
+      .then((d) => {
+        setData(d);
+        setFailed(false);
+      })
+      .catch(() => setFailed(true));
+  }, [node.name, window_]);
+
+  useEffect(() => {
+    load();
+    const t = window.setInterval(load, REFRESH_MS);
+    return () => window.clearInterval(t);
+  }, [load]);
+
+  if (!data) {
+    return <div className="chart chart-empty">{failed ? "History unavailable" : "Loading history…"}</div>;
+  }
+  const lines: { key: string; className: string; d: string }[] = [];
+  if (data.temp) {
+    lines.push({ key: "temp", className: "line-temp", d: linePath(data.temp.points, data.temp.max, data.since, data.until, data.step) });
+  }
+  data.fans.forEach((f, i) => {
+    lines.push({
+      key: `fan-${f.label}`,
+      className: `line-fan-${(i % FAN_CLASSES) + 1}`,
+      d: linePath(f.points, f.max, data.since, data.until, data.step),
+    });
+  });
+  const empty = lines.every((l) => segments(l.d) === 0);
+  const fanMaxLabel =
+    data.fans.length === 1 && data.fans[0].max
+      ? fanValue(data.fans[0].max, data.fans[0].unit)
+      : data.fans.length > 1
+        ? "fan max"
+        : "";
+
+  return (
+    <figure className="chart" aria-label={`Temperature and fans for ${node.name}`}>
+      <div className="chart-bar">
+        <div className="segmented" role="group" aria-label="Time window">
+          {WINDOWS.map((w) => (
+            <button key={w.id} aria-pressed={w.id === window_} onClick={() => setWindow(w.id)}>
+              {w.label}
+            </button>
+          ))}
+        </div>
+        {writable && (
+          <button className="link-button" onClick={() => setSettings(true)}>
+            Chart settings
+          </button>
+        )}
+      </div>
+      <div className="chart-plot">
+        <span className="axis-label axis-left">{data.temp ? `${Math.round(data.temp.max)} °C` : ""}</span>
+        <svg viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} preserveAspectRatio="none" role="img" aria-hidden={empty}>
+          <line className="grid-line" x1="0" x2={VIEW_W} y1={VIEW_H / 2} y2={VIEW_H / 2} />
+          {lines.map((l) => (l.d ? <path key={l.key} d={l.d} className={`line ${l.className}`} /> : null))}
+        </svg>
+        <span className="axis-label axis-right">{fanMaxLabel}</span>
+        {empty && <span className="chart-note">No readings in this window yet.</span>}
+      </div>
+      <div className="chart-ticks" aria-hidden="true">
+        {timeTicks(data.since, data.until).map((t, i) => (
+          <span key={i}>{t.label}</span>
+        ))}
+      </div>
+      <figcaption className="legend">
+        {data.temp && (
+          <span>
+            <Swatch className="line-temp" />
+            {data.temp.label}: <strong>{Math.round(data.temp.current)} °C</strong> / {Math.round(data.temp.max)} °C
+            {SOURCE_NOTE[data.temp.max_source] && <em> ({SOURCE_NOTE[data.temp.max_source]})</em>}
+          </span>
+        )}
+        {data.fans.map((f, i) => (
+          <span key={f.label}>
+            <Swatch className={`line-fan-${(i % FAN_CLASSES) + 1}`} />
+            {f.label}: <strong>{fanValue(f.current, f.unit)}</strong>
+            {f.max ? ` / ${fanValue(f.max, f.unit)}` : ""}
+            {SOURCE_NOTE[f.max_source] && <em> ({SOURCE_NOTE[f.max_source]})</em>}
+          </span>
+        ))}
+        {!data.temp && data.fans.length === 0 && <span>No temperature or fan sensors reported.</span>}
+      </figcaption>
+      {settings && (
+        <ChartSettings
+          node={node}
+          data={data}
+          onClose={() => setSettings(false)}
+          onSaved={() => {
+            setSettings(false);
+            load();
+          }}
+        />
+      )}
+    </figure>
+  );
+}
+
+function ChartSettings({ node, data, onClose, onSaved }: { node: NodeView; data: ChartData; onClose: () => void; onSaved: () => void }) {
+  const prefs = node.prefs ?? {};
+  const [sensor, setSensor] = useState(prefs.temp_sensor ?? "");
+  const [tempMax, setTempMax] = useState(prefs.temp_max ? String(prefs.temp_max) : "");
+  const [fans, setFans] = useState<Record<string, string>>(
+    Object.fromEntries(data.fans.map((f) => [f.label, prefs.fan_max?.[f.label] ? String(prefs.fan_max[f.label]) : ""])),
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.patchNode(node.name, {
+        temp_sensor: sensor || null,
+        temp_max: tempMax ? Number(tempMax) : null,
+        fan_max: Object.fromEntries(Object.entries(fans).map(([k, v]) => [k, v ? Number(v) : null])),
+      });
+      onSaved();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not save.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title={`Chart settings: ${node.name}`} onClose={onClose}>
+      <form className="form" onSubmit={save}>
+        <label>
+          Temperature sensor
+          <select value={sensor} onChange={(e) => setSensor(e.target.value)}>
+            <option value="">Automatic (the CPU)</option>
+            {data.sensors.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Temperature maximum (°C)
+          <input
+            type="number"
+            min={30}
+            max={150}
+            step={1}
+            inputMode="numeric"
+            placeholder={data.temp ? `${Math.round(data.temp.max)} (${data.temp.max_source})` : "85"}
+            value={tempMax}
+            onChange={(e) => setTempMax(e.target.value)}
+          />
+          <small>The CPU's throttle or critical point, for example 85 °C on a Raspberry Pi 4.</small>
+        </label>
+        {data.fans.map((f) => (
+          <label key={f.label}>
+            {f.label} maximum ({f.unit === "%" ? "%" : "rpm"})
+            <input
+              type="number"
+              min={1}
+              step={1}
+              inputMode="numeric"
+              placeholder={f.max ? `${Math.round(f.max)} (${f.max_source.replace("_", " ")})` : ""}
+              value={fans[f.label] ?? ""}
+              onChange={(e) => setFans((v) => ({ ...v, [f.label]: e.target.value }))}
+            />
+          </label>
+        ))}
+        <small>Linux doesn't report rated fan speeds. Leave a field empty to use the highest speed seen so far.</small>
+        {error && (
+          <p className="error-text" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="form-actions">
+          <button type="submit" className="button primary" disabled={busy}>
+            Save
+          </button>
+          <button type="button" className="button" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -40,7 +40,52 @@ CREATE TABLE IF NOT EXISTS nodes (
     snapshot    TEXT,
     snapshot_at REAL
 );
+-- Metrics history: full resolution for 48 hours ...
+CREATE TABLE IF NOT EXISTS samples (
+    node   TEXT NOT NULL,
+    series TEXT NOT NULL,
+    ts     INTEGER NOT NULL,
+    value  REAL NOT NULL,
+    PRIMARY KEY (node, series, ts)
+) WITHOUT ROWID;
+-- ... and 5-minute averages for 30 days.
+CREATE TABLE IF NOT EXISTS rollups (
+    node   TEXT NOT NULL,
+    series TEXT NOT NULL,
+    ts     INTEGER NOT NULL,
+    avg    REAL NOT NULL,
+    min    REAL NOT NULL,
+    max    REAL NOT NULL,
+    n      INTEGER NOT NULL,
+    PRIMARY KEY (node, series, ts)
+) WITHOUT ROWID;
+-- Outages as seen by the hub (source 'hub') and reported afterwards by the
+-- node's agent (source 'agent').
+CREATE TABLE IF NOT EXISTS outages (
+    id            INTEGER PRIMARY KEY,
+    node          TEXT NOT NULL,
+    source        TEXT NOT NULL,
+    started_at    REAL NOT NULL,
+    ended_at      REAL,
+    local_network TEXT
+);
+CREATE INDEX IF NOT EXISTS outages_node ON outages (node, started_at);
+-- Per-tile widget settings. `secret` is encrypted (see secretbox.py).
+CREATE TABLE IF NOT EXISTS widget_config (
+    item         TEXT PRIMARY KEY,
+    url          TEXT,
+    secret       TEXT,
+    insecure_tls INTEGER NOT NULL DEFAULT 0,
+    updated_at   REAL NOT NULL
+);
 """
+
+# Columns added after the first release, applied to older databases.
+_NODE_COLUMNS = {
+    "metrics": "TEXT",
+    "metrics_at": "REAL",
+    "prefs": "TEXT",
+}
 
 
 def hash_key(key: str) -> str:
@@ -56,6 +101,9 @@ class NodeRow:
     agent_info: dict[str, Any] | None
     snapshot: dict[str, Any] | None
     snapshot_at: float | None
+    metrics: dict[str, Any] | None = None
+    metrics_at: float | None = None
+    prefs: dict[str, Any] | None = None
 
 
 class Database:
@@ -70,7 +118,13 @@ class Database:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA foreign_keys=ON")
             self._conn.executescript(_SCHEMA)
+            have = {r["name"] for r in self._conn.execute("PRAGMA table_info(nodes)")}
+            for column, kind in _NODE_COLUMNS.items():
+                if column not in have:
+                    self._conn.execute(f"ALTER TABLE nodes ADD COLUMN {column} {kind}")
             if self.get_meta("schema_version") is None:
+                self.set_meta("schema_version", str(SCHEMA_VERSION))
+            elif int(self.get_meta("schema_version") or 1) < SCHEMA_VERSION:
                 self.set_meta("schema_version", str(SCHEMA_VERSION))
             if self.get_meta("term") is None:
                 self.set_meta("term", "1")
@@ -140,8 +194,10 @@ class Database:
         return cur.rowcount == 1
 
     def remove_node(self, name: str) -> bool:
-        with self._lock:
-            cur = self._conn.execute("DELETE FROM nodes WHERE name = ?", (name,))
+        with self.transaction() as conn:
+            cur = conn.execute("DELETE FROM nodes WHERE name = ?", (name,))
+            for table in ("samples", "rollups", "outages"):
+                conn.execute(f"DELETE FROM {table} WHERE node = ?", (name,))
         return cur.rowcount == 1
 
     def node_for_key(self, key: str) -> str | None:
@@ -180,8 +236,8 @@ class Database:
     def list_nodes(self) -> list[NodeRow]:
         with self._lock:
             rows = self._conn.execute(
-                "SELECT name, address, created_at, last_seen, agent_info, snapshot, snapshot_at "
-                "FROM nodes ORDER BY name"
+                "SELECT name, address, created_at, last_seen, agent_info, snapshot, snapshot_at, "
+                "metrics, metrics_at, prefs FROM nodes ORDER BY name"
             ).fetchall()
         return [
             NodeRow(
@@ -192,6 +248,163 @@ class Database:
                 agent_info=json.loads(r["agent_info"]) if r["agent_info"] else None,
                 snapshot=json.loads(r["snapshot"]) if r["snapshot"] else None,
                 snapshot_at=r["snapshot_at"],
+                metrics=json.loads(r["metrics"]) if r["metrics"] else None,
+                metrics_at=r["metrics_at"],
+                prefs=json.loads(r["prefs"]) if r["prefs"] else None,
             )
             for r in rows
         ]
+
+    def get_node(self, name: str) -> NodeRow | None:
+        return next((n for n in self.list_nodes() if n.name == name), None)
+
+    def set_node_prefs(self, name: str, prefs: dict[str, Any]) -> bool:
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE nodes SET prefs = ? WHERE name = ?",
+                (json.dumps(prefs, separators=(",", ":")), name),
+            )
+        return cur.rowcount == 1
+
+    # --- metrics -------------------------------------------------------------
+
+    def store_metrics(self, name: str, latest: dict[str, Any], points: dict[str, float], ts: int) -> None:
+        """Keep the latest full reading on the node and one sample per series."""
+        with self.transaction() as conn:
+            conn.execute(
+                "UPDATE nodes SET metrics = ?, metrics_at = ?, last_seen = ? WHERE name = ?",
+                (json.dumps(latest, separators=(",", ":")), float(ts), time.time(), name),
+            )
+            conn.executemany(
+                "INSERT OR REPLACE INTO samples (node, series, ts, value) VALUES (?, ?, ?, ?)",
+                [(name, series, ts, value) for series, value in points.items()],
+            )
+
+    def roll_up(self, until: int, bucket: int) -> int:
+        """Average whole buckets of samples older than `until` into rollups.
+
+        Returns the number of rollup rows written. Buckets already rolled up
+        are recomputed, which is harmless and keeps this idempotent.
+        """
+        start = int(self.get_meta("rollup_until") or 0)
+        until -= until % bucket
+        if until <= start:
+            return 0
+        with self.transaction() as conn:
+            cur = conn.execute(
+                "INSERT OR REPLACE INTO rollups (node, series, ts, avg, min, max, n) "
+                "SELECT node, series, (ts / ?) * ?, AVG(value), MIN(value), MAX(value), COUNT(*) "
+                "FROM samples WHERE ts >= ? AND ts < ? GROUP BY node, series, ts / ?",
+                (bucket, bucket, start, until, bucket),
+            )
+            conn.execute(
+                "INSERT INTO meta (key, value) VALUES ('rollup_until', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (str(until),),
+            )
+        return cur.rowcount
+
+    def prune(self, samples_before: int, rollups_before: int, outages_before: float) -> None:
+        with self.transaction() as conn:
+            conn.execute("DELETE FROM samples WHERE ts < ?", (samples_before,))
+            conn.execute("DELETE FROM rollups WHERE ts < ?", (rollups_before,))
+            conn.execute(
+                "DELETE FROM outages WHERE ended_at IS NOT NULL AND ended_at < ?", (outages_before,)
+            )
+
+    def series(
+        self, name: str, since: int, step: int, rolled: bool = False
+    ) -> dict[str, list[tuple[int, float]]]:
+        """Points per series since `since`, averaged into `step`-second buckets."""
+        table, column = ("rollups", "avg") if rolled else ("samples", "value")
+        sql = (
+            f"SELECT series, (ts / ?) * ? AS t, AVG({column}) AS v FROM {table} "
+            "WHERE node = ? AND ts >= ?"
+        )
+        args: list[Any] = [step, step, name, since]
+        sql += " GROUP BY series, t ORDER BY series, t"
+        out: dict[str, list[tuple[int, float]]] = {}
+        with self._lock:
+            for r in self._conn.execute(sql, args):
+                out.setdefault(r["series"], []).append((r["t"], round(r["v"], 2)))
+        return out
+
+    def series_max(self, name: str, series: str) -> float | None:
+        """Highest value ever kept for a series (samples and rollups)."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT MAX(m) AS m FROM ("
+                " SELECT MAX(value) AS m FROM samples WHERE node = ? AND series = ?"
+                " UNION ALL SELECT MAX(max) FROM rollups WHERE node = ? AND series = ?)",
+                (name, series, name, series),
+            ).fetchone()
+        return row["m"] if row and row["m"] is not None else None
+
+    # --- widgets -------------------------------------------------------------
+
+    def widget_configs(self) -> dict[str, dict[str, Any]]:
+        with self._lock:
+            return {r["item"]: dict(r) for r in self._conn.execute("SELECT * FROM widget_config")}
+
+    def set_widget_config(self, item: str, url: str | None, secret: str | None, insecure_tls: bool) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO widget_config (item, url, secret, insecure_tls, updated_at) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(item) DO UPDATE SET url = excluded.url, secret = excluded.secret, "
+                "insecure_tls = excluded.insecure_tls, updated_at = excluded.updated_at",
+                (item, url, secret, int(insecure_tls), time.time()),
+            )
+
+    def delete_widget_config(self, item: str) -> bool:
+        with self._lock:
+            cur = self._conn.execute("DELETE FROM widget_config WHERE item = ?", (item,))
+        return cur.rowcount == 1
+
+    # --- outages -------------------------------------------------------------
+
+    def open_outage(self, name: str, started_at: float) -> int:
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT INTO outages (node, source, started_at) VALUES (?, 'hub', ?)", (name, started_at)
+            )
+        return int(cur.lastrowid)
+
+    def close_outage(self, outage_id: int, ended_at: float) -> None:
+        with self._lock:
+            self._conn.execute("UPDATE outages SET ended_at = ? WHERE id = ?", (ended_at, outage_id))
+
+    def open_outages(self) -> dict[str, dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM outages WHERE source = 'hub' AND ended_at IS NULL"
+            ).fetchall()
+        return {r["node"]: dict(r) for r in rows}
+
+    def add_agent_outages(self, name: str, outages: list[tuple[float, float, str]]) -> int:
+        added = 0
+        with self.transaction() as conn:
+            for start, end, local in outages:
+                exists = conn.execute(
+                    "SELECT 1 FROM outages WHERE node = ? AND source = 'agent' AND started_at = ?",
+                    (name, start),
+                ).fetchone()
+                if exists:
+                    continue
+                conn.execute(
+                    "INSERT INTO outages (node, source, started_at, ended_at, local_network) "
+                    "VALUES (?, 'agent', ?, ?, ?)",
+                    (name, start, end, local),
+                )
+                added += 1
+        return added
+
+    def list_outages(self, name: str | None = None, since: float = 0, limit: int = 200) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM outages WHERE (ended_at IS NULL OR ended_at >= ?)"
+        args: list[Any] = [since]
+        if name:
+            sql += " AND node = ?"
+            args.append(name)
+        sql += " ORDER BY started_at DESC LIMIT ?"
+        args.append(limit)
+        with self._lock:
+            return [dict(r) for r in self._conn.execute(sql, args)]

@@ -34,6 +34,104 @@ export interface Container {
   labels: Record<string, string>;
   service: Service | null;
   url: string | null;
+  widget?: WidgetView;
+}
+
+export interface WidgetStat {
+  label: string;
+  value: number | string | null;
+  kind: "count" | "live" | "warn" | "bytes" | "percent" | "ms" | "text";
+}
+
+export interface WidgetView {
+  type: string | null;
+  configured: boolean;
+  url: string | null;
+  insecure_tls: boolean;
+  status: "up" | "down" | "auth" | "error" | null;
+  stats?: WidgetStat[];
+  version?: string | null;
+  error?: string | null;
+  elapsed_ms?: number | null;
+  checked_at?: number;
+}
+
+export interface WidgetType {
+  id: string;
+  name: string;
+  help: string;
+  fields: { id: "api_key" | "username" | "password"; label: string; secret: boolean }[];
+}
+
+export interface Reading {
+  label: string;
+  value: number;
+  unit: "C" | "rpm" | "%";
+  max?: number;
+}
+
+export interface Disk {
+  mount: string;
+  device: string;
+  fs_type: string;
+  total: number;
+  used: number;
+  percent: number;
+}
+
+export interface Metrics {
+  collected_at: number;
+  sources: string[];
+  cpu?: number | null;
+  mem_percent?: number | null;
+  mem_total?: number;
+  mem_used?: number;
+  load1?: number | null;
+  temps: Reading[];
+  fans: Reading[];
+  disks: Disk[];
+  errors?: string[];
+}
+
+export interface Outage {
+  id: number;
+  node: string;
+  source: "hub" | "agent";
+  started_at: number;
+  ended_at: number | null;
+  local_network: "up" | "down" | "unknown" | null;
+}
+
+export interface NodePrefs {
+  temp_max?: number;
+  temp_sensor?: string;
+  fan_max?: Record<string, number>;
+}
+
+export type MaxSource = "set" | "sensor" | "source" | "default" | "highest_seen";
+
+export interface Alert {
+  kind: "offline" | "hot";
+  severity: "critical" | "warning";
+  node: string;
+  since?: number | null;
+  value?: number;
+  max?: number;
+}
+
+export type Point = [number, number];
+
+export interface ChartData {
+  node: string;
+  window: string;
+  since: number;
+  until: number;
+  step: number;
+  temp: { label: string; current: number; max: number; max_source: MaxSource; points: Point[] } | null;
+  fans: { label: string; unit: string; current: number; max: number | null; max_source: MaxSource; points: Point[] }[];
+  cpu: Point[];
+  mem: Point[];
+  sensors: string[];
 }
 
 export interface HostInfo {
@@ -61,6 +159,11 @@ export interface NodeView {
   host: HostInfo | null;
   docker: DockerInfo | null;
   containers: Container[];
+  metrics?: Metrics | null;
+  metrics_at?: number | null;
+  temp?: { label: string; value: number; max: number; max_source: MaxSource } | null;
+  prefs?: NodePrefs;
+  outages?: { open: Outage | null; count_7d: number; recent: Outage[] };
 }
 
 export type Size = "s" | "m" | "l";
@@ -89,6 +192,7 @@ export interface Dashboard {
   hub: HubInfo;
   generated_at: number;
   nodes: NodeView[];
+  alerts?: Alert[];
   layout: Layout;
   theme: string;
 }

@@ -5,10 +5,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
-from .dashboard import build_dashboard, build_nodes, hub_info
-from .models import Layout, LoginBody, NodePatch, ThemeBody
+from . import metrics as history
+from .dashboard import build_alerts, build_dashboard, build_nodes, hub_info
+from .models import Layout, LoginBody, NodePatch, ThemeBody, WidgetConfigBody
 from .security import SESSION_COOKIE
 from .state import HubState
 from .themes import list_themes
@@ -112,11 +113,124 @@ def nodes(state: HubState = Depends(get_state)) -> list[dict[str, Any]]:
     tags=["nodes"],
     dependencies=[Depends(require_admin), Depends(require_writable)],
 )
-def patch_node(name: str, body: NodePatch, state: HubState = Depends(get_state)) -> dict[str, bool]:
-    """Set the address used to build links to a node's containers."""
-    if not state.db.set_node_address(name, (body.address or "").strip() or None):
+def patch_node(name: str, body: NodePatch, state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """Change a node's settings: the address used for links to its
+    containers, the temperature sensor and maximum used for its chart, and
+    each fan's maximum. Only the fields sent are changed."""
+    node = state.db.get_node(name)
+    if node is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such node")
+    sent = body.model_fields_set
+    if "address" in sent:
+        state.db.set_node_address(name, (body.address or "").strip() or None)
+    prefs = dict(node.prefs or {})
+    for field in ("temp_max", "temp_sensor"):
+        if field in sent:
+            value = getattr(body, field)
+            if value is None:
+                prefs.pop(field, None)
+            else:
+                prefs[field] = value
+    if "fan_max" in sent:
+        fans = dict(prefs.get("fan_max") or {})
+        for label, value in (body.fan_max or {}).items():
+            if value is None:
+                fans.pop(label, None)
+            else:
+                fans[label] = value
+        prefs["fan_max"] = fans
+    state.db.set_node_prefs(name, prefs)
+    return {"ok": True, "prefs": prefs}
+
+
+@router.get("/nodes/{name}/metrics", tags=["nodes"], dependencies=[Depends(require_admin)])
+def node_metrics(
+    name: str,
+    window: str = Query(history.DEFAULT_WINDOW, pattern="^(" + "|".join(history.WINDOWS) + ")$"),
+    state: HubState = Depends(get_state),
+) -> dict[str, Any]:
+    """History for the combined temperature and fan chart, plus CPU and
+    memory. Missing samples (node offline) are gaps, not zeros."""
+    node = state.db.get_node(name)
+    if node is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such node")
+    return history.chart(state.db, node, window)
+
+
+@router.get("/outages", tags=["alerts"], dependencies=[Depends(require_admin)])
+def outages(
+    node: str | None = Query(None, max_length=64),
+    days: int = Query(30, ge=1, le=365),
+    limit: int = Query(200, ge=1, le=1000),
+    state: HubState = Depends(get_state),
+) -> list[dict[str, Any]]:
+    """Outage history from both sides: 'hub' rows are when the hub lost
+    contact, 'agent' rows are the node's own account, with whether its local
+    network was up."""
+    import time
+
+    return state.db.list_outages(node, since=time.time() - days * 86400, limit=limit)
+
+
+@router.get("/alerts", tags=["alerts"], dependencies=[Depends(require_admin)])
+def alerts(state: HubState = Depends(get_state)) -> dict[str, Any]:
+    return {
+        "live": build_alerts(build_nodes(state)),
+        "ntfy": {"configured": state.notifier.configured, "server": state.notifier.server},
+        "sends_alerts": state.settings.writable,
+    }
+
+
+@router.post(
+    "/alerts/test",
+    tags=["alerts"],
+    dependencies=[Depends(require_admin), Depends(require_writable)],
+)
+async def test_alert(state: HubState = Depends(get_state)) -> dict[str, bool]:
+    """Send a test notification through ntfy."""
+    if not state.notifier.configured:
+        raise HTTPException(status.HTTP_409_CONFLICT, "ntfy is not configured on this hub.")
+    ok = await state.notifier.send(
+        "Ops test alert", f"Alerts from hub {state.settings.hub_name} reach this topic.", "low", ["white_check_mark"]
+    )
+    if not ok:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "ntfy did not accept the message. Check the hub's log.")
     return {"ok": True}
+
+
+@router.get("/widgets/types", tags=["widgets"], dependencies=[Depends(require_admin)])
+def widget_types() -> list[dict[str, Any]]:
+    """Services with richer widgets, and the credentials each one needs."""
+    from .widgets import describe_types
+
+    return describe_types()
+
+
+@router.put("/widgets/config", tags=["widgets"], dependencies=[Depends(require_admin), Depends(require_writable)])
+async def put_widget_config(body: WidgetConfigBody, state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """Store a tile's widget credentials, encrypted. They are never returned."""
+    if not body.item.startswith("container:"):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Widgets belong to container tiles.")
+    existing = state.db.widget_configs().get(body.item) or {}
+    creds = (state.secrets.open(existing["secret"]) if existing.get("secret") else None) or {}
+    for field in ("api_key", "username", "password"):
+        value = getattr(body, field)
+        if value is None:
+            continue
+        if value.strip():
+            creds[field] = value.strip()
+        else:
+            creds.pop(field, None)
+    state.db.set_widget_config(body.item, body.url, state.secrets.seal(creds) if creds else None, body.insecure_tls)
+    await state.widgets.poll_once(only=body.item)
+    return {"ok": True, "configured": bool(creds), "widget": state.widgets.cache.get(body.item)}
+
+
+@router.delete("/widgets/config", tags=["widgets"], dependencies=[Depends(require_admin), Depends(require_writable)])
+def delete_widget_config(item: str = Query(..., max_length=300), state: HubState = Depends(get_state)) -> dict[str, bool]:
+    """Forget a tile's widget credentials and settings."""
+    state.widgets.cache.pop(item, None)
+    return {"ok": state.db.delete_widget_config(item)}
 
 
 @router.get("/layout", tags=["layout"], dependencies=[Depends(require_admin)])

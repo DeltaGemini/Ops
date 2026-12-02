@@ -9,6 +9,8 @@ from typing import Any
 
 from .config import Settings
 from .db import Database
+from .ntfy import Notifier
+from .secretbox import SecretBox
 from .security import AdminPassword, LoginThrottle, Sessions, load_or_create_secret
 
 
@@ -18,20 +20,31 @@ class HubState:
     db: Database
     sessions: Sessions
     password: AdminPassword
+    notifier: Notifier = field(default_factory=Notifier)
     throttle: LoginThrottle = field(default_factory=LoginThrottle)
+    secrets: SecretBox | None = None
     # node name → live WebSocket of its agent
     connections: dict[str, Any] = field(default_factory=dict)
+    widgets: Any = None  # WidgetPoller, set in create()
 
     @classmethod
     def create(cls, settings: Settings, db: Database | None = None) -> "HubState":
         db = db or Database(settings.db_path)
         secret = load_or_create_secret(settings.data_dir / "session.key")
-        return cls(
+        state = cls(
             settings=settings,
             db=db,
             sessions=Sessions(secret),
             password=AdminPassword(settings.admin_password_file),
+            notifier=Notifier(settings.ntfy_url, settings.ntfy_topic, settings.ntfy_token_file),
+            # An explicitly configured key file must exist; the default one is
+            # created on first start.
+            secrets=SecretBox(settings.secret_key_path, create=settings.secret_key_file is None),
         )
+        from .widgets import WidgetPoller
+
+        state.widgets = WidgetPoller(state)
+        return state
 
     def is_online(self, name: str, last_seen: float | None, now: float | None = None) -> bool:
         if name in self.connections:

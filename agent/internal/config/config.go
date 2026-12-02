@@ -31,6 +31,10 @@ type Config struct {
 	HostRoot     string // where the host's /etc is mounted, for os-release and hostname
 	Interval     time.Duration
 	AllowPlainWS bool
+
+	GlancesURL      string // "" when off
+	MetricSources   string // raw OPS_METRIC_SOURCES JSON, parsed by the metrics package
+	MetricsInterval time.Duration
 }
 
 var fingerprintRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
@@ -54,6 +58,24 @@ func Load(getenv func(string) string) (*Config, error) {
 		DockerHost:   strings.TrimSpace(getenv("OPS_DOCKER_HOST")),
 		Interval:     10 * time.Second,
 		AllowPlainWS: getenv("OPS_ALLOW_PLAIN_WS") == "1",
+	}
+	c.GlancesURL = strings.TrimSpace(getenv("OPS_GLANCES_URL"))
+	if c.GlancesURL == "" {
+		c.GlancesURL = "http://127.0.0.1:61208"
+	}
+	if strings.EqualFold(c.GlancesURL, "off") {
+		c.GlancesURL = ""
+	} else if u, err := url.Parse(c.GlancesURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, fmt.Errorf("OPS_GLANCES_URL must be an http:// or https:// address, or off; got %q", c.GlancesURL)
+	}
+	c.MetricSources = getenv("OPS_METRIC_SOURCES")
+	c.MetricsInterval = 30 * time.Second
+	if v := strings.TrimSpace(getenv("OPS_METRICS_INTERVAL")); v != "" {
+		secs, err := strconv.Atoi(v)
+		if err != nil || secs < 10 || secs > 60 {
+			return nil, fmt.Errorf("OPS_METRICS_INTERVAL must be whole seconds between 10 and 60, got %q", v)
+		}
+		c.MetricsInterval = time.Duration(secs) * time.Second
 	}
 	if c.HostRoot == "" {
 		c.HostRoot = "/"

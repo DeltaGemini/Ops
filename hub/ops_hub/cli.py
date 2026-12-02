@@ -109,6 +109,10 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
     cert, key = ensure_certificate(settings.data_dir)
     if not state.password.configured:
         log.warning("OPS_ADMIN_PASSWORD_FILE is not set or missing: nobody can log in.")
+    if state.notifier.configured:
+        log.info("alerts go to ntfy on %s", state.notifier.server)
+    else:
+        log.info("ntfy is not configured: alerts are shown on the dashboard only")
     log.info(
         "starting %s hub %r: web on %s:%d, agents on %s:%d (TLS, %s)",
         settings.role, settings.hub_name, *settings.web_listen, *settings.agent_listen, fingerprint(cert),
@@ -132,8 +136,15 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
         )
     )
 
+    from .monitor import Monitor
+
     async def run() -> None:
-        await asyncio.gather(web.serve(), agents.serve())
+        background = [asyncio.create_task(Monitor(state).run()), asyncio.create_task(state.widgets.run())]
+        try:
+            await asyncio.gather(web.serve(), agents.serve())
+        finally:
+            for task in background:
+                task.cancel()
 
     asyncio.run(run())
     return 0

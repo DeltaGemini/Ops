@@ -57,6 +57,12 @@ only to identify the service.
 
 _None yet._
 
+## Bundled fonts
+
+| Font | Used for | Licence | Source |
+|---|---|---|---|
+| Antonio (variable, Latin subset), © 2013 The Antonio Project Authors | the built-in Console theme | SIL Open Font License 1.1 (`web/public/fonts/Antonio-OFL.txt`) | https://github.com/googlefonts/antonioFont, packaged as `@fontsource-variable/antonio` 5.3.0 |
+
 ## Container base images
 
 The published container images are built on these base images. The

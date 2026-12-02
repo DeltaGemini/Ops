@@ -79,3 +79,32 @@ func TestPlainWSAllowedWhenAsked(t *testing.T) {
 		t.Fatalf("got %v %+v", err, c)
 	}
 }
+
+func TestMetricsSettings(t *testing.T) {
+	base := func() map[string]string {
+		return map[string]string{
+			"OPS_HUB_URLS": "wss://hub-a.example.internal:8443", "OPS_HUB_FINGERPRINTS": fp,
+			"OPS_AGENT_KEY_FILE": keyFile(t),
+		}
+	}
+	m := base()
+	c, err := Load(env(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.GlancesURL != "http://127.0.0.1:61208" || c.MetricsInterval != 30*time.Second {
+		t.Fatalf("defaults: %q %v", c.GlancesURL, c.MetricsInterval)
+	}
+	m["OPS_GLANCES_URL"] = "off"
+	m["OPS_METRICS_INTERVAL"] = "60"
+	if c, err = Load(env(m)); err != nil || c.GlancesURL != "" || c.MetricsInterval != time.Minute {
+		t.Fatalf("got %+v, %v", c, err)
+	}
+	for k, v := range map[string]string{"OPS_GLANCES_URL": "ftp://x", "OPS_METRICS_INTERVAL": "5"} {
+		bad := base()
+		bad[k] = v
+		if _, err := Load(env(bad)); err == nil {
+			t.Errorf("%s=%s accepted", k, v)
+		}
+	}
+}

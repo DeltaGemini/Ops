@@ -19,8 +19,9 @@ import { api, ApiError } from "../api";
 import { ago } from "../format";
 import { collectItems, displayName, findGroup, mergeLayout, moveItem, toLayout, type Item } from "../layout";
 import type { Dashboard as DashboardData, Group, Layout, Size } from "../types";
-import { EditIcon, EyeIcon, GripIcon, ResizeIcon, TrashIcon } from "./Icons";
+import { EditIcon, EyeIcon, GripIcon, KeyIcon, ResizeIcon, TrashIcon } from "./Icons";
 import { Tile } from "./Tiles";
+import { WidgetDialog } from "./WidgetDialog";
 
 const NEXT_SIZE: Record<Size, Size> = { s: "m", m: "l", l: "s" };
 
@@ -33,15 +34,22 @@ interface Draft {
 interface Props {
   data: DashboardData;
   onSaved: (layout: Layout) => void;
+  onRefresh: () => void;
 }
 
-export function Dashboard({ data, onSaved }: Props) {
+/** Node tiles start medium so their chart fits; everything else starts small. */
+export function sizeOf(item: Item, layout: Layout): Size {
+  return layout.overrides[item.key]?.size ?? (item.kind === "node" ? "m" : "s");
+}
+
+export function Dashboard({ data, onSaved, onRefresh }: Props) {
   const items = useMemo(() => collectItems(data.nodes), [data.nodes]);
   const groups = useMemo(() => mergeLayout(data.layout, items), [data.layout, items]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [configuring, setConfiguring] = useState<string | null>(null);
 
   const editing = draft !== null;
   const layout = editing ? { ...data.layout, ...draft, version: 1 as const } : data.layout;
@@ -121,6 +129,13 @@ export function Dashboard({ data, onSaved }: Props) {
           {n.name} is offline (last seen {ago(n.last_seen)}). Its tiles show the last known data.
         </div>
       ))}
+      {(data.alerts ?? [])
+        .filter((a) => a.kind === "hot")
+        .map((a) => (
+          <div key={`hot-${a.node}`} className="banner" data-tone="warning" role="status">
+            {a.node} is running hot: {Math.round(a.value ?? 0)} °C of {Math.round(a.max ?? 0)} °C.
+          </div>
+        ))}
 
       <div className="toolbar">
         {editing ? (
@@ -214,9 +229,11 @@ export function Dashboard({ data, onSaved }: Props) {
                             hidden: d.hidden.includes(key) ? d.hidden.filter((k) => k !== key) : [...d.hidden, key],
                           }))
                         }
+                        writable={data.hub.writable}
+                        onConfigure={item.kind === "container" ? () => setConfiguring(key) : undefined}
                         onResize={() =>
                           update((d) => {
-                            const current = d.overrides[key]?.size ?? "s";
+                            const current = sizeOf(item, { ...layout, overrides: d.overrides });
                             return { ...d, overrides: { ...d.overrides, [key]: { ...d.overrides[key], size: NEXT_SIZE[current] } } };
                           })
                         }
@@ -232,7 +249,7 @@ export function Dashboard({ data, onSaved }: Props) {
               <Tile
                 item={activeItem}
                 title={displayName(activeItem, layout)}
-                size={layout.overrides[activeItem.key]?.size ?? "s"}
+                size={sizeOf(activeItem, layout)}
                 url={null}
                 hidden={false}
                 editing
@@ -242,6 +259,22 @@ export function Dashboard({ data, onSaved }: Props) {
           </DragOverlay>
         </DndContext>
       )}
+      {configuring &&
+        (() => {
+          const item = items.get(configuring);
+          if (!item || item.kind !== "container") return null;
+          return (
+            <WidgetDialog
+              container={item.container}
+              title={displayName(item, layout)}
+              onClose={() => setConfiguring(null)}
+              onSaved={() => {
+                setConfiguring(null);
+                onRefresh();
+              }}
+            />
+          );
+        })()}
     </main>
   );
 }
@@ -293,11 +326,13 @@ interface SortableTileProps {
   layout: Layout;
   editing: boolean;
   hidden: boolean;
+  writable: boolean;
   onToggleHidden: () => void;
   onResize: () => void;
+  onConfigure?: () => void;
 }
 
-function SortableTile({ item, layout, editing, hidden, onToggleHidden, onResize }: SortableTileProps) {
+function SortableTile({ item, layout, editing, hidden, writable, onToggleHidden, onResize, onConfigure }: SortableTileProps) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: item.key,
     disabled: !editing,
@@ -315,12 +350,13 @@ function SortableTile({ item, layout, editing, hidden, onToggleHidden, onResize 
           el.style.transition = transition ?? "";
         }
       }}
-      className={`sortable size-wrap-${override?.size ?? "s"}`}
+      className={`sortable size-wrap-${sizeOf(item, layout)}`}
     >
       <Tile
         item={item}
         title={title}
-        size={override?.size ?? "s"}
+        size={sizeOf(item, layout)}
+        writable={writable}
         url={url}
         hidden={hidden}
         editing={editing}
@@ -340,6 +376,16 @@ function SortableTile({ item, layout, editing, hidden, onToggleHidden, onResize 
               <button className="icon-button" onClick={onResize} aria-label={`Change size of ${title}`} title="Change size">
                 <ResizeIcon />
               </button>
+              {onConfigure && (
+                <button
+                  className="icon-button"
+                  onClick={onConfigure}
+                  aria-label={`Widget settings for ${title}`}
+                  title="Widget settings and API key"
+                >
+                  <KeyIcon />
+                </button>
+              )}
               <button
                 className="icon-button"
                 onClick={onToggleHidden}

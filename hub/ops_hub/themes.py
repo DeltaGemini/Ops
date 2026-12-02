@@ -23,6 +23,8 @@ log = logging.getLogger("ops.themes")
 BUILTIN = [
     {"id": "light", "label": "Light", "builtin": True, "swatches": ["#f6f7f9", "#2f6fde", "#1d2330"]},
     {"id": "dark", "label": "Dark", "builtin": True, "swatches": ["#11151c", "#5b9bff", "#e6e9ef"]},
+    # Original sci-fi console theme (see web/src/styles/tokens.css).
+    {"id": "console", "label": "Console", "builtin": True, "swatches": ["#000000", "#ff9c3d", "#c99cf0", "#8fa8ff"]},
 ]
 DEFAULT_THEME = "dark"
 

@@ -9,6 +9,7 @@ from typing import Any
 
 from . import __version__
 from .discovery import container_url, service_for
+from .metrics import primary_temp, temp_max
 from .state import HubState
 from .themes import DEFAULT_THEME
 
@@ -31,8 +32,10 @@ def node_key(node: str) -> str:
     return f"node:{node}"
 
 
-def build_nodes(state: HubState, now: float | None = None) -> list[dict[str, Any]]:
+def build_nodes(state: HubState, now: float | None = None, with_widgets: bool = True) -> list[dict[str, Any]]:
     now = time.time() if now is None else now
+    configs = state.db.widget_configs() if with_widgets else {}
+    cache = state.widgets.cache if with_widgets and state.widgets else {}
     nodes = []
     for row in state.db.list_nodes():
         snapshot = row.snapshot or {}
@@ -53,7 +56,13 @@ def build_nodes(state: HubState, now: float | None = None) -> list[dict[str, Any
                     "url": container_url(c, address),
                 }
             )
+            if with_widgets:
+                containers[-1]["widget"] = widget_view(containers[-1], configs, cache)
         containers.sort(key=lambda c: c.get("name", ""))
+        outages = state.db.list_outages(row.name, since=now - 7 * 86400, limit=50)
+        hub_outages = [o for o in outages if o["source"] == "hub"]
+        sensor = primary_temp(row)
+        tmax, tmax_source = temp_max(row, sensor)
         nodes.append(
             {
                 "name": row.name,
@@ -66,16 +75,61 @@ def build_nodes(state: HubState, now: float | None = None) -> list[dict[str, Any
                 "host": snapshot.get("host"),
                 "docker": snapshot.get("docker"),
                 "containers": containers,
+                "metrics": row.metrics,
+                "metrics_at": row.metrics_at,
+                "temp": (
+                    {"label": sensor["label"], "value": sensor["value"], "max": tmax, "max_source": tmax_source}
+                    if sensor
+                    else None
+                ),
+                "prefs": row.prefs or {},
+                "outages": {
+                    "open": next((o for o in hub_outages if o["ended_at"] is None), None),
+                    "count_7d": len(hub_outages),
+                    "recent": outages[:5],
+                },
             }
         )
     return nodes
 
 
+def widget_view(container: dict[str, Any], configs: dict[str, Any], cache: dict[str, Any]) -> dict[str, Any]:
+    from .widgets import TYPES
+
+    key = container["key"]
+    service = (container.get("service") or {}).get("id")
+    cfg = configs.get(key) or {}
+    return {
+        "type": service if service in TYPES else None,
+        "configured": bool(cfg.get("secret")),  # never the credentials themselves
+        "url": cfg.get("url"),
+        "insecure_tls": bool(cfg.get("insecure_tls")),
+        **(cache.get(key) or {"status": None}),
+    }
+
+
+def build_alerts(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Live problems for the header badge and the top of the Alerts page."""
+    alerts = []
+    for n in nodes:
+        if not n["online"]:
+            since = (n["outages"]["open"] or {}).get("started_at") or n["last_seen"]
+            alerts.append({"kind": "offline", "severity": "critical", "node": n["name"], "since": since})
+        t = n.get("temp")
+        if n["online"] and t and t["value"] >= t["max"] * 0.95:
+            alerts.append(
+                {"kind": "hot", "severity": "warning", "node": n["name"], "value": t["value"], "max": t["max"]}
+            )
+    return alerts
+
+
 def build_dashboard(state: HubState) -> dict[str, Any]:
+    nodes = build_nodes(state)
     return {
         "hub": hub_info(state),
         "generated_at": time.time(),
-        "nodes": build_nodes(state),
+        "nodes": nodes,
+        "alerts": build_alerts(nodes),
         "layout": state.db.get_setting("layout") or {"version": 1, "groups": [], "hidden": [], "overrides": {}},
         "theme": state.db.get_setting("theme") or DEFAULT_THEME,
     }

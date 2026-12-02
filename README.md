@@ -2,10 +2,12 @@
 
 A self-hosted homelab dashboard, update manager and security audit in one tool.
 
-> **Status: early development (phase 1).** The hub, the read-only agent and
-> the dashboard work: containers on every node are found automatically and
-> arranged by drag and drop. Updates, security checks and the standby hub
-> come in later phases. See [`docs/deploy.md`](docs/deploy.md) to try it.
+> **Status: early development (phase 2).** The hub, the read-only agent,
+> the dashboard with drag-and-drop layout, node health (metrics from Glances
+> and custom sources, temperature and fan charts with history, outage
+> history), ntfy alerts and the first service widgets work. The standby hub,
+> update management and the security audit come in later phases. See
+> [`docs/deploy.md`](docs/deploy.md) to try it.
 
 ## What it will do
 

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { ReactNode } from "react";
-import { ago, duration } from "../format";
+import { ago, bytes, duration, number } from "../format";
 import { containerHealth, type Health, type Item } from "../layout";
-import type { Container, NodeView, Size } from "../types";
+import type { Container, NodeView, Size, WidgetStat, WidgetView } from "../types";
+import { NodeChart } from "./NodeChart";
 
 const HEALTH_LABEL: Record<Health, string> = {
   healthy: "Running",
@@ -39,12 +40,18 @@ interface TileProps {
   editing: boolean;
   tools?: ReactNode;
   className?: string;
+  writable?: boolean;
 }
 
-export function Tile({ item, title, size, url, hidden, editing, tools, className = "" }: TileProps) {
+export function Tile({ item, title, size, url, hidden, editing, tools, className = "", writable = false }: TileProps) {
   const stale = !item.node.online;
   const classes = ["tile", `size-${size}`, stale && "stale", hidden && "is-hidden", className].filter(Boolean).join(" ");
-  const body = item.kind === "node" ? <NodeBody node={item.node} title={title} /> : <ContainerBody node={item.node} c={item.container} title={title} />;
+  const body =
+    item.kind === "node" ? (
+      <NodeBody node={item.node} title={title} size={size} writable={writable} editing={editing} />
+    ) : (
+      <ContainerBody node={item.node} c={item.container} title={title} />
+    );
   const content = (
     <>
       {tools && <div className="tile-row">{tools}</div>}
@@ -101,13 +108,79 @@ function ContainerBody({ node, c, title }: { node: NodeView; c: Container; title
           </div>
         )}
       </dl>
+      {c.widget && node.online && c.state === "running" && <WidgetBody w={c.widget} />}
     </>
   );
 }
 
-function NodeBody({ node, title }: { node: NodeView; title: string }) {
+function statValue(s: WidgetStat): string {
+  if (s.value == null) return "–";
+  switch (s.kind) {
+    case "bytes":
+      return bytes(Number(s.value));
+    case "percent":
+      return `${s.value} %`;
+    case "ms":
+      return `${s.value} ms`;
+    default:
+      return number(s.value);
+  }
+}
+
+function WidgetBody({ w }: { w: WidgetView }) {
+  if (w.status === "down") {
+    return <p className="widget-note" data-tone="critical">Not responding{w.error ? ` (${w.error})` : ""}</p>;
+  }
+  if (w.status === "auth") {
+    return <p className="widget-note" data-tone="warning">Credentials refused. Update them in Edit layout.</p>;
+  }
+  if (w.status === "error") {
+    return <p className="widget-note" data-tone="warning">{w.error ?? "Unexpected response"}</p>;
+  }
+  const stats = w.stats ?? [];
+  if (stats.length === 0) {
+    if (w.type && !w.configured) {
+      return <p className="widget-note">Add an API key in Edit layout for more.</p>;
+    }
+    return null;
+  }
+  return (
+    <dl className="widget-stats">
+      {stats.slice(0, 6).map((s) => (
+        <div key={s.label} data-kind={s.kind}>
+          <dt>{s.label}</dt>
+          <dd>{statValue(s)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** A horizontal usage bar. The fill is set through a CSS variable so no
+ * inline style attribute is needed (the page's CSP forbids them). */
+export function Bar({ value, label }: { value: number; label: string }) {
+  const level = value >= 90 ? "critical" : value >= 75 ? "warning" : "healthy";
+  return (
+    <span
+      className="bar"
+      data-level={level}
+      role="meter"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(value)}
+      ref={(el) => el?.style.setProperty("--fill", `${Math.min(Math.max(value, 0), 100)}%`)}
+    />
+  );
+}
+
+function NodeBody({ node, title, size, writable, editing }: { node: NodeView; title: string; size: Size; writable: boolean; editing: boolean }) {
   const running = node.containers.filter((c) => c.state === "running").length;
   const host = node.host;
+  const m = node.metrics;
+  const outages = node.outages;
+  const last = outages?.recent.find((o) => o.source === "hub");
+  const disks = m?.disks ?? [];
   return (
     <>
       <div className="tile-row">
@@ -158,6 +231,56 @@ function NodeBody({ node, title }: { node: NodeView; title: string }) {
           </div>
         )}
       </dl>
+      {m && (
+        <div className="usage">
+          {m.cpu != null && (
+            <div className="usage-row">
+              <span>CPU</span>
+              <Bar value={m.cpu} label="CPU use" />
+              <span className="usage-value">{Math.round(m.cpu)} %</span>
+            </div>
+          )}
+          {m.mem_percent != null && (
+            <div className="usage-row">
+              <span>RAM</span>
+              <Bar value={m.mem_percent} label="Memory use" />
+              <span className="usage-value" title={`${bytes(m.mem_used)} of ${bytes(m.mem_total)}`}>
+                {Math.round(m.mem_percent)} %
+              </span>
+            </div>
+          )}
+          {node.temp && (
+            <div className="usage-row">
+              <span>Temp</span>
+              <Bar value={(node.temp.value / node.temp.max) * 100} label={`Temperature, ${node.temp.label}`} />
+              <span className="usage-value">{Math.round(node.temp.value)} °C</span>
+            </div>
+          )}
+          {disks.slice(0, size === "l" ? 12 : 4).map((d) => (
+            <div className="usage-row" key={d.mount}>
+              <span title={`${d.device} (${d.fs_type})`}>{d.mount}</span>
+              <Bar value={d.percent} label={`Disk ${d.mount}`} />
+              <span className="usage-value" title={`${bytes(d.used)} of ${bytes(d.total)}`}>
+                {bytes(d.total - d.used)} free
+              </span>
+            </div>
+          ))}
+          {m.sources.length === 0 && m.errors && m.errors.length > 0 && (
+            <p className="widget-note" data-tone="warning" title={m.errors.join("\n")}>
+              No metrics source answered.
+            </p>
+          )}
+        </div>
+      )}
+      {outages && (outages.count_7d > 0 || outages.open) && (
+        <p className="outage-line">
+          {outages.open
+            ? `Offline since ${ago(outages.open.started_at)}`
+            : `${outages.count_7d} outage${outages.count_7d === 1 ? "" : "s"} in 7 days`}
+          {!outages.open && last && last.ended_at && ` · last ${ago(last.ended_at)}, ${duration(last.ended_at - last.started_at)}`}
+        </p>
+      )}
+      {size !== "s" && !editing && m && <NodeChart node={node} writable={writable} />}
     </>
   );
 }

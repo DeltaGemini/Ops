@@ -77,7 +77,7 @@ def test_layout_validation(admin):
 
 def test_theme(admin):
     ids = [t["id"] for t in admin.get("/api/v1/themes").json()]
-    assert {"light", "dark"} <= set(ids)
+    assert {"light", "dark", "console"} <= set(ids)
     assert admin.get("/api/v1/dashboard").json()["theme"] == "dark"
     assert admin.put("/api/v1/theme", json={"theme": "light"}).status_code == 200
     assert admin.get("/api/v1/dashboard").json()["theme"] == "light"
@@ -87,15 +87,15 @@ def test_theme(admin):
 def test_custom_theme_loaded_and_sanitised(make_state, tmp_path):
     themes = tmp_path / "themes"
     themes.mkdir()
-    (themes / "console.json").write_text(
-        '{"label": "Console", "tokens": {"color-bg": "#000", "color-accent": "red;} body{display:none"}}'
+    (themes / "amber.json").write_text(
+        '{"label": "Amber", "tokens": {"color-bg": "#000", "color-accent": "red;} body{display:none"}}'
     )
     (themes / "dark.json").write_text('{"label": "Shadowing a built-in"}')
     state = make_state(themes_dir=themes)
     web = TestClient(create_apps(state)[0])
     web.post("/api/v1/auth/login", json={"password": PASSWORD})
     custom = [t for t in web.get("/api/v1/themes").json() if not t["builtin"]]
-    assert [t["id"] for t in custom] == ["console"]
+    assert [t["id"] for t in custom] == ["amber"]
     assert custom[0]["tokens"] == {"color-bg": "#000"}
 
 

@@ -10,11 +10,13 @@ interface Props {
   onTheme?: (id: string) => void;
   alerts: number;
   alertsCritical: boolean;
+  onAlerts?: () => void;
+  alertsOpen?: boolean;
   onHome: () => void;
   onLogout?: () => void;
 }
 
-export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, onHome, onLogout }: Props) {
+export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, onAlerts, alertsOpen, onHome, onLogout }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const anchor = useRef<HTMLDivElement>(null);
 
@@ -50,9 +52,11 @@ export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, on
       </button>
       <button
         className="icon-button"
-        title={alerts ? `${alerts} node${alerts === 1 ? "" : "s"} offline` : "No alerts"}
+        title={alerts ? `${alerts} alert${alerts === 1 ? "" : "s"}` : "Alerts"}
         aria-label={`Alerts: ${alerts}`}
-        aria-disabled="true"
+        aria-pressed={alertsOpen}
+        disabled={!onAlerts}
+        onClick={onAlerts}
       >
         <AlertsIcon />
         {alerts > 0 && (

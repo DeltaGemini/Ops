@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "./api";
+import { AlertsPage } from "./components/AlertsPage";
 import { Dashboard } from "./components/Dashboard";
 import { Header } from "./components/Header";
 import { Login } from "./components/Login";
@@ -10,6 +11,11 @@ import type { Dashboard as DashboardData, HubInfo, Layout, Theme } from "./types
 const REFRESH_MS = 10_000;
 
 type Status = "loading" | "login" | "ready" | "error";
+type View = "dashboard" | "alerts";
+
+function viewFromHash(): View {
+  return window.location.hash === "#/alerts" ? "alerts" : "dashboard";
+}
 
 export function App() {
   const [status, setStatus] = useState<Status>("loading");
@@ -18,6 +24,19 @@ export function App() {
   const [themes, setThemes] = useState<Theme[]>([]);
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
+  const [view, setView] = useState<View>(viewFromHash);
+
+  useEffect(() => {
+    const onHash = () => setView(viewFromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  function go(next: View) {
+    window.location.hash = next === "alerts" ? "#/alerts" : "";
+    setView(next);
+    window.scrollTo({ top: 0 });
+  }
 
   const load = useCallback(async () => {
     try {
@@ -72,7 +91,7 @@ export function App() {
     setStatus("login");
   }
 
-  const offline = data?.nodes.filter((n) => !n.online).length ?? 0;
+  const alerts = data?.alerts ?? [];
 
   return (
     <>
@@ -81,9 +100,11 @@ export function App() {
         themes={themes}
         theme={data?.theme ?? "dark"}
         onTheme={status === "ready" ? chooseTheme : undefined}
-        alerts={offline}
-        alertsCritical={offline > 0}
-        onHome={() => window.scrollTo({ top: 0 })}
+        alerts={alerts.length}
+        alertsCritical={alerts.some((a) => a.severity === "critical")}
+        onAlerts={data ? () => go(view === "alerts" ? "dashboard" : "alerts") : undefined}
+        alertsOpen={view === "alerts"}
+        onHome={() => go("dashboard")}
         onLogout={status === "ready" || status === "error" ? logout : undefined}
       />
       {status === "loading" && <main className="page" aria-busy="true" />}
@@ -111,7 +132,11 @@ export function App() {
               </div>
             </div>
           )}
-          <Dashboard data={data} onSaved={(layout: Layout) => setData((d) => (d ? { ...d, layout } : d))} />
+          {view === "alerts" ? (
+            <AlertsPage data={data} />
+          ) : (
+            <Dashboard data={data} onRefresh={load} onSaved={(layout: Layout) => setData((d) => (d ? { ...d, layout } : d))} />
+          )}
         </>
       )}
     </>
