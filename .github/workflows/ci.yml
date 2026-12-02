@@ -21,6 +21,9 @@ env:
   GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
   SYFT_VERSION: "1.57.2"
   SYFT_SHA256: "ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b"
+  PYTHON_VERSION: "3.13"
+  GO_VERSION: "1.27.0"
+  NODE_VERSION: "24"
 
 jobs:
   secrets:
@@ -45,7 +48,7 @@ jobs:
         run: gitleaks git --config .gitleaks.toml --redact --verbose .
 
   private-terms:
-    name: Private terms
+    name: Private terms and licence headers
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,6 +69,8 @@ jobs:
           else
             scripts/check-private-terms.sh log HEAD
           fi
+      - name: SPDX licence headers
+        run: scripts/check-spdx.sh
 
   licences:
     name: SBOM and licence check
@@ -77,7 +82,6 @@ jobs:
       - name: Install syft
         run: |
           set -euo pipefail
-          # Download outside the checkout so the SBOM scan never sees the tool itself.
           cd "$RUNNER_TEMP"
           f="syft_${SYFT_VERSION}_linux_amd64.tar.gz"
           curl -sSfLO "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/${f}"
@@ -86,15 +90,96 @@ jobs:
           sudo install -m 0755 syft /usr/local/bin/syft
       - name: Test the licence checker
         run: python3 -m unittest discover -s scripts/tests -v
-      # CI workflows are excluded: they are build tooling, not shipped with Ops.
       - name: Generate SBOM (CycloneDX)
-        run: syft scan dir:. --exclude './.git' --exclude './.github' -o cyclonedx-json=sbom.cdx.json
+        run: scripts/sbom.sh "$RUNNER_TEMP/sbom.cdx.json"
       - name: Check licences and notices
-        run: python3 scripts/licence_check.py sbom.cdx.json --check-notices THIRD_PARTY_NOTICES.md
+        run: python3 scripts/licence_check.py "$RUNNER_TEMP/sbom.cdx.json" --check-notices THIRD_PARTY_NOTICES.md
       - name: Upload SBOM
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-cyclonedx
-          path: sbom.cdx.json
+          path: ${{ runner.temp }}/sbom.cdx.json
           if-no-files-found: ignore
+
+  hub:
+    name: Hub tests (Python)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: hub
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install locked dependencies
+        run: python -m pip install --require-hashes -r requirements-test.txt
+      - name: Run tests
+        run: python -m pytest -q
+
+  agent:
+    name: Agent tests (Go)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: agent/go.sum
+      - name: Format
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; echo "run gofmt -w"; exit 1; }
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test -race ./...
+      - name: Build static binaries
+        run: |
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -o /dev/null ./cmd/ops-agent
+          done
+
+  web:
+    name: Web UI tests (TypeScript)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  images:
+    name: Container images build (no push)
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        image: [hub, agent]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/${{ matrix.image }}.Dockerfile
+          platforms: linux/amd64
+          push: false

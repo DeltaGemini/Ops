@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Blocks personal terms (hostnames, names, private addresses...) from entering
 # this public repository.
 #

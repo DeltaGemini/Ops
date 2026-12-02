@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Tests for scripts/licence_check.py. Run: python3 -m unittest discover -s scripts/tests"""
 
 import json

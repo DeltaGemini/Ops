@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Check third-party licences in a CycloneDX SBOM and keep the notices file current.
 
 Usage:

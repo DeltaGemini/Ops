@@ -63,7 +63,11 @@ ids = [
 
 # Package URL prefixes for Ops's own packages, which are not third-party.
 [first_party]
-purl_prefixes = []
+purl_prefixes = [
+  "pkg:golang/ops/agent",
+  "pkg:pypi/ops-hub@",
+  "pkg:npm/ops-web@",
+]
 
 # Example:
 # [[override]]
