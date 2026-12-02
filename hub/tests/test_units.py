@@ -61,6 +61,30 @@ def test_container_url():
     assert container_url(c, "2001:db8::1") == "http://[2001:db8::1]:8096"
 
 
+def test_container_url_picks_the_web_ui():
+    addr = "192.0.2.10"
+    # Published only on loopback: unreachable from the hub, so no address.
+    local = {"ports": [{"ip": "127.0.0.1", "private": 2375, "public": 2375, "type": "tcp"}]}
+    assert container_url(local, addr) is None
+    # Plain HTTP on 80 beats a TLS port that may not be set up.
+    dns = {"ports": [
+        {"ip": "0.0.0.0", "private": 53, "public": 53, "type": "tcp"},
+        {"ip": "0.0.0.0", "private": 443, "public": 443, "type": "tcp"},
+        {"ip": "0.0.0.0", "private": 80, "public": 3080, "type": "tcp"},
+    ]}
+    assert container_url(dns, addr) == "http://192.0.2.10:3080"
+    # A known service's web port wins over the guesses.
+    hub = {"ports": [
+        {"ip": "0.0.0.0", "private": 8443, "public": 8443, "type": "tcp"},
+        {"ip": "0.0.0.0", "private": 8080, "public": 8080, "type": "tcp"},
+    ]}
+    assert container_url(hub, addr) == "https://192.0.2.10:8443"
+    assert container_url(hub, addr, service_for("ghcr.io/example/ops-hub:1.0")) == "http://192.0.2.10:8080"
+    # Services without a web UI get no address, so no check.
+    proxy = {"ports": [{"ip": "0.0.0.0", "private": 2375, "public": 2375, "type": "tcp"}]}
+    assert container_url(proxy, addr, service_for("tecnativa/docker-socket-proxy:v0.5.0")) is None
+
+
 def test_sessions():
     s = Sessions(b"k" * 32, lifetime=60)
     token = s.issue(now=1000)

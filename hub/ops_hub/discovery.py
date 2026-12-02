@@ -17,6 +17,9 @@ class Service:
     id: str
     name: str
     category: str
+    # Container ports that serve the web UI, best first. None: unknown, so
+    # guess from the published ports. Empty: no web UI, so nothing to check.
+    web_ports: tuple[int, ...] | None = None
 
 
 # Matched against the last path segment of the image repository, so
@@ -25,55 +28,55 @@ class Service:
 _CATALOGUE: dict[str, Service] = {
     s.id: s
     for s in [
-        Service("jellyfin", "Jellyfin", "media"),
-        Service("plex", "Plex", "media"),
-        Service("emby", "Emby", "media"),
-        Service("immich", "Immich", "media"),
-        Service("navidrome", "Navidrome", "media"),
-        Service("audiobookshelf", "Audiobookshelf", "media"),
-        Service("sonarr", "Sonarr", "arr"),
-        Service("radarr", "Radarr", "arr"),
-        Service("lidarr", "Lidarr", "arr"),
-        Service("readarr", "Readarr", "arr"),
-        Service("prowlarr", "Prowlarr", "arr"),
-        Service("bazarr", "Bazarr", "arr"),
-        Service("jellyseerr", "Jellyseerr", "arr"),
-        Service("overseerr", "Overseerr", "arr"),
-        Service("qbittorrent", "qBittorrent", "downloads"),
-        Service("transmission", "Transmission", "downloads"),
-        Service("sabnzbd", "SABnzbd", "downloads"),
-        Service("nzbget", "NZBGet", "downloads"),
-        Service("adguardhome", "AdGuard Home", "network"),
-        Service("pihole", "Pi-hole", "network"),
-        Service("nginx-proxy-manager", "Nginx Proxy Manager", "network"),
+        Service("jellyfin", "Jellyfin", "media", (8096,)),
+        Service("plex", "Plex", "media", (32400,)),
+        Service("emby", "Emby", "media", (8096,)),
+        Service("immich", "Immich", "media", (2283,)),
+        Service("navidrome", "Navidrome", "media", (4533,)),
+        Service("audiobookshelf", "Audiobookshelf", "media", (80,)),
+        Service("sonarr", "Sonarr", "arr", (8989,)),
+        Service("radarr", "Radarr", "arr", (7878,)),
+        Service("lidarr", "Lidarr", "arr", (8686,)),
+        Service("readarr", "Readarr", "arr", (8787,)),
+        Service("prowlarr", "Prowlarr", "arr", (9696,)),
+        Service("bazarr", "Bazarr", "arr", (6767,)),
+        Service("jellyseerr", "Jellyseerr", "arr", (5055,)),
+        Service("overseerr", "Overseerr", "arr", (5055,)),
+        Service("qbittorrent", "qBittorrent", "downloads", (8080,)),
+        Service("transmission", "Transmission", "downloads", (9091,)),
+        Service("sabnzbd", "SABnzbd", "downloads", (8080,)),
+        Service("nzbget", "NZBGet", "downloads", (6789,)),
+        Service("adguardhome", "AdGuard Home", "network", (80, 3000)),
+        Service("pihole", "Pi-hole", "network", (80,)),
+        Service("nginx-proxy-manager", "Nginx Proxy Manager", "network", (81,)),
         Service("traefik", "Traefik", "network"),
         Service("caddy", "Caddy", "network"),
-        Service("tailscale", "Tailscale", "network"),
-        Service("wireguard", "WireGuard", "network"),
-        Service("glances", "Glances", "monitoring"),
-        Service("dozzle", "Dozzle", "monitoring"),
-        Service("uptime-kuma", "Uptime Kuma", "monitoring"),
-        Service("grafana", "Grafana", "monitoring"),
-        Service("prometheus", "Prometheus", "monitoring"),
-        Service("ntfy", "ntfy", "monitoring"),
-        Service("portainer", "Portainer", "admin"),
-        Service("olivetin", "OliveTin", "admin"),
-        Service("homepage", "Homepage", "admin"),
-        Service("watchtower", "Watchtower", "admin"),
+        Service("tailscale", "Tailscale", "network", ()),
+        Service("wireguard", "WireGuard", "network", ()),
+        Service("glances", "Glances", "monitoring", (61208,)),
+        Service("dozzle", "Dozzle", "monitoring", (8080,)),
+        Service("uptime-kuma", "Uptime Kuma", "monitoring", (3001,)),
+        Service("grafana", "Grafana", "monitoring", (3000,)),
+        Service("prometheus", "Prometheus", "monitoring", (9090,)),
+        Service("ntfy", "ntfy", "monitoring", (80,)),
+        Service("portainer", "Portainer", "admin", (9443, 9000)),
+        Service("olivetin", "OliveTin", "admin", (1337,)),
+        Service("homepage", "Homepage", "admin", (3000,)),
+        Service("watchtower", "Watchtower", "admin", ()),
         Service("whats-up-docker", "What's Up Docker", "admin"),
-        Service("socket-proxy", "Docker socket proxy", "admin"),
+        Service("socket-proxy", "Docker socket proxy", "admin", ()),
         Service("nextcloud", "Nextcloud", "apps"),
         Service("vaultwarden", "Vaultwarden", "apps"),
         Service("paperless-ngx", "Paperless-ngx", "apps"),
-        Service("syncthing", "Syncthing", "apps"),
+        Service("syncthing", "Syncthing", "apps", (8384,)),
         Service("gitea", "Gitea", "apps"),
         Service("forgejo", "Forgejo", "apps"),
-        Service("home-assistant", "Home Assistant", "home"),
-        Service("node-red", "Node-RED", "home"),
-        Service("mosquitto", "Mosquitto", "home"),
-        Service("frigate", "Frigate", "home"),
-        Service("zigbee2mqtt", "Zigbee2MQTT", "home"),
-        Service("ops", "Ops", "admin"),
+        Service("home-assistant", "Home Assistant", "home", (8123,)),
+        Service("node-red", "Node-RED", "home", (1880,)),
+        Service("mosquitto", "Mosquitto", "home", ()),
+        Service("frigate", "Frigate", "home", (8971, 5000)),
+        Service("zigbee2mqtt", "Zigbee2MQTT", "home", (8080,)),
+        Service("ops", "Ops", "admin", (8080,)),
     ]
 }
 
@@ -128,21 +131,41 @@ def service_for(image: str, labels: dict[str, str] | None = None) -> Service | N
     return None
 
 
-def container_url(container: dict[str, Any], node_address: str | None) -> str | None:
+def _loopback(ip: str | None) -> bool:
+    return bool(ip) and (ip.startswith("127.") or ip == "::1")
+
+
+def container_url(container: dict[str, Any], node_address: str | None, service: Service | None = None) -> str | None:
     """Address to open for a container: an `ops.url` label, otherwise the
-    node address plus the first published TCP port."""
+    node address plus the published TCP port most likely to be its web UI."""
     labels = container.get("labels") or {}
     if labels.get("ops.url"):
         return labels["ops.url"]
     if not node_address:
         return None
-    ports = sorted(
-        (p for p in container.get("ports") or [] if p.get("public") and p.get("type", "tcp") == "tcp"),
-        key=lambda p: (p.get("private") not in _HTTPS_PORTS and p.get("private") != 80, p["public"]),
-    )
+    web = service.web_ports if service else None
+    if web == ():
+        return None
+    ports = [
+        p
+        for p in container.get("ports") or []
+        # Ports published only on loopback can't be reached from the hub.
+        if p.get("public") and p.get("type", "tcp") == "tcp" and not _loopback(p.get("ip"))
+    ]
     if not ports:
         return None
-    port = ports[0]
+
+    def rank(p: dict[str, Any]) -> tuple[int, int, int]:
+        private = p.get("private")
+        if web and private in web:
+            return (0, web.index(private), p["public"])
+        if private == 80:
+            return (1, 0, p["public"])
+        if private in _HTTPS_PORTS:
+            return (2, 0, p["public"])
+        return (3, 0, p["public"])
+
+    port = min(ports, key=rank)
     scheme = "https" if port.get("private") in _HTTPS_PORTS else "http"
     host = f"[{node_address}]" if ":" in node_address and not node_address.startswith("[") else node_address
     return f"{scheme}://{host}:{port['public']}"

@@ -121,28 +121,72 @@ func (g *Glances) Collect(ctx context.Context, m *Metrics) error {
 	return nil
 }
 
+// When Glances runs in a container, the host's root filesystem is usually
+// mounted at one of these paths, so host mounts appear under it.
+var hostRootPrefixes = []string{"/rootfs", "/hostfs", "/host", "/mnt/root"}
+
+// Files Docker bind-mounts into every container. They show the filesystem
+// that holds Docker's data, not a mount the owner made.
+var dockerFileMounts = map[string]bool{
+	"/etc/hostname": true, "/etc/hosts": true, "/etc/resolv.conf": true,
+}
+
+// hostMount turns a mount point seen inside a Glances container back into
+// the host's path: "/mnt/root/srv/data" → "/srv/data", "/mnt/root" → "/".
+func hostMount(mount string) string {
+	for _, p := range hostRootPrefixes {
+		if mount == p {
+			return "/"
+		}
+		if strings.HasPrefix(mount, p+"/") {
+			return strings.TrimPrefix(mount, p)
+		}
+	}
+	return mount
+}
+
+// better reports whether mount a is a clearer name than b for one device:
+// a real mount beats a Docker file mount, then the shorter path wins.
+func better(a, b string) bool {
+	if dockerFileMounts[a] != dockerFileMounts[b] {
+		return dockerFileMounts[b]
+	}
+	if len(a) != len(b) {
+		return len(a) < len(b)
+	}
+	return a < b
+}
+
 func filterDisks(in []glancesFS) []Disk {
-	seen := map[string]bool{}
+	byDevice := map[string]int{}
 	var out []Disk
 	for _, f := range in {
 		if skipFS[f.FSType] || f.Size <= 0 || f.Mount == "" {
 			continue
 		}
+		mount := hostMount(f.Mount)
 		skip := false
 		for _, p := range skipMountPrefixes {
-			if f.Mount == p || strings.HasPrefix(f.Mount, p+"/") {
+			if mount == p || strings.HasPrefix(mount, p+"/") {
 				skip = true
 			}
 		}
-		// Bind mounts show the same device more than once; keep the first.
-		if skip || seen[f.Device] {
+		if skip {
 			continue
 		}
-		seen[f.Device] = true
-		out = append(out, Disk{
-			Mount: f.Mount, Device: f.Device, FSType: f.FSType,
+		d := Disk{
+			Mount: mount, Device: f.Device, FSType: f.FSType,
 			Total: uint64(f.Size), Used: uint64(f.Used), Percent: round(f.Percent, 1),
-		})
+		}
+		// Bind mounts show one device more than once; keep the clearest name.
+		if i, ok := byDevice[f.Device]; ok {
+			if better(mount, out[i].Mount) {
+				out[i] = d
+			}
+			continue
+		}
+		byDevice[f.Device] = len(out)
+		out = append(out, d)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Mount < out[j].Mount })
 	return out

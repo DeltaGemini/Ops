@@ -66,6 +66,12 @@ def test_arm_default_temperature_max(state):
     history.record(state.db, "node-a", _metrics())
     node = state.db.get_node("node-a")
     assert history.temp_max(node, history.primary_temp(node)) == (85.0, "default")
+    # A Pi reports its 110 °C shutdown point; the scale stays at the throttle point.
+    assert history.temp_max(node, {"label": "cpu_thermal 0", "value": 42, "max": 110}) == (85.0, "default")
+    assert history.temp_max(node, {"label": "soc", "value": 42, "max": 80}) == (80.0, "sensor")
+    state.db.set_snapshot("node-a", {"host": {"arch": "amd64"}, "containers": []})
+    node = state.db.get_node("node-a")
+    assert history.temp_max(node, {"label": "Package id 0", "value": 42, "max": 105}) == (105.0, "sensor")
 
 
 def test_node_prefs_patch(state, admin):

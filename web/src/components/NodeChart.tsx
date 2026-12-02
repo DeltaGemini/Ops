@@ -69,6 +69,13 @@ export function NodeChart({ node, writable }: Props) {
       d: linePath(f.points, f.max, data.since, data.until, data.step),
     });
   });
+  // Without temperature or fan sensors, chart CPU and memory use instead so
+  // the node still has a history.
+  const usage = !data.temp && data.fans.length === 0;
+  if (usage) {
+    lines.push({ key: "cpu", className: "line-temp", d: linePath(data.cpu, 100, data.since, data.until, data.step) });
+    lines.push({ key: "mem", className: "line-fan-1", d: linePath(data.mem, 100, data.since, data.until, data.step) });
+  }
   const empty = lines.every((l) => segments(l.d) === 0);
   const fanMaxLabel =
     data.fans.length === 1 && data.fans[0].max
@@ -78,7 +85,7 @@ export function NodeChart({ node, writable }: Props) {
         : "";
 
   return (
-    <figure className="chart" aria-label={`Temperature and fans for ${node.name}`}>
+    <figure className="chart" aria-label={usage ? `CPU and memory use for ${node.name}` : `Temperature and fans for ${node.name}`}>
       <div className="chart-bar">
         <div className="segmented" role="group" aria-label="Time window">
           {WINDOWS.map((w) => (
@@ -99,7 +106,7 @@ export function NodeChart({ node, writable }: Props) {
           <line className="grid-line" x1="0" x2={VIEW_W} y1={VIEW_H / 2} y2={VIEW_H / 2} />
           {lines.map((l) => (l.d ? <path key={l.key} d={l.d} className={`line ${l.className}`} /> : null))}
         </svg>
-        <span className="axis-label axis-right">{fanMaxLabel}</span>
+        <span className="axis-label axis-right">{usage ? "100 %" : fanMaxLabel}</span>
         {empty && <span className="chart-note">No readings in this window yet.</span>}
       </div>
       <div className="chart-ticks" aria-hidden="true">
@@ -123,7 +130,21 @@ export function NodeChart({ node, writable }: Props) {
             {SOURCE_NOTE[f.max_source] && <em> ({SOURCE_NOTE[f.max_source]})</em>}
           </span>
         ))}
-        {!data.temp && data.fans.length === 0 && <span>No temperature or fan sensors reported.</span>}
+        {usage && (
+          <>
+            <span>
+              <Swatch className="line-temp" />
+              CPU{node.metrics?.cpu != null && <>: <strong>{Math.round(node.metrics.cpu)} %</strong></>}
+            </span>
+            <span>
+              <Swatch className="line-fan-1" />
+              RAM{node.metrics?.mem_percent != null && <>: <strong>{Math.round(node.metrics.mem_percent)} %</strong></>}
+            </span>
+            <span>
+              <em>No temperature or fan sensors reported.</em>
+            </span>
+          </>
+        )}
       </figcaption>
       {settings && (
         <ChartSettings
