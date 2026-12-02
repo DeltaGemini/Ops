@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Lets CI be run by hand from the Actions tab.
+  workflow_dispatch:
 
 permissions:
   contents: read
