@@ -19,6 +19,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 
 	"ops/agent/internal/config"
+	"ops/agent/internal/metrics"
 	"ops/agent/internal/snapshot"
 )
 
@@ -144,5 +145,74 @@ func TestFallsBackToSecondHub(t *testing.T) {
 	case <-hub.got:
 	case <-ctx.Done():
 		t.Fatal("agent did not fall back to the second hub")
+	}
+}
+
+type fakeMetrics struct{}
+
+func (fakeMetrics) Enabled() bool { return true }
+func (fakeMetrics) Collect(context.Context) metrics.Metrics {
+	return metrics.Metrics{Type: "metrics", Temps: []metrics.Reading{{Label: "cpu", Value: 50, Unit: "C"}}}
+}
+
+func TestSendsMetricsAndOutageReport(t *testing.T) {
+	hub := &fakeHub{got: make(chan struct{})}
+	srv := httptest.NewTLSServer(hub.handler(t))
+	defer srv.Close()
+	cfg := &config.Config{
+		Key: "opsn_example", Interval: 10 * time.Second, MetricsInterval: time.Hour,
+		Hubs: []config.Hub{{URL: "wss://" + strings.TrimPrefix(srv.URL, "https://"), Fingerprint: fingerprintOf(srv)}},
+	}
+	a := &Agent{Config: cfg, Source: staticSource{}, Metrics: fakeMetrics{}, Log: quietLog(),
+		NetCheck: func() string { return "down" }}
+	// Pretend the hub was unreachable for a minute before this session.
+	a.markOffline(time.Now().Add(-time.Minute))
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	go a.session(ctx, cfg.Hubs[0])
+	deadline := time.After(4 * time.Second)
+	for {
+		hub.mu.Lock()
+		n := len(hub.messages)
+		hub.mu.Unlock()
+		if n >= 4 {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatalf("hub got %d messages", n)
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	types := []any{}
+	for _, m := range hub.messages[:4] {
+		types = append(types, m["type"])
+	}
+	want := []any{"hello", "outage_report", "metrics", "snapshot"}
+	for i := range want {
+		if types[i] != want[i] {
+			t.Fatalf("message order %v, want %v", types, want)
+		}
+	}
+	report := hub.messages[1]["outages"].([]any)[0].(map[string]any)
+	if report["local_network"] != "down" || report["end"].(float64)-report["start"].(float64) < 59 {
+		t.Fatalf("report %v", report)
+	}
+}
+
+func TestShortBlipsAreNotReported(t *testing.T) {
+	a := &Agent{}
+	now := time.Now()
+	a.markOffline(now)
+	a.markOnline(now.Add(3 * time.Second))
+	if len(a.pending) != 0 {
+		t.Fatalf("pending %v", a.pending)
+	}
+	a.markOffline(now)
+	a.markOnline(now.Add(30 * time.Second))
+	if len(a.pending) != 1 || a.pending[0].LocalNetwork != "unknown" {
+		t.Fatalf("pending %v", a.pending)
 	}
 }

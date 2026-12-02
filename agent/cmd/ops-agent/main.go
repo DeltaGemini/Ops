@@ -19,6 +19,8 @@ import (
 	"ops/agent/internal/config"
 	"ops/agent/internal/docker"
 	"ops/agent/internal/hubconn"
+	"ops/agent/internal/metrics"
+	"ops/agent/internal/netstate"
 	"ops/agent/internal/snapshot"
 )
 
@@ -27,7 +29,7 @@ var version = "dev"
 
 func main() {
 	showVersion := flag.Bool("version", false, "print the version and exit")
-	once := flag.Bool("once", false, "collect one snapshot, print it as JSON and exit (no hub connection)")
+	once := flag.Bool("once", false, "collect one snapshot and one set of metrics, print them as JSON and exit (no hub connection)")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println(version)
@@ -51,10 +53,20 @@ func main() {
 		os.Exit(2)
 	}
 
+	mc, err := newMetrics(cfg.GlancesURL, cfg.MetricSources)
+	if err != nil {
+		logger.Error("configuration error", "error", err)
+		os.Exit(2)
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	logger.Info("ops-agent starting", "version", version, "hubs", len(cfg.Hubs), "docker", cfg.DockerHost != "")
-	agent := &hubconn.Agent{Config: cfg, Source: collector, Version: version, Log: logger}
+	logger.Info("ops-agent starting", "version", version, "hubs", len(cfg.Hubs),
+		"docker", cfg.DockerHost != "", "metric_adapters", len(mc.Adapters))
+	agent := &hubconn.Agent{
+		Config: cfg, Source: collector, Metrics: mc, Version: version, Log: logger,
+		NetCheck: func() string { return netstate.Check("/proc", "/sys") },
+	}
 	agent.Run(ctx)
 	logger.Info("ops-agent stopped")
 }
@@ -69,6 +81,21 @@ func newCollector(dockerHost, hostRoot string) (*snapshot.Collector, error) {
 		c.Docker = client
 	}
 	return c, nil
+}
+
+func newMetrics(glancesURL, sources string) (*metrics.Collector, error) {
+	mc := &metrics.Collector{}
+	if glancesURL != "" {
+		mc.Adapters = append(mc.Adapters, &metrics.Glances{BaseURL: glancesURL})
+	}
+	list, err := metrics.ParseHTTPSources(sources)
+	if err != nil {
+		return nil, err
+	}
+	for _, src := range list {
+		mc.Adapters = append(mc.Adapters, src)
+	}
+	return mc, nil
 }
 
 // runOnce supports a quick local check of what the agent would report.
@@ -89,10 +116,26 @@ func runOnce(logger *slog.Logger) int {
 		logger.Error("configuration error", "error", err)
 		return 2
 	}
-	snap := c.Collect(context.Background())
-	enc := jsonEncoder()
-	if err := enc.Encode(snap); err != nil {
-		logger.Error("encoding snapshot", "error", err)
+	glances := os.Getenv("OPS_GLANCES_URL")
+	if glances == "" {
+		glances = "http://127.0.0.1:61208"
+	}
+	if glances == "off" {
+		glances = ""
+	}
+	mc, err := newMetrics(glances, os.Getenv("OPS_METRIC_SOURCES"))
+	if err != nil {
+		logger.Error("configuration error", "error", err)
+		return 2
+	}
+	ctx := context.Background()
+	out := map[string]any{
+		"snapshot":      c.Collect(ctx),
+		"metrics":       mc.Collect(ctx),
+		"local_network": netstate.Check("/proc", "/sys"),
+	}
+	if err := jsonEncoder().Encode(out); err != nil {
+		logger.Error("encoding output", "error", err)
 		return 1
 	}
 	return 0

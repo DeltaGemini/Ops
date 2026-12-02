@@ -23,6 +23,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 
 	"ops/agent/internal/config"
+	"ops/agent/internal/metrics"
 	"ops/agent/internal/snapshot"
 )
 
@@ -30,6 +31,26 @@ const (
 	path              = "/agent/v1/connect"
 	heartbeatInterval = 30 * time.Second
 	fullResendEvery   = 5 * time.Minute
+)
+
+// MetricsSource produces host metrics on demand.
+type MetricsSource interface {
+	Enabled() bool
+	Collect(ctx context.Context) metrics.Metrics
+}
+
+// Outage is a period when this agent could not reach any hub, as seen from
+// the node. LocalNetwork is the worst state seen: "down" if the node had
+// lost its own link or default route at any check.
+type Outage struct {
+	Start        float64 `json:"start"`
+	End          float64 `json:"end"`
+	LocalNetwork string  `json:"local_network"`
+}
+
+const (
+	minOutage  = 10 * time.Second // shorter blips are not worth reporting
+	maxOutages = 50
 )
 
 // Source produces snapshots on demand.
@@ -43,8 +64,60 @@ type Agent struct {
 	Version string
 	Log     *slog.Logger
 
+	// Metrics is optional; nil or disabled sends no metrics.
+	Metrics MetricsSource
+	// NetCheck reports the node's own network state ("up", "down" or
+	// "unknown") while no hub is reachable. Optional.
+	NetCheck func() string
+
 	// Backoff limits; zero values use sensible defaults.
 	MinBackoff, MaxBackoff time.Duration
+
+	// Outage tracking, touched only by Run's goroutine and the session it
+	// runs.
+	offlineSince time.Time
+	offlineNet   string
+	pending      []Outage
+}
+
+func worse(a, b string) string {
+	rank := map[string]int{"": 0, "unknown": 1, "up": 2, "down": 3}
+	if rank[b] > rank[a] {
+		return b
+	}
+	return a
+}
+
+// markOffline starts or extends the current outage.
+func (a *Agent) markOffline(now time.Time) {
+	if a.offlineSince.IsZero() {
+		a.offlineSince = now
+		a.offlineNet = ""
+	}
+	if a.NetCheck != nil {
+		a.offlineNet = worse(a.offlineNet, a.NetCheck())
+	}
+}
+
+// markOnline closes the current outage, if any, and queues it for the hub.
+func (a *Agent) markOnline(now time.Time) {
+	if a.offlineSince.IsZero() {
+		return
+	}
+	if now.Sub(a.offlineSince) >= minOutage {
+		state := a.offlineNet
+		if state == "" {
+			state = "unknown"
+		}
+		a.pending = append(a.pending, Outage{
+			Start: float64(a.offlineSince.UnixMilli()) / 1000,
+			End:   float64(now.UnixMilli()) / 1000, LocalNetwork: state,
+		})
+		if len(a.pending) > maxOutages {
+			a.pending = a.pending[len(a.pending)-maxOutages:]
+		}
+	}
+	a.offlineSince = time.Time{}
 }
 
 type welcome struct {
@@ -102,6 +175,7 @@ func (a *Agent) Run(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
+			a.markOffline(time.Now())
 			a.Log.Warn("hub connection ended", "hub", h.URL, "error", err)
 			if time.Since(started) > time.Minute {
 				backoff = minB
@@ -145,6 +219,7 @@ func (a *Agent) session(ctx context.Context, h config.Hub) error {
 		return fmt.Errorf("unexpected first message %q", w.Type)
 	}
 	a.Log.Info("connected to hub", "hub", h.URL, "name", w.HubName, "role", w.Role, "term", w.Term)
+	a.markOnline(time.Now())
 
 	interval := a.Config.Interval
 	if w.Interval >= 2 && w.Interval <= 3600 && a.Config.Interval == 10*time.Second {
@@ -177,6 +252,34 @@ func (a *Agent) session(ctx context.Context, h config.Hub) error {
 	}); err != nil {
 		return fmt.Errorf("hello: %w", err)
 	}
+	if len(a.pending) > 0 {
+		if err := send(map[string]any{"type": "outage_report", "outages": a.pending}); err != nil {
+			return fmt.Errorf("outage report: %w", err)
+		}
+		a.pending = nil
+	}
+
+	var metricsTick <-chan time.Time
+	sendMetrics := func() error { return nil }
+	if a.Metrics != nil && a.Metrics.Enabled() {
+		every := a.Config.MetricsInterval
+		if every <= 0 {
+			every = 30 * time.Second
+		}
+		mt := time.NewTicker(every)
+		defer mt.Stop()
+		metricsTick = mt.C
+		sendMetrics = func() error {
+			m := a.Metrics.Collect(ctx)
+			if err := send(m); err != nil {
+				return fmt.Errorf("metrics: %w", err)
+			}
+			return nil
+		}
+		if err := sendMetrics(); err != nil {
+			return err
+		}
+	}
 
 	var lastFP string
 	var lastFull, lastSent time.Time
@@ -198,13 +301,29 @@ func (a *Agent) session(ctx context.Context, h config.Hub) error {
 			}
 			lastSent = now
 		}
+		if err := a.wait(ctx, conn, readErr, metricsTick, tick.C, sendMetrics); err != nil {
+			return err
+		}
+	}
+}
+
+// wait blocks until the next snapshot is due, sending metrics as they fall
+// due in the meantime.
+func (a *Agent) wait(ctx context.Context, conn *websocket.Conn, readErr <-chan error,
+	metricsTick, snapshotTick <-chan time.Time, sendMetrics func() error) error {
+	for {
 		select {
 		case <-ctx.Done():
 			conn.Close(websocket.StatusGoingAway, "agent stopping")
 			return ctx.Err()
 		case err := <-readErr:
 			return fmt.Errorf("read: %w", err)
-		case <-tick.C:
+		case <-metricsTick:
+			if err := sendMetrics(); err != nil {
+				return err
+			}
+		case <-snapshotTick:
+			return nil
 		}
 	}
 }
