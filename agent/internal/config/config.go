@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Package config reads the agent's settings from environment variables.
+// The agent key is read from a file, never from a variable.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Hub is one hub the agent may connect to, with the SHA-256 fingerprint of
+// its agent-endpoint certificate.
+type Hub struct {
+	URL         string
+	Fingerprint string // "sha256:<hex>", empty only for insecure ws:// hubs
+}
+
+type Config struct {
+	NodeName     string
+	Hubs         []Hub
+	Key          string
+	DockerHost   string // "" disables Docker collection
+	Address      string // address the hub uses for links to this node's containers
+	HostRoot     string // where the host's /etc is mounted, for os-release and hostname
+	Interval     time.Duration
+	AllowPlainWS bool
+}
+
+var fingerprintRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
+func split(v string) []string {
+	var out []string
+	for _, p := range strings.Split(v, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// Load reads the configuration using getenv (os.Getenv in production).
+func Load(getenv func(string) string) (*Config, error) {
+	c := &Config{
+		NodeName:     strings.TrimSpace(getenv("OPS_NODE_NAME")),
+		Address:      strings.TrimSpace(getenv("OPS_NODE_ADDRESS")),
+		HostRoot:     strings.TrimSpace(getenv("OPS_HOST_ROOT")),
+		DockerHost:   strings.TrimSpace(getenv("OPS_DOCKER_HOST")),
+		Interval:     10 * time.Second,
+		AllowPlainWS: getenv("OPS_ALLOW_PLAIN_WS") == "1",
+	}
+	if c.HostRoot == "" {
+		c.HostRoot = "/"
+	}
+	if c.DockerHost == "" {
+		c.DockerHost = "tcp://127.0.0.1:2375"
+	}
+	if strings.EqualFold(c.DockerHost, "off") {
+		c.DockerHost = ""
+	}
+	if v := strings.TrimSpace(getenv("OPS_POLL_INTERVAL")); v != "" {
+		secs, err := strconv.Atoi(v)
+		if err != nil || secs < 2 || secs > 3600 {
+			return nil, fmt.Errorf("OPS_POLL_INTERVAL must be whole seconds between 2 and 3600, got %q", v)
+		}
+		c.Interval = time.Duration(secs) * time.Second
+	}
+
+	urls := split(getenv("OPS_HUB_URLS"))
+	fps := split(strings.ToLower(getenv("OPS_HUB_FINGERPRINTS")))
+	if len(urls) == 0 {
+		return nil, errors.New("OPS_HUB_URLS is required (comma-separated, primary first)")
+	}
+	for i, raw := range urls {
+		u, err := url.Parse(raw)
+		if err != nil || u.Host == "" {
+			return nil, fmt.Errorf("bad hub URL %q", raw)
+		}
+		h := Hub{URL: strings.TrimRight(raw, "/")}
+		switch u.Scheme {
+		case "wss":
+			if i >= len(fps) || !fingerprintRE.MatchString(fps[i]) {
+				return nil, fmt.Errorf("hub %s needs a fingerprint in OPS_HUB_FINGERPRINTS (sha256:<64 hex>), in the same order as OPS_HUB_URLS", raw)
+			}
+			h.Fingerprint = fps[i]
+		case "ws":
+			if !c.AllowPlainWS {
+				return nil, fmt.Errorf("hub %s uses unencrypted ws://; use wss:// or set OPS_ALLOW_PLAIN_WS=1 for testing", raw)
+			}
+		default:
+			return nil, fmt.Errorf("hub URL %q must start with wss://", raw)
+		}
+		c.Hubs = append(c.Hubs, h)
+	}
+
+	keyFile := strings.TrimSpace(getenv("OPS_AGENT_KEY_FILE"))
+	if keyFile == "" {
+		return nil, errors.New("OPS_AGENT_KEY_FILE is required")
+	}
+	data, err := os.ReadFile(keyFile)
+	if err != nil {
+		return nil, fmt.Errorf("reading OPS_AGENT_KEY_FILE: %w", err)
+	}
+	c.Key = strings.TrimSpace(string(data))
+	if c.Key == "" {
+		return nil, errors.New("the agent key file is empty")
+	}
+	return c, nil
+}

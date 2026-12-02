@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Simple line icons drawn for Ops.
+import type { SVGProps } from "react";
+
+function Svg(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      {...props}
+    />
+  );
+}
+
+export const UpdatesIcon = () => (
+  <Svg>
+    <path d="M12 3v12" />
+    <path d="m7 10 5 5 5-5" />
+    <path d="M5 21h14" />
+  </Svg>
+);
+
+export const AlertsIcon = () => (
+  <Svg>
+    <path d="M12 3 2.5 20h19L12 3Z" />
+    <path d="M12 10v4" />
+    <path d="M12 17.5v.01" />
+  </Svg>
+);
+
+export const ThemeIcon = () => (
+  <Svg>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M12 3.5v17a8.5 8.5 0 0 0 0-17Z" fill="currentColor" />
+  </Svg>
+);
+
+export const EditIcon = () => (
+  <Svg>
+    <path d="M4 20h4L19 9l-4-4L4 16v4Z" />
+    <path d="m13.5 6.5 4 4" />
+  </Svg>
+);
+
+export const GripIcon = () => (
+  <Svg>
+    <circle cx="9" cy="6" r="1" fill="currentColor" />
+    <circle cx="15" cy="6" r="1" fill="currentColor" />
+    <circle cx="9" cy="12" r="1" fill="currentColor" />
+    <circle cx="15" cy="12" r="1" fill="currentColor" />
+    <circle cx="9" cy="18" r="1" fill="currentColor" />
+    <circle cx="15" cy="18" r="1" fill="currentColor" />
+  </Svg>
+);
+
+export const EyeIcon = ({ off = false }: { off?: boolean }) => (
+  <Svg>
+    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+    <circle cx="12" cy="12" r="3" />
+    {off && <path d="M3 3l18 18" />}
+  </Svg>
+);
+
+export const ResizeIcon = () => (
+  <Svg>
+    <path d="M14 4h6v6" />
+    <path d="M10 20H4v-6" />
+    <path d="M20 4l-7 7" />
+    <path d="M4 20l7-7" />
+  </Svg>
+);
+
+export const LogoutIcon = () => (
+  <Svg>
+    <path d="M15 4h4v16h-4" />
+    <path d="M10 8l-4 4 4 4" />
+    <path d="M6 12h10" />
+  </Svg>
+);
+
+export const TrashIcon = () => (
+  <Svg>
+    <path d="M4 7h16" />
+    <path d="M9 7V4h6v3" />
+    <path d="M6 7l1 13h10l1-13" />
+  </Svg>
+);

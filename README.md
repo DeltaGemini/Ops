@@ -2,8 +2,10 @@
 
 A self-hosted homelab dashboard, update manager and security audit in one tool.
 
-> **Status: early development.** Only repository hygiene is in place so far.
-> There is nothing to install yet.
+> **Status: early development (phase 1).** The hub, the read-only agent and
+> the dashboard work: containers on every node are found automatically and
+> arranged by drag and drop. Updates, security checks and the standby hub
+> come in later phases. See [`docs/deploy.md`](docs/deploy.md) to try it.
 
 ## What it will do
 
@@ -30,6 +32,32 @@ A self-hosted homelab dashboard, update manager and security audit in one tool.
 Stack: Python (FastAPI) and React for the hubs, Go for the agent and executor.
 
 See [`PERMISSIONS.md`](PERMISSIONS.md) for exactly what each component may do.
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `hub/` | hub backend (Python, FastAPI, SQLite) |
+| `web/` | dashboard (React, TypeScript) |
+| `agent/` | node agent (Go, single static binary) |
+| `docker/` | container image definitions |
+| `docs/` | deployment guide |
+| `scripts/` | repository checks (private terms, licences, SBOM, licence headers) |
+
+## Development
+
+```bash
+# Hub
+cd hub && python -m venv .venv && .venv/bin/pip install --require-hashes -r requirements-test.txt
+.venv/bin/python -m pytest
+OPS_DATA_DIR=./data OPS_ADMIN_PASSWORD_FILE=./pw .venv/bin/python -m ops_hub serve
+
+# Web UI (proxies /api to the hub on 127.0.0.1:8080)
+cd web && npm ci && npm run dev
+
+# Agent
+cd agent && go test ./... && go build ./cmd/ops-agent
+```
 
 ## Contributing
 

@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { useEffect, useRef, useState } from "react";
+import type { HubInfo, Theme } from "../types";
+import { AlertsIcon, LogoutIcon, ThemeIcon, UpdatesIcon } from "./Icons";
+
+interface Props {
+  hub: HubInfo | null;
+  themes: Theme[];
+  theme: string;
+  onTheme?: (id: string) => void;
+  alerts: number;
+  alertsCritical: boolean;
+  onHome: () => void;
+  onLogout?: () => void;
+}
+
+export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, onHome, onLogout }: Props) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const anchor = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !anchor.current?.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [menuOpen]);
+
+  return (
+    <header className="header">
+      <button className="logo" onClick={onHome} aria-label="Ops dashboard">
+        OP<span>S</span>
+      </button>
+      {hub && (
+        <span className="hub-chip" data-role={hub.role} title={`Term ${hub.term} · version ${hub.version}`}>
+          <span className="hub-name">{hub.name}</span>
+          <strong>{hub.role === "primary" ? "Primary" : "Standby · read-only"}</strong>
+        </span>
+      )}
+      <span className="spacer" />
+      <button className="icon-button" disabled title="Update checks arrive in a later version" aria-label="Updates">
+        <UpdatesIcon />
+      </button>
+      <button
+        className="icon-button"
+        title={alerts ? `${alerts} node${alerts === 1 ? "" : "s"} offline` : "No alerts"}
+        aria-label={`Alerts: ${alerts}`}
+        aria-disabled="true"
+      >
+        <AlertsIcon />
+        {alerts > 0 && (
+          <span className="badge" data-severity={alertsCritical ? "critical" : undefined}>
+            {alerts}
+          </span>
+        )}
+      </button>
+      {onTheme && themes.length > 0 && (
+        <div className="menu-anchor" ref={anchor}>
+          <button
+            className="icon-button"
+            aria-label="Theme"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((o) => !o)}
+          >
+            <ThemeIcon />
+          </button>
+          {menuOpen && (
+            <div className="menu" role="menu">
+              <div className="menu-label">Theme{hub && !hub.writable ? " (change it on the primary)" : ""}</div>
+              {themes.map((t) => (
+                <button
+                  key={t.id}
+                  className="menu-item"
+                  role="menuitemradio"
+                  aria-checked={t.id === theme}
+                  disabled={hub ? !hub.writable : true}
+                  onClick={() => {
+                    onTheme(t.id);
+                    setMenuOpen(false);
+                  }}
+                >
+                  <span className="swatches">
+                    {t.swatches.map((s, i) => (
+                      <span key={i} className="swatch" ref={(el) => el?.style.setProperty("background", s)} />
+                    ))}
+                  </span>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {onLogout && (
+        <button className="icon-button" aria-label="Log out" title="Log out" onClick={onLogout}>
+          <LogoutIcon />
+        </button>
+      )}
+    </header>
+  );
+}

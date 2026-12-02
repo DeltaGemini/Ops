@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package hubconn
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+
+	"ops/agent/internal/config"
+	"ops/agent/internal/snapshot"
+)
+
+type staticSource struct{}
+
+func (staticSource) Collect(context.Context) snapshot.Snapshot {
+	return snapshot.Snapshot{Type: "snapshot", Containers: []snapshot.Container{{Name: "jellyfin"}}}
+}
+
+type fakeHub struct {
+	mu       sync.Mutex
+	auth     []string
+	messages []map[string]any
+	got      chan struct{}
+}
+
+func (f *fakeHub) handler(t *testing.T) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != path {
+			http.NotFound(w, r)
+			return
+		}
+		f.mu.Lock()
+		f.auth = append(f.auth, r.Header.Get("Authorization"))
+		f.mu.Unlock()
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.CloseNow()
+		ctx := r.Context()
+		wsjson.Write(ctx, c, map[string]any{"type": "welcome", "hub_name": "test", "role": "primary", "term": 1, "interval": 2})
+		for {
+			var m map[string]any
+			if err := wsjson.Read(ctx, c, &m); err != nil {
+				return
+			}
+			f.mu.Lock()
+			f.messages = append(f.messages, m)
+			n := len(f.messages)
+			f.mu.Unlock()
+			if n == 2 {
+				close(f.got)
+			}
+		}
+	})
+}
+
+func fingerprintOf(srv *httptest.Server) string {
+	sum := sha256.Sum256(srv.Certificate().Raw)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+func quietLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
+func TestConnectsWithPinnedCertificate(t *testing.T) {
+	hub := &fakeHub{got: make(chan struct{})}
+	srv := httptest.NewTLSServer(hub.handler(t))
+	defer srv.Close()
+
+	cfg := &config.Config{
+		Key:      "opsn_example",
+		Interval: 10 * time.Second,
+		Hubs:     []config.Hub{{URL: "wss://" + strings.TrimPrefix(srv.URL, "https://"), Fingerprint: fingerprintOf(srv)}},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	a := &Agent{Config: cfg, Source: staticSource{}, Version: "test", Log: quietLog()}
+	go a.Run(ctx)
+
+	select {
+	case <-hub.got:
+	case <-ctx.Done():
+		t.Fatal("hub never received hello and snapshot")
+	}
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	if hub.auth[0] != "Bearer opsn_example" {
+		t.Fatalf("auth header %q", hub.auth[0])
+	}
+	if hub.messages[0]["type"] != "hello" || hub.messages[1]["type"] != "snapshot" {
+		t.Fatalf("messages: %v", hub.messages)
+	}
+}
+
+func TestRejectsWrongFingerprint(t *testing.T) {
+	hub := &fakeHub{got: make(chan struct{})}
+	srv := httptest.NewTLSServer(hub.handler(t))
+	defer srv.Close()
+	wrong := "sha256:" + strings.Repeat("0", 64)
+	cfg := &config.Config{
+		Key: "opsn_example", Interval: 10 * time.Second,
+		Hubs: []config.Hub{{URL: "wss://" + strings.TrimPrefix(srv.URL, "https://"), Fingerprint: wrong}},
+	}
+	a := &Agent{Config: cfg, Source: staticSource{}, Log: quietLog()}
+	err := a.session(context.Background(), cfg.Hubs[0])
+	if err == nil || !strings.Contains(err.Error(), "does not match the pinned") {
+		t.Fatalf("expected a fingerprint error, got %v", err)
+	}
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	if len(hub.auth) != 0 {
+		t.Fatal("the agent key was sent to a hub with the wrong certificate")
+	}
+}
+
+func TestFallsBackToSecondHub(t *testing.T) {
+	hub := &fakeHub{got: make(chan struct{})}
+	srv := httptest.NewTLSServer(hub.handler(t))
+	defer srv.Close()
+	cfg := &config.Config{
+		Key: "opsn_example", Interval: 10 * time.Second,
+		Hubs: []config.Hub{
+			{URL: "wss://127.0.0.1:1", Fingerprint: "sha256:" + strings.Repeat("0", 64)}, // nothing listens here
+			{URL: "wss://" + strings.TrimPrefix(srv.URL, "https://"), Fingerprint: fingerprintOf(srv)},
+		},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	a := &Agent{Config: cfg, Source: staticSource{}, Log: quietLog(), MinBackoff: 10 * time.Millisecond}
+	go a.Run(ctx)
+	select {
+	case <-hub.got:
+	case <-ctx.Done():
+		t.Fatal("agent did not fall back to the second hub")
+	}
+}

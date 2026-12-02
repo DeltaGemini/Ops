@@ -1,0 +1,109 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * Design tokens. Every colour, font, spacing value and corner shape in the
+ * UI comes from these variables, so a theme changes the look without
+ * touching component code. Custom themes override them by name (without
+ * the "--ops-" prefix) from a token file.
+ */
+
+:root {
+  --ops-font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --ops-font-display: var(--ops-font-body);
+  --ops-font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --ops-display-transform: none;
+  --ops-display-weight: 650;
+  --ops-display-spacing: 0;
+
+  --ops-text-xs: 0.75rem;
+  --ops-text-sm: 0.875rem;
+  --ops-text-md: 1rem;
+  --ops-text-lg: 1.25rem;
+
+  --ops-space-1: 0.25rem;
+  --ops-space-2: 0.5rem;
+  --ops-space-3: 0.75rem;
+  --ops-space-4: 1rem;
+  --ops-space-5: 1.5rem;
+  --ops-space-6: 2rem;
+
+  --ops-radius-sm: 6px;
+  --ops-radius-md: 10px;
+  --ops-radius-lg: 16px;
+  --ops-radius-pill: 999px;
+  /* Corner shape of the group frame; themes may make one corner larger. */
+  --ops-group-radius: var(--ops-radius-lg);
+  --ops-border-width: 1px;
+
+  --ops-tile-min: 16rem;
+  --ops-header-height: 3.5rem;
+  --ops-focus-ring: 0 0 0 3px var(--ops-color-focus);
+  --ops-transition: 120ms ease;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --ops-color-bg: #f6f7f9;
+  --ops-color-surface: #ffffff;
+  --ops-color-surface-2: #eef0f4;
+  --ops-color-header: #ffffff;
+  --ops-color-text: #1d2330;
+  --ops-color-text-muted: #5a6475;
+  --ops-color-border: #d9dde5;
+  --ops-color-accent: #2f6fde;
+  --ops-color-accent-contrast: #ffffff;
+  --ops-color-focus: rgba(47, 111, 222, 0.35);
+  --ops-color-healthy: #13804b;
+  --ops-color-healthy-bg: #e3f5eb;
+  --ops-color-warning: #9a5b00;
+  --ops-color-warning-bg: #fdf1dc;
+  --ops-color-critical: #c22b2b;
+  --ops-color-critical-bg: #fbe5e5;
+  --ops-color-stopped: #5a6475;
+  --ops-color-stopped-bg: #eceef2;
+  --ops-color-offline: #5a6475;
+  --ops-color-group-frame: #d9dde5;
+  --ops-color-cat-media: #7b4fd6;
+  --ops-color-cat-arr: #c2621f;
+  --ops-color-cat-downloads: #1f8a7a;
+  --ops-color-cat-network: #2f6fde;
+  --ops-color-cat-monitoring: #b0367a;
+  --ops-color-cat-admin: #4b5566;
+  --ops-color-cat-apps: #3b7d2a;
+  --ops-color-cat-home: #a83f3f;
+  --ops-color-cat-other: #6b7385;
+  --ops-shadow: 0 1px 2px rgba(20, 30, 50, 0.06), 0 2px 8px rgba(20, 30, 50, 0.05);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ops-color-bg: #11151c;
+  --ops-color-surface: #1a2029;
+  --ops-color-surface-2: #232b36;
+  --ops-color-header: #161b23;
+  --ops-color-text: #e6e9ef;
+  --ops-color-text-muted: #9aa4b5;
+  --ops-color-border: #2d3643;
+  --ops-color-accent: #5b9bff;
+  --ops-color-accent-contrast: #0b1220;
+  --ops-color-focus: rgba(91, 155, 255, 0.45);
+  --ops-color-healthy: #4cd38a;
+  --ops-color-healthy-bg: rgba(76, 211, 138, 0.14);
+  --ops-color-warning: #f2b54a;
+  --ops-color-warning-bg: rgba(242, 181, 74, 0.15);
+  --ops-color-critical: #ff6b6b;
+  --ops-color-critical-bg: rgba(255, 107, 107, 0.16);
+  --ops-color-stopped: #9aa4b5;
+  --ops-color-stopped-bg: rgba(154, 164, 181, 0.14);
+  --ops-color-offline: #8590a2;
+  --ops-color-group-frame: #2d3643;
+  --ops-color-cat-media: #a98bf0;
+  --ops-color-cat-arr: #f0965a;
+  --ops-color-cat-downloads: #4fc7b4;
+  --ops-color-cat-network: #6ea8ff;
+  --ops-color-cat-monitoring: #ec7bbd;
+  --ops-color-cat-admin: #9aa4b5;
+  --ops-color-cat-apps: #7fcf6a;
+  --ops-color-cat-home: #f08a8a;
+  --ops-color-cat-other: #8a93a5;
+  --ops-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
