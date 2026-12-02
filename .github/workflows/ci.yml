@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # Lets CI be run by hand from the Actions tab.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Actions are pinned to full commit SHAs and tools to exact versions with
+# checksums. Update them deliberately, never to a moving tag.
+env:
+  GITLEAKS_VERSION: "8.30.1"
+  GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+  SYFT_VERSION: "1.57.2"
+  SYFT_SHA256: "ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b"
+
+jobs:
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks
+        run: |
+          set -euo pipefail
+          # Download outside the checkout so the SBOM scan never sees the tool itself.
+          cd "$RUNNER_TEMP"
+          f="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfLO "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${f}"
+          echo "${GITLEAKS_SHA256}  ${f}" | sha256sum -c -
+          tar -xzf "${f}" gitleaks
+          sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
+      - name: Scan full history
+        run: gitleaks git --config .gitleaks.toml --redact --verbose .
+
+  private-terms:
+    name: Private terms
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check files and commit messages
+        env:
+          # Repository secret holding the private terms list. When it is not
+          # set (for example on forks) the check is skipped with a warning.
+          OPS_PRIVATE_TERMS: ${{ secrets.OPS_PRIVATE_TERMS }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          scripts/check-private-terms.sh tree
+          if [ -n "${BASE_SHA}" ] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            scripts/check-private-terms.sh log "${BASE_SHA}..HEAD"
+          else
+            scripts/check-private-terms.sh log HEAD
+          fi
+
+  licences:
+    name: SBOM and licence check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install syft
+        run: |
+          set -euo pipefail
+          # Download outside the checkout so the SBOM scan never sees the tool itself.
+          cd "$RUNNER_TEMP"
+          f="syft_${SYFT_VERSION}_linux_amd64.tar.gz"
+          curl -sSfLO "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/${f}"
+          echo "${SYFT_SHA256}  ${f}" | sha256sum -c -
+          tar -xzf "${f}" syft
+          sudo install -m 0755 syft /usr/local/bin/syft
+      - name: Test the licence checker
+        run: python3 -m unittest discover -s scripts/tests -v
+      # CI workflows are excluded: they are build tooling, not shipped with Ops.
+      - name: Generate SBOM (CycloneDX)
+        run: syft scan dir:. --exclude './.git' --exclude './.github' -o cyclonedx-json=sbom.cdx.json
+      - name: Check licences and notices
+        run: python3 scripts/licence_check.py sbom.cdx.json --check-notices THIRD_PARTY_NOTICES.md
+      - name: Upload SBOM
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-cyclonedx
+          path: sbom.cdx.json
+          if-no-files-found: ignore

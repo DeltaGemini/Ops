@@ -1,0 +1,24 @@
+# Install once per clone:
+#   pre-commit install --hook-type pre-commit --hook-type commit-msg
+#
+# Hooks are pinned to exact commits. Update them deliberately, never with
+# an unattended autoupdate.
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e  # v8.30.1
+    hooks:
+      - id: gitleaks
+
+  - repo: local
+    hooks:
+      - id: private-terms
+        name: private terms (files)
+        description: Block personal terms listed in an untracked, local terms file.
+        entry: scripts/check-private-terms.sh files
+        language: script
+        stages: [pre-commit]
+      - id: private-terms-msg
+        name: private terms (commit message)
+        entry: scripts/check-private-terms.sh message
+        language: script
+        stages: [commit-msg]
