@@ -99,6 +99,52 @@ class Heartbeat(Strict):
     type: Literal["heartbeat"]
 
 
+Label = Annotated[str, StringConstraints(min_length=1, max_length=64)]
+Finite = Annotated[float, Field(allow_inf_nan=False)]
+
+
+class Reading(Strict):
+    label: Label
+    value: Annotated[float, Field(allow_inf_nan=False, ge=-100, le=100000)]
+    unit: Literal["C", "rpm", "%"]
+    max: Annotated[float, Field(allow_inf_nan=False, ge=0, le=100000)] = 0
+
+
+class Disk(Strict):
+    mount: Short
+    device: Short = ""
+    fs_type: Annotated[str, StringConstraints(max_length=32)] = ""
+    total: int = Field(ge=0)
+    used: int = Field(ge=0)
+    percent: Annotated[float, Field(allow_inf_nan=False, ge=0, le=100)] = 0
+
+
+class Metrics(Strict):
+    type: Literal["metrics"]
+    collected_at: float = 0
+    sources: list[Annotated[str, StringConstraints(max_length=80)]] = Field(default_factory=list, max_length=20)
+    cpu: Annotated[float, Field(allow_inf_nan=False, ge=0, le=100)] | None = None
+    mem_percent: Annotated[float, Field(allow_inf_nan=False, ge=0, le=100)] | None = None
+    mem_total: int = Field(default=0, ge=0)
+    mem_used: int = Field(default=0, ge=0)
+    load1: Annotated[float, Field(allow_inf_nan=False, ge=0)] | None = None
+    temps: list[Reading] = Field(default_factory=list, max_length=32)
+    fans: list[Reading] = Field(default_factory=list, max_length=16)
+    disks: list[Disk] = Field(default_factory=list, max_length=64)
+    errors: list[Annotated[str, StringConstraints(max_length=256)]] = Field(default_factory=list, max_length=20)
+
+
+class AgentOutage(Strict):
+    start: Finite
+    end: Finite
+    local_network: Literal["up", "down", "unknown"] = "unknown"
+
+
+class OutageReport(Strict):
+    type: Literal["outage_report"]
+    outages: list[AgentOutage] = Field(default_factory=list, max_length=50)
+
+
 # --- API bodies -----------------------------------------------------------
 
 Size = Literal["s", "m", "l"]
@@ -143,7 +189,20 @@ class LoginBody(Strict):
 
 
 class NodePatch(Strict):
+    """Only the fields sent are changed; send null to clear one."""
+
     address: Annotated[str, StringConstraints(max_length=253)] | None = None
+    temp_max: Annotated[float, Field(ge=30, le=150)] | None = None
+    temp_sensor: Label | None = None
+    # fan label → its maximum (rpm, or % for duty-only fans); null clears it
+    fan_max: dict[Label, Annotated[float, Field(gt=0, le=100000)] | None] | None = None
+
+    @field_validator("fan_max")
+    @classmethod
+    def _fans(cls, v: dict | None) -> dict | None:
+        if v is not None and len(v) > 16:
+            raise ValueError("too many fans")
+        return v
 
 
 class ThemeBody(Strict):

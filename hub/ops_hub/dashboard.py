@@ -9,6 +9,7 @@ from typing import Any
 
 from . import __version__
 from .discovery import container_url, service_for
+from .metrics import primary_temp, temp_max
 from .state import HubState
 from .themes import DEFAULT_THEME
 
@@ -54,6 +55,10 @@ def build_nodes(state: HubState, now: float | None = None) -> list[dict[str, Any
                 }
             )
         containers.sort(key=lambda c: c.get("name", ""))
+        outages = state.db.list_outages(row.name, since=now - 7 * 86400, limit=50)
+        hub_outages = [o for o in outages if o["source"] == "hub"]
+        sensor = primary_temp(row)
+        tmax, tmax_source = temp_max(row, sensor)
         nodes.append(
             {
                 "name": row.name,
@@ -66,16 +71,46 @@ def build_nodes(state: HubState, now: float | None = None) -> list[dict[str, Any
                 "host": snapshot.get("host"),
                 "docker": snapshot.get("docker"),
                 "containers": containers,
+                "metrics": row.metrics,
+                "metrics_at": row.metrics_at,
+                "temp": (
+                    {"label": sensor["label"], "value": sensor["value"], "max": tmax, "max_source": tmax_source}
+                    if sensor
+                    else None
+                ),
+                "prefs": row.prefs or {},
+                "outages": {
+                    "open": next((o for o in hub_outages if o["ended_at"] is None), None),
+                    "count_7d": len(hub_outages),
+                    "recent": outages[:5],
+                },
             }
         )
     return nodes
 
 
+def build_alerts(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Live problems for the header badge and the top of the Alerts page."""
+    alerts = []
+    for n in nodes:
+        if not n["online"]:
+            since = (n["outages"]["open"] or {}).get("started_at") or n["last_seen"]
+            alerts.append({"kind": "offline", "severity": "critical", "node": n["name"], "since": since})
+        t = n.get("temp")
+        if n["online"] and t and t["value"] >= t["max"] * 0.95:
+            alerts.append(
+                {"kind": "hot", "severity": "warning", "node": n["name"], "value": t["value"], "max": t["max"]}
+            )
+    return alerts
+
+
 def build_dashboard(state: HubState) -> dict[str, Any]:
+    nodes = build_nodes(state)
     return {
         "hub": hub_info(state),
         "generated_at": time.time(),
-        "nodes": build_nodes(state),
+        "nodes": nodes,
+        "alerts": build_alerts(nodes),
         "layout": state.db.get_setting("layout") or {"version": 1, "groups": [], "hidden": [], "overrides": {}},
         "theme": state.db.get_setting("theme") or DEFAULT_THEME,
     }

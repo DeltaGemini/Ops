@@ -17,13 +17,14 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from pydantic import Field, TypeAdapter, ValidationError
 
 from . import __version__
-from .models import Heartbeat, Hello, Snapshot
+from . import metrics as history
+from .models import Heartbeat, Hello, Metrics, OutageReport, Snapshot
 from .state import HubState
 
 log = logging.getLogger("ops.agents")
 
 AgentMessage = TypeAdapter(
-    Annotated[Union[Hello, Snapshot, Heartbeat], Field(discriminator="type")]
+    Annotated[Union[Hello, Snapshot, Heartbeat, Metrics, OutageReport], Field(discriminator="type")]
 )
 
 MAX_MESSAGES_PER_MINUTE = 120
@@ -33,6 +34,22 @@ def _bearer(ws: WebSocket) -> str | None:
     header = ws.headers.get("authorization", "")
     scheme, _, token = header.partition(" ")
     return token.strip() if scheme.lower() == "bearer" and token.strip() else None
+
+
+MAX_OUTAGE = 30 * 86400
+
+
+def record_agent_outages(state: HubState, name: str, report: OutageReport, now: float | None = None) -> int:
+    """Keep the node's own account of when it lost the hub. Implausible
+    entries (in the future, backwards, or longer than 30 days) are dropped."""
+    now = time.time() if now is None else now
+    rows = [
+        (o.start, o.end, o.local_network)
+        for o in report.outages
+        if 0 < o.start < o.end <= now + 300 and o.end - o.start <= MAX_OUTAGE
+    ]
+    state.db.touch_node(name)
+    return state.db.add_agent_outages(name, rows) if rows else 0
 
 
 def create_agent_app(state: HubState) -> FastAPI:
@@ -99,6 +116,10 @@ def create_agent_app(state: HubState) -> FastAPI:
                     state.db.set_agent_info(name, msg.model_dump(exclude={"type"}))
                 elif isinstance(msg, Snapshot):
                     state.db.set_snapshot(name, msg.model_dump(exclude={"type"}))
+                elif isinstance(msg, Metrics):
+                    history.record(state.db, name, msg.model_dump(exclude={"type"}))
+                elif isinstance(msg, OutageReport):
+                    record_agent_outages(state, name, msg)
                 else:
                     state.db.touch_node(name)
         except asyncio.TimeoutError:

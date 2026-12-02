@@ -36,8 +36,11 @@ class Settings:
     web_dir: Path | None = None
     themes_dir: Path | None = None
     admin_password_file: Path | None = None
-    offline_after: float = 90.0
+    offline_after: float = 60.0
     agent_interval: int = 10
+    ntfy_url: str | None = None
+    ntfy_topic: str | None = None
+    ntfy_token_file: Path | None = None
 
     @property
     def db_path(self) -> Path:
@@ -67,6 +70,18 @@ class Settings:
             web_dir=path("OPS_WEB_DIR"),
             themes_dir=path("OPS_THEMES_DIR"),
             admin_password_file=path("OPS_ADMIN_PASSWORD_FILE"),
-            offline_after=float(env.get("OPS_OFFLINE_AFTER", "90")),
+            offline_after=float(env.get("OPS_OFFLINE_AFTER", "60")),
             agent_interval=int(env.get("OPS_AGENT_INTERVAL", "10")),
+            ntfy_url=_ntfy_url(env.get("OPS_NTFY_URL", "")),
+            ntfy_topic=env.get("OPS_NTFY_TOPIC", "").strip() or None,
+            ntfy_token_file=path("OPS_NTFY_TOKEN_FILE"),
         )
+
+
+def _ntfy_url(value: str) -> str | None:
+    value = value.strip()
+    if not value:
+        return None
+    if not value.startswith(("http://", "https://")):
+        raise ConfigError(f"OPS_NTFY_URL must start with http:// or https://, got {value!r}")
+    return value.rstrip("/")
