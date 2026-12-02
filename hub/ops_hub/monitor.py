@@ -21,6 +21,9 @@ TICK = 10.0
 MAINTAIN_EVERY = 300.0
 TEMP_ALERT_AT = 0.95  # of the temperature maximum
 TEMP_CLEAR_AT = 0.90
+# Agents retry with a backoff of up to 60 s, so after the hub itself was down
+# they need that long on top of the normal offline threshold to reconnect.
+RECONNECT_ALLOWANCE = 60.0
 
 
 def duration(seconds: float) -> str:
@@ -60,7 +63,7 @@ class Monitor:
         db, settings = self.state.db, self.state.settings
         # After the hub itself was down, give agents time to reconnect before
         # calling anything an outage.
-        if now - self.started_at < settings.offline_after:
+        if now - self.started_at < settings.offline_after + RECONNECT_ALLOWANCE:
             return
         open_ = db.open_outages()
         for node in db.list_nodes():

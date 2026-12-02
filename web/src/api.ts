@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { Dashboard, HubInfo, Layout, Theme } from "./types";
+import type { Alert, ChartData, Dashboard, HubInfo, Layout, NodePrefs, Outage, Theme, WidgetType, WidgetView } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -38,4 +38,16 @@ export const api = {
   saveLayout: (layout: Layout) => request<Layout>("PUT", "/layout", layout),
   themes: () => request<Theme[]>("GET", "/themes"),
   setTheme: (theme: string) => request<{ theme: string }>("PUT", "/theme", { theme }),
+  nodeMetrics: (node: string, window: string) =>
+    request<ChartData>("GET", `/nodes/${encodeURIComponent(node)}/metrics?window=${encodeURIComponent(window)}`),
+  patchNode: (node: string, body: Partial<Record<keyof NodePrefs | "address", unknown>>) =>
+    request<{ ok: boolean; prefs: NodePrefs }>("PATCH", `/nodes/${encodeURIComponent(node)}`, body),
+  outages: (days = 30) => request<Outage[]>("GET", `/outages?days=${days}`),
+  alerts: () =>
+    request<{ live: Alert[]; ntfy: { configured: boolean; server: string | null }; sends_alerts: boolean }>("GET", "/alerts"),
+  testAlert: () => request<{ ok: boolean }>("POST", "/alerts/test"),
+  widgetTypes: () => request<WidgetType[]>("GET", "/widgets/types"),
+  saveWidget: (body: Record<string, unknown>) =>
+    request<{ ok: boolean; configured: boolean; widget: WidgetView | null }>("PUT", "/widgets/config", body),
+  deleteWidget: (item: string) => request<{ ok: boolean }>("DELETE", `/widgets/config?item=${encodeURIComponent(item)}`),
 };

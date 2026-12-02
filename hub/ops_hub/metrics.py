@@ -15,6 +15,9 @@ from typing import Any
 from .db import Database, NodeRow
 
 SAMPLE_GRANULARITY = 10  # seconds; one stored sample per series per bucket
+# Charts never use buckets finer than the agents' default send interval, so
+# consecutive readings join up instead of looking like gaps.
+MIN_CHART_STEP = 30
 ROLLUP_BUCKET = 300
 KEEP_SAMPLES = 48 * 3600
 KEEP_ROLLUPS = 30 * 86400
@@ -106,7 +109,7 @@ def chart(db: Database, node: NodeRow, window: str, now: float | None = None) ->
     span = WINDOWS[window]
     rolled = span > KEEP_SAMPLES
     resolution = ROLLUP_BUCKET if rolled else SAMPLE_GRANULARITY
-    step = max(resolution, -(-span // MAX_POINTS))
+    step = max(ROLLUP_BUCKET if rolled else MIN_CHART_STEP, -(-span // MAX_POINTS))
     step -= step % resolution
     since = now - span
     data = db.series(node.name, since, step, rolled=rolled)

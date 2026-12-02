@@ -72,8 +72,8 @@ func Load(getenv func(string) string) (*Config, error) {
 	c.MetricsInterval = 30 * time.Second
 	if v := strings.TrimSpace(getenv("OPS_METRICS_INTERVAL")); v != "" {
 		secs, err := strconv.Atoi(v)
-		if err != nil || secs < 10 || secs > 600 {
-			return nil, fmt.Errorf("OPS_METRICS_INTERVAL must be whole seconds between 10 and 600, got %q", v)
+		if err != nil || secs < 10 || secs > 60 {
+			return nil, fmt.Errorf("OPS_METRICS_INTERVAL must be whole seconds between 10 and 60, got %q", v)
 		}
 		c.MetricsInterval = time.Duration(secs) * time.Second
 	}

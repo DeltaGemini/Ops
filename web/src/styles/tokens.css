@@ -34,6 +34,28 @@
   --ops-group-radius: var(--ops-radius-lg);
   --ops-border-width: 1px;
 
+  /* Tiles and controls. */
+  --ops-tile-radius: var(--ops-radius-md);
+  --ops-control-radius: var(--ops-radius-sm);
+  --ops-chart-radius: 6px;
+  /* Group frames: a theme can draw a coloured bar along the top and left
+     edges, joined by a rounded outer corner. Off by default. */
+  --ops-group-frame-top: 0;
+  --ops-group-frame-left: 0;
+  --ops-group-padding: 0;
+  --ops-group-title-bg: transparent;
+  --ops-group-title-color: var(--ops-color-text-muted);
+  --ops-group-title-padding: 0;
+  --ops-group-title-radius: 0;
+
+  /* Chart lines differ by dash pattern as well as colour. */
+  --ops-chart-temp-width: 2.25px;
+  --ops-chart-fan-width: 1.75px;
+  --ops-chart-dash-1: 6 4;
+  --ops-chart-dash-2: 2 3;
+  --ops-chart-dash-3: 10 3 2 3;
+  --ops-chart-dash-4: 1 5;
+
   --ops-tile-min: 16rem;
   --ops-header-height: 3.5rem;
   --ops-focus-ring: 0 0 0 3px var(--ops-color-focus);
@@ -72,6 +94,13 @@
   --ops-color-cat-home: #a83f3f;
   --ops-color-cat-other: #6b7385;
   --ops-shadow: 0 1px 2px rgba(20, 30, 50, 0.06), 0 2px 8px rgba(20, 30, 50, 0.05);
+  --ops-color-chart-temp: #c2402b;
+  --ops-color-chart-fan-1: #2f6fde;
+  --ops-color-chart-fan-2: #13804b;
+  --ops-color-chart-fan-3: #7b4fd6;
+  --ops-color-chart-fan-4: #9a5b00;
+  --ops-color-chart-grid: #e3e6ec;
+  --ops-color-bar-track: #e6e9ef;
 }
 
 :root[data-theme="dark"] {
@@ -106,4 +135,89 @@
   --ops-color-cat-home: #f08a8a;
   --ops-color-cat-other: #8a93a5;
   --ops-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --ops-color-chart-temp: #ff8a6b;
+  --ops-color-chart-fan-1: #6ea8ff;
+  --ops-color-chart-fan-2: #4cd38a;
+  --ops-color-chart-fan-3: #b79cff;
+  --ops-color-chart-fan-4: #f2b54a;
+  --ops-color-chart-grid: #2a323e;
+  --ops-color-bar-track: #2a323e;
+}
+
+/*
+ * Console: an original sci-fi theme inspired by starship control panels.
+ * Black background, colour-blocked frames with rounded elbow corners,
+ * condensed uppercase type, warm orange, lilac and blue. Font: Antonio
+ * (SIL Open Font License 1.1), bundled in /fonts.
+ */
+@font-face {
+  font-family: "Antonio";
+  src: url("/fonts/antonio-latin-wght.woff2") format("woff2");
+  font-weight: 100 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root[data-theme="console"] {
+  color-scheme: dark;
+  --ops-font-display: "Antonio", "Arial Narrow", sans-serif-condensed, sans-serif;
+  --ops-font-body: "Antonio", "Arial Narrow", sans-serif-condensed, system-ui, sans-serif;
+  --ops-display-transform: uppercase;
+  --ops-display-weight: 600;
+  --ops-display-spacing: 0.06em;
+  --ops-text-md: 1.0625rem;
+
+  --ops-radius-sm: 999px;
+  --ops-radius-md: 4px 18px 18px 4px;
+  --ops-radius-lg: 28px;
+  --ops-tile-radius: 4px 20px 20px 4px;
+  --ops-control-radius: 999px;
+  --ops-chart-radius: 2px 14px 14px 2px;
+  --ops-group-radius: 34px 0 0 0;
+  --ops-group-frame-top: 10px;
+  --ops-group-frame-left: 26px;
+  --ops-group-padding: var(--ops-space-3) 0 0 var(--ops-space-4);
+  --ops-group-title-bg: var(--ops-color-bg);
+  --ops-group-title-color: #ffb067;
+  --ops-group-title-padding: 0 var(--ops-space-3);
+  --ops-group-title-radius: 0;
+  --ops-border-width: 0;
+
+  --ops-color-bg: #000000;
+  --ops-color-surface: #121014;
+  --ops-color-surface-2: #1e1a22;
+  --ops-color-header: #000000;
+  --ops-color-text: #f4ead8;
+  --ops-color-text-muted: #c5b6d6;
+  --ops-color-border: #3a3040;
+  --ops-color-accent: #ff9c3d;
+  --ops-color-accent-contrast: #000000;
+  --ops-color-focus: rgba(255, 156, 61, 0.55);
+  --ops-color-healthy: #7fd6ff;
+  --ops-color-healthy-bg: rgba(127, 214, 255, 0.14);
+  --ops-color-warning: #ffcc66;
+  --ops-color-warning-bg: rgba(255, 204, 102, 0.16);
+  --ops-color-critical: #ff6a5c;
+  --ops-color-critical-bg: rgba(255, 106, 92, 0.2);
+  --ops-color-stopped: #b6a8c8;
+  --ops-color-stopped-bg: rgba(182, 168, 200, 0.14);
+  --ops-color-offline: #8f84a0;
+  --ops-color-group-frame: #c99cf0;
+  --ops-color-cat-media: #c99cf0;
+  --ops-color-cat-arr: #ff9c3d;
+  --ops-color-cat-downloads: #7fd6ff;
+  --ops-color-cat-network: #8fa8ff;
+  --ops-color-cat-monitoring: #ff8fb8;
+  --ops-color-cat-admin: #d9b98c;
+  --ops-color-cat-apps: #ffcc66;
+  --ops-color-cat-home: #ff7a59;
+  --ops-color-cat-other: #b6a8c8;
+  --ops-shadow: none;
+  --ops-color-chart-temp: #ff9c3d;
+  --ops-color-chart-fan-1: #8fa8ff;
+  --ops-color-chart-fan-2: #c99cf0;
+  --ops-color-chart-fan-3: #7fd6ff;
+  --ops-color-chart-fan-4: #ffcc66;
+  --ops-color-chart-grid: #2b2430;
+  --ops-color-bar-track: #2b2430;
 }

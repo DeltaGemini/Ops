@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { useEffect, useMemo, useState } from "react";
+import { api, ApiError } from "../api";
+import { ago, clock, duration } from "../format";
+import type { Alert, Dashboard, Outage } from "../types";
+
+interface Props {
+  data: Dashboard;
+}
+
+function alertText(a: Alert): string {
+  if (a.kind === "offline") return `${a.node} is offline${a.since ? ` since ${ago(a.since)}` : ""}`;
+  return `${a.node} is running hot: ${Math.round(a.value ?? 0)} °C of ${Math.round(a.max ?? 0)} °C`;
+}
+
+const NETWORK: Record<string, string> = {
+  up: "node's network was up",
+  down: "node's own network was down",
+  unknown: "node's network state unknown",
+};
+
+export function AlertsPage({ data }: Props) {
+  const [outages, setOutages] = useState<Outage[] | null>(null);
+  const [ntfy, setNtfy] = useState<{ configured: boolean; server: string | null } | null>(null);
+  const [sends, setSends] = useState(false);
+  const [node, setNode] = useState("");
+  const [testState, setTestState] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.outages(30).then(setOutages).catch(() => setOutages([]));
+    api
+      .alerts()
+      .then((a) => {
+        setNtfy(a.ntfy);
+        setSends(a.sends_alerts);
+      })
+      .catch(() => undefined);
+  }, [data.generated_at]);
+
+  const shown = useMemo(() => (outages ?? []).filter((o) => !node || o.node === node), [outages, node]);
+  const live = data.alerts ?? [];
+
+  async function test() {
+    setTestState("Sending…");
+    try {
+      await api.testAlert();
+      setTestState("Sent. Check your ntfy app.");
+    } catch (err) {
+      setTestState(err instanceof ApiError ? err.message : "Could not send.");
+    }
+  }
+
+  return (
+    <main className="page alerts-page">
+      <section className="group">
+        <div className="group-head">
+          <h2 className="group-title">Live</h2>
+        </div>
+        {live.length === 0 ? (
+          <p className="panel muted">All nodes are online and within their temperature limits.</p>
+        ) : (
+          <ul className="alert-list">
+            {live.map((a, i) => (
+              <li key={i} className="banner" data-tone={a.severity}>
+                {alertText(a)}
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="muted small">
+          Security findings arrive in a later version and will be listed here too.
+        </p>
+      </section>
+
+      <section className="group">
+        <div className="group-head">
+          <h2 className="group-title">Notifications</h2>
+        </div>
+        <div className="panel">
+          {ntfy === null ? (
+            "…"
+          ) : ntfy.configured ? (
+            <>
+              <p>
+                Alerts are sent to ntfy on <strong>{ntfy.server}</strong>
+                {sends ? "." : ", but only by the primary hub."}
+              </p>
+              {sends && data.hub.writable && (
+                <p>
+                  <button className="button small" onClick={test}>
+                    Send a test alert
+                  </button>{" "}
+                  <span role="status">{testState}</span>
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="muted">
+              ntfy is not configured, so alerts are only shown here. Set <code>OPS_NTFY_URL</code> and{" "}
+              <code>OPS_NTFY_TOPIC</code> on the hub to get notifications.
+            </p>
+          )}
+        </div>
+      </section>
+
+      <section className="group">
+        <div className="group-head">
+          <h2 className="group-title">Outage history (30 days)</h2>
+          <label className="visually-hidden" htmlFor="outage-node">
+            Node
+          </label>
+          <select id="outage-node" value={node} onChange={(e) => setNode(e.target.value)}>
+            <option value="">All nodes</option>
+            {data.nodes.map((n) => (
+              <option key={n.name}>{n.name}</option>
+            ))}
+          </select>
+        </div>
+        {outages === null ? (
+          <p className="panel muted">Loading…</p>
+        ) : shown.length === 0 ? (
+          <p className="panel muted">No outages recorded.</p>
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Node</th>
+                  <th>Started</th>
+                  <th>Lasted</th>
+                  <th>Seen by</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((o) => (
+                  <tr key={o.id} data-open={o.ended_at === null || undefined}>
+                    <td>{o.node}</td>
+                    <td>{clock(o.started_at)}</td>
+                    <td>{o.ended_at ? duration(o.ended_at - o.started_at) : "ongoing"}</td>
+                    <td>
+                      {o.source === "hub" ? "hub (lost contact)" : `node (${NETWORK[o.local_network ?? "unknown"]})`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </main>
+  );
+}

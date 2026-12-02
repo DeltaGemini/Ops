@@ -92,3 +92,12 @@ export const TrashIcon = () => (
     <path d="M6 7l1 13h10l1-13" />
   </Svg>
 );
+
+export const KeyIcon = () => (
+  <Svg>
+    <circle cx="8" cy="15" r="4" />
+    <path d="m11 12 9-9" />
+    <path d="m17 6 3 3" />
+    <path d="m15 8 2 2" />
+  </Svg>
+);

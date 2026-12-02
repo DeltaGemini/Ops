@@ -21,3 +21,27 @@ export function clock(timestamp: number | null): string {
   if (!timestamp) return "–";
   return new Date(timestamp * 1000).toLocaleString(undefined, { hour12: false });
 }
+
+const UNITS = ["B", "KB", "MB", "GB", "TB", "PB"];
+
+/** Decimal (SI) byte sizes: 1 GB = 1000³ bytes. */
+export function bytes(n: number | null | undefined): string {
+  if (n == null || !Number.isFinite(n)) return "–";
+  let i = 0;
+  let v = n;
+  while (v >= 1000 && i < UNITS.length - 1) {
+    v /= 1000;
+    i++;
+  }
+  return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${UNITS[i]}`;
+}
+
+export function number(n: number | string | null | undefined): string {
+  if (n == null) return "–";
+  if (typeof n === "string") return n;
+  return n.toLocaleString();
+}
+
+export function fanValue(value: number, unit: string): string {
+  return unit === "%" ? `${Math.round(value)} %` : `${Math.round(value)} rpm`;
+}
