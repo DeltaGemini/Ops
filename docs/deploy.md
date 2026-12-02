@@ -1,4 +1,4 @@
-# Deploying Ops (phase 1)
+# Deploying Ops
 
 This guide sets up a primary hub and an agent on each node. Every value
 below is an example: replace `node-a`, `hub-a.example.internal` and
@@ -25,7 +25,14 @@ sudo install -d -m 0750 /srv/ops-secrets
 # Admin password for the dashboard (pick your own):
 sudo sh -c 'umask 077; printf "%s" "CHANGE_ME" > /srv/ops-secrets/admin_password'
 sudo chown 10001:10001 /srv/ops-secrets/admin_password   # the hub's uid
+# Key that encrypts service API keys in the database. Keeping it outside the
+# data folder means a copy of the database alone reveals nothing.
+sudo sh -c 'umask 077; python3 -c "import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())" > /srv/ops-secrets/widget_secrets_key'
+sudo chown 10001:10001 /srv/ops-secrets/widget_secrets_key
 ```
+
+If you leave out `OPS_SECRET_KEY_FILE`, the hub creates
+`widget-secrets.key` in its data folder on first start instead.
 
 ## 2. The hub
 
@@ -43,12 +50,17 @@ services:
       OPS_HUB_NAME: hub-a
       OPS_HUB_ROLE: primary
       OPS_ADMIN_PASSWORD_FILE: /run/secrets/admin_password
+      OPS_SECRET_KEY_FILE: /run/secrets/widget_secrets_key
+      # Optional alerts through your own ntfy server (see section 6):
+      # OPS_NTFY_URL: https://ntfy.example.internal
+      # OPS_NTFY_TOPIC: ops-alerts
     ports:
       - "8080:8080"   # web UI and API (plain HTTP: keep to your LAN or VPN)
       - "8443:8443"   # agent endpoint (TLS, pinned by fingerprint)
     volumes:
       - ops-hub-data:/data
       - /srv/ops-secrets/admin_password:/run/secrets/admin_password:ro
+      - /srv/ops-secrets/widget_secrets_key:/run/secrets/widget_secrets_key:ro
 volumes:
   ops-hub-data:
 ```
@@ -104,6 +116,7 @@ services:
       OPS_AGENT_KEY_FILE: /run/secrets/agent_key
       OPS_DOCKER_HOST: tcp://127.0.0.1:2375
       OPS_HOST_ROOT: /host
+      OPS_GLANCES_URL: http://127.0.0.1:61208   # or off
     volumes:
       - /srv/ops-secrets/agent_key:/run/secrets/agent_key:ro
       - /etc/hostname:/host/etc/hostname:ro
@@ -138,6 +151,7 @@ Environment=OPS_NODE_NAME=node-c
 Environment=OPS_HUB_URLS=wss://hub-a.example.internal:8443
 Environment=OPS_HUB_FINGERPRINTS=sha256:PASTE_THE_FINGERPRINT
 Environment=OPS_DOCKER_HOST=off
+Environment=OPS_GLANCES_URL=http://127.0.0.1:61208
 LoadCredential=agent_key:/etc/ops/agent_key
 Environment=OPS_AGENT_KEY_FILE=%d/agent_key
 ExecStart=/usr/local/bin/ops-agent
@@ -172,6 +186,53 @@ To see what an agent would report without connecting to a hub:
 OPS_DOCKER_HOST=tcp://127.0.0.1:2375 ops-agent -once
 ```
 
+## 6. Node health, alerts and service widgets
+
+**Metrics.** The agent reads CPU, memory, disks, temperatures and fan speeds
+from [Glances](https://github.com/nicolargo/glances) if it runs on the node
+in web server mode (`glances -w`, port 61208). Check it answers:
+
+```bash
+curl -s http://127.0.0.1:61208/api/4/sensors
+```
+
+For a sensor Glances can't see, such as a fan driven by its own controller,
+add a custom source. Each one is a `GET` to a JSON endpoint and a dot path to
+one number in the reply:
+
+```yaml
+      OPS_METRIC_SOURCES: >-
+        [{"name": "Case fan", "kind": "fan", "unit": "%",
+          "url": "http://127.0.0.1:5000/status", "field": "fan.duty"}]
+```
+
+`kind` is `fan` (unit `rpm` or `%`) or `temperature` (unit `C` or `F`;
+Fahrenheit is converted). An optional `max` sets the sensor's maximum.
+
+**Charts.** A node tile at medium size or larger shows temperature and fans
+for the last 2 hours, 24 hours or 7 days. Temperature is scaled to the
+sensor's critical point, or 85 °C on ARM and 100 °C otherwise until you set
+it. Linux doesn't report rated fan speeds, so each fan is scaled to the
+highest speed seen until you set its maximum under **Chart settings**.
+
+**Outages.** When the hub hears nothing from a node for about a minute it
+records an outage. When the agent reconnects it adds its own account: how
+long it couldn't reach the hub, and whether the node's own network link and
+default route were up. Both appear on the Alerts page.
+
+**Alerts.** Point the hub at your own [ntfy](https://ntfy.sh) server with
+`OPS_NTFY_URL` and `OPS_NTFY_TOPIC`. If the server needs an access token,
+put it in a file and set `OPS_NTFY_TOKEN_FILE`. Only the primary hub sends
+alerts: node offline, node back, and a node within 5 % of its temperature
+maximum. Use **Send a test alert** on the Alerts page to check.
+
+**Service widgets.** Every discovered service gets a reachability check.
+For Jellyfin, Immich, AdGuard Home, Sonarr, Radarr, Lidarr, Readarr and
+Prowlarr, open **Edit layout**, press the key button on the tile and paste
+an API key (AdGuard Home: its username and password). The hub must be able
+to reach each service at the address shown; set another one on the tile if
+not. Credentials are stored encrypted and never shown again.
+
 ## Node management
 
 ```bash
@@ -194,8 +255,12 @@ Hub:
 | `OPS_DATA_DIR` | `/data` | database, keys, certificate |
 | `OPS_ADMIN_PASSWORD_FILE` | – | file holding the admin password |
 | `OPS_THEMES_DIR` | – | folder of custom theme token files |
-| `OPS_OFFLINE_AFTER` | `90` | seconds of silence before a node shows offline |
+| `OPS_OFFLINE_AFTER` | `60` | seconds of silence before a node shows offline and an outage is recorded |
 | `OPS_AGENT_INTERVAL` | `10` | seconds between agent checks |
+| `OPS_SECRET_KEY_FILE` | `/data/widget-secrets.key` | key that encrypts widget credentials |
+| `OPS_NTFY_URL` | – | your ntfy server, for alerts |
+| `OPS_NTFY_TOPIC` | – | ntfy topic to post alerts to |
+| `OPS_NTFY_TOKEN_FILE` | – | file holding an ntfy access token, if needed |
 
 Agent:
 
@@ -209,6 +274,9 @@ Agent:
 | `OPS_DOCKER_HOST` | `tcp://127.0.0.1:2375` | socket proxy, or `off` |
 | `OPS_HOST_ROOT` | `/` | where the host's `/etc` is mounted |
 | `OPS_POLL_INTERVAL` | from the hub (10 s) | seconds between checks |
+| `OPS_GLANCES_URL` | `http://127.0.0.1:61208` | Glances web server, or `off` |
+| `OPS_METRIC_SOURCES` | – | JSON list of custom sensor sources (section 6) |
+| `OPS_METRICS_INTERVAL` | `30` | seconds between metrics (10 to 60) |
 
 Container labels Ops reads: `ops.name` (tile title), `ops.url` (link),
 `ops.widget` (service type, for images it does not recognise).

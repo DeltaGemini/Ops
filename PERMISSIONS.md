@@ -3,7 +3,8 @@
 Everything each Ops component is allowed to do. Every pull request that
 changes what a component can access must update this file in the same PR.
 
-Status: **phase 1** (hub, agent, dashboard). Components not built yet are
+Status: **phase 2** (hub, agent, dashboard, node health, service widgets,
+alerts). Components not built yet are
 marked as such.
 
 ## Agent
@@ -25,9 +26,24 @@ Runs on every node. **Read-only**: it never changes anything on the node.
   `org.opencontainers.image.source`, `org.opencontainers.image.version`,
   `org.opencontainers.image.title` and `ops.*`. It never reads environment
   variables, mounts, commands or logs.
+- **Host metrics**, every 30 s (`OPS_METRICS_INTERVAL`), only with `GET`
+  requests to addresses the node's owner configured:
+  - **Glances** REST API at `OPS_GLANCES_URL` (default
+    `http://127.0.0.1:61208`, `off` to disable): `GET /api/4/{cpu,mem,load,fs,sensors}`
+    (or `/api/3/…` on older Glances). Reported: CPU %, memory, load,
+    filesystem usage per mount (pseudo and container filesystems dropped),
+    temperatures and fan speeds.
+  - **Custom HTTP sources** listed in `OPS_METRIC_SOURCES` (JSON), for
+    sensors Glances can't see, such as a fan controller: one `GET` each,
+    one number picked out of the JSON reply. URLs may not contain
+    credentials. Redirects are not followed and replies are capped at 1 MB.
 - **Read-only mounts** (container deployment): the host's `/etc/hostname`
   and `/etc/os-release`, under `OPS_HOST_ROOT`. Its key file, read-only.
-- **Host files read:** `/proc/uptime`, `/proc/sys/kernel/osrelease`.
+- **Host files read:** `/proc/uptime`, `/proc/sys/kernel/osrelease`, and,
+  only while no hub is reachable, `/proc/net/route` and
+  `/sys/class/net/*/operstate`, to record whether the node's own network was
+  up during the outage. That record (start, end, up/down) is sent to the hub
+  when it reconnects.
 - **Host networking:** used in the container deployment so the agent sees
   the host's name and can reach a socket proxy bound to `127.0.0.1`.
 - **Host commands run:** none.
@@ -56,17 +72,45 @@ service.
 - **Docker socket and root:** none. The hub never touches Docker and runs as a
   non-root user (uid 10001 in the image).
 - **Data directory** (`OPS_DATA_DIR`, `/data` in the image):
-  - `ops.db`: SQLite database (layout, theme, nodes, last snapshot per node,
-    term number).
+  - `ops.db`: SQLite database: layout, theme, nodes and their chart
+    settings, last snapshot and metrics per node, metrics history (every
+    sample for 48 hours, 5-minute averages for 30 days), outage history
+    (one year), widget settings, term number.
+  - `widget-secrets.key`: the key that encrypts widget credentials (mode
+    0600), created on first start unless `OPS_SECRET_KEY_FILE` names a file
+    you provide.
   - `session.key`: random key that signs login sessions (mode 0600).
   - `agent-tls.key` / `agent-tls.crt`: the agent endpoint's key (mode 0600)
     and certificate.
 - **Stored hashed:** node agent keys (SHA-256). The plain key is shown once
   when a node is added and never stored.
-- **Stored encrypted:** nothing yet. Widget API keys arrive in phase 2 and
-  will be stored encrypted.
-- **Secrets read:** the admin password, from the file named by
-  `OPS_ADMIN_PASSWORD_FILE`.
+- **Stored encrypted:** service widget credentials (API keys; AdGuard Home
+  username and password), with Fernet (AES-128-CBC and HMAC-SHA256) using
+  the widget secrets key above. The API never returns them, only whether a
+  tile has them. Keep the key file out of database copies you store
+  elsewhere; a standby hub needs the same file.
+- **Secrets read:** the admin password (`OPS_ADMIN_PASSWORD_FILE`), the ntfy
+  access token if any (`OPS_NTFY_TOKEN_FILE`, read for each alert, never
+  logged), and the widget secrets key (`OPS_SECRET_KEY_FILE`).
+- **Service widgets:** every minute the hub sends `GET` requests to each
+  running, discovered service on an online node, at its discovered address
+  or the address set on its tile. Without credentials it only checks the
+  service answers. With credentials it reads:
+  - Jellyfin: `/System/Info/Public`, `/Items/Counts`, `/Sessions`
+  - Immich: `/api/server/ping`, `/api/server/version`,
+    `/api/server/statistics` (admin keys) or `/api/assets/statistics`
+  - AdGuard Home: `/control/status`, `/control/stats`
+  - Sonarr, Radarr (`/api/v3`), Lidarr, Readarr, Prowlarr (`/api/v1`):
+    `/ping`, `system/status`, `queue`, `wanted/missing` (`indexer` for
+    Prowlarr), `health`
+
+  Requests time out after 5 s, follow no redirects, ignore proxy settings
+  and cap replies at 2 MB. Certificates are checked unless a tile's
+  "accept a self-signed certificate" switch is on.
+- **Alerts:** a primary hub posts to ntfy (`OPS_NTFY_URL`, `OPS_NTFY_TOPIC`)
+  when a node goes offline for about a minute, comes back, or runs within
+  5 % of its temperature maximum, and when you press "Send a test alert". A
+  standby records outages but sends nothing.
 - **Login:** one local admin. Sessions are signed, `HttpOnly`,
   `SameSite=Strict` cookies valid for 30 days. Repeated failed logins lock the
   client out for 60 s.
@@ -85,8 +129,11 @@ _Not built yet (phase 6)._
 |---|---|---|
 | Agent | the hubs listed in `OPS_HUB_URLS` | report status (WebSocket over TLS) |
 | Agent | the Docker socket proxy (`OPS_DOCKER_HOST`, normally `127.0.0.1`) | read containers |
-| Hub | none | |
-| Web UI | the hub it was loaded from | API calls; no third-party scripts, fonts or images |
+| Agent | Glances (`OPS_GLANCES_URL`, normally `127.0.0.1`) | read host metrics |
+| Agent | each URL in `OPS_METRIC_SOURCES` | read one sensor value each |
+| Hub | each discovered service's address on your network | service widgets (reachability, and stats once credentials are set) |
+| Hub | your ntfy server (`OPS_NTFY_URL`), if configured | alerts |
+| Web UI | the hub it was loaded from | API calls; no third-party scripts, fonts or images (the console theme's font is bundled) |
 
 ## What Ops never does
 
