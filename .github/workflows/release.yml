@@ -86,11 +86,17 @@ jobs:
               -o "$RUNNER_TEMP/dist/ops-agent-linux-$arch" ./cmd/ops-agent
           done
           cd "$RUNNER_TEMP/dist" && sha256sum ops-agent-* > SHA256SUMS
-      - name: Create the GitHub release
+      - name: Create the GitHub release, or add to one made on the website
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          flags=(--generate-notes --verify-tag)
-          [[ "$GITHUB_REF_NAME" == *-* ]] && flags+=(--prerelease)
-          gh release create "$GITHUB_REF_NAME" "${flags[@]}" --repo "$GITHUB_REPOSITORY" "$RUNNER_TEMP"/dist/*
+          # A release published on github.com creates its tag, which starts
+          # this workflow; then only the binaries need attaching.
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" --clobber --repo "$GITHUB_REPOSITORY" "$RUNNER_TEMP"/dist/*
+          else
+            flags=(--generate-notes --verify-tag)
+            [[ "$GITHUB_REF_NAME" == *-* ]] && flags+=(--prerelease)
+            gh release create "$GITHUB_REF_NAME" "${flags[@]}" --repo "$GITHUB_REPOSITORY" "$RUNNER_TEMP"/dist/*
+          fi
