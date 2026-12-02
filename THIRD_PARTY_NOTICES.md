@@ -1,6 +1,7 @@
 # Third-party notices
 
-Ops is licensed under the GNU Affero General Public License v3.0 (see `LICENSE`).
+Ops is licensed under the GNU Affero General Public License, version 3 or any
+later version (see `LICENSE`).
 It uses the third-party software and assets listed below, each under its own licence.
 
 ## Dependencies

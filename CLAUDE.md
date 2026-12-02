@@ -34,7 +34,10 @@ every past commit too.
 
 ## 3. Licences and other people's rights
 
-- Ops is AGPL-3.0. Write original code from public API documentation.
+- Ops is licensed `AGPL-3.0-or-later`. Every source file starts with an SPDX
+  header in its language's comment syntax, for example
+  `# SPDX-License-Identifier: AGPL-3.0-or-later`.
+- Write original code from public API documentation.
 - Do not copy code from other projects unless its licence is compatible with
   AGPL-3.0, and credit it where it is used and in `THIRD_PARTY_NOTICES.md`.
 - Every new dependency must pass `licence-policy.toml`. CI regenerates the

@@ -45,7 +45,8 @@ the working rules.
 
 ## Licence
 
-Ops is licensed under the [GNU Affero General Public License v3.0](LICENSE).
+Ops is licensed under the [GNU Affero General Public License](LICENSE), version 3
+or (at your option) any later version (SPDX: `AGPL-3.0-or-later`).
 If you run a modified version of Ops as a network service, you must offer its
 source code to the people who use it. Third-party software and assets are
 listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
