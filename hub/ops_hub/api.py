@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 
 from . import metrics as history
 from .dashboard import build_alerts, build_dashboard, build_nodes, hub_info
-from .models import Layout, LoginBody, NodePatch, ThemeBody
+from .models import Layout, LoginBody, NodePatch, ThemeBody, WidgetConfigBody
 from .security import SESSION_COOKIE
 from .state import HubState
 from .themes import list_themes
@@ -196,6 +196,41 @@ async def test_alert(state: HubState = Depends(get_state)) -> dict[str, bool]:
     if not ok:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "ntfy did not accept the message. Check the hub's log.")
     return {"ok": True}
+
+
+@router.get("/widgets/types", tags=["widgets"], dependencies=[Depends(require_admin)])
+def widget_types() -> list[dict[str, Any]]:
+    """Services with richer widgets, and the credentials each one needs."""
+    from .widgets import describe_types
+
+    return describe_types()
+
+
+@router.put("/widgets/config", tags=["widgets"], dependencies=[Depends(require_admin), Depends(require_writable)])
+async def put_widget_config(body: WidgetConfigBody, state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """Store a tile's widget credentials, encrypted. They are never returned."""
+    if not body.item.startswith("container:"):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Widgets belong to container tiles.")
+    existing = state.db.widget_configs().get(body.item) or {}
+    creds = (state.secrets.open(existing["secret"]) if existing.get("secret") else None) or {}
+    for field in ("api_key", "username", "password"):
+        value = getattr(body, field)
+        if value is None:
+            continue
+        if value.strip():
+            creds[field] = value.strip()
+        else:
+            creds.pop(field, None)
+    state.db.set_widget_config(body.item, body.url, state.secrets.seal(creds) if creds else None, body.insecure_tls)
+    await state.widgets.poll_once(only=body.item)
+    return {"ok": True, "configured": bool(creds), "widget": state.widgets.cache.get(body.item)}
+
+
+@router.delete("/widgets/config", tags=["widgets"], dependencies=[Depends(require_admin), Depends(require_writable)])
+def delete_widget_config(item: str = Query(..., max_length=300), state: HubState = Depends(get_state)) -> dict[str, bool]:
+    """Forget a tile's widget credentials and settings."""
+    state.widgets.cache.pop(item, None)
+    return {"ok": state.db.delete_widget_config(item)}
 
 
 @router.get("/layout", tags=["layout"], dependencies=[Depends(require_admin)])

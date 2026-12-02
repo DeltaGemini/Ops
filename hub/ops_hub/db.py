@@ -70,6 +70,14 @@ CREATE TABLE IF NOT EXISTS outages (
     local_network TEXT
 );
 CREATE INDEX IF NOT EXISTS outages_node ON outages (node, started_at);
+-- Per-tile widget settings. `secret` is encrypted (see secretbox.py).
+CREATE TABLE IF NOT EXISTS widget_config (
+    item         TEXT PRIMARY KEY,
+    url          TEXT,
+    secret       TEXT,
+    insecure_tls INTEGER NOT NULL DEFAULT 0,
+    updated_at   REAL NOT NULL
+);
 """
 
 # Columns added after the first release, applied to older databases.
@@ -331,6 +339,26 @@ class Database:
                 (name, series, name, series),
             ).fetchone()
         return row["m"] if row and row["m"] is not None else None
+
+    # --- widgets -------------------------------------------------------------
+
+    def widget_configs(self) -> dict[str, dict[str, Any]]:
+        with self._lock:
+            return {r["item"]: dict(r) for r in self._conn.execute("SELECT * FROM widget_config")}
+
+    def set_widget_config(self, item: str, url: str | None, secret: str | None, insecure_tls: bool) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO widget_config (item, url, secret, insecure_tls, updated_at) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(item) DO UPDATE SET url = excluded.url, secret = excluded.secret, "
+                "insecure_tls = excluded.insecure_tls, updated_at = excluded.updated_at",
+                (item, url, secret, int(insecure_tls), time.time()),
+            )
+
+    def delete_widget_config(self, item: str) -> bool:
+        with self._lock:
+            cur = self._conn.execute("DELETE FROM widget_config WHERE item = ?", (item,))
+        return cur.rowcount == 1
 
     # --- outages -------------------------------------------------------------
 

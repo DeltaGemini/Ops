@@ -41,6 +41,11 @@ class Settings:
     ntfy_url: str | None = None
     ntfy_topic: str | None = None
     ntfy_token_file: Path | None = None
+    secret_key_file: Path | None = None
+
+    @property
+    def secret_key_path(self) -> Path:
+        return self.secret_key_file or self.data_dir / "widget-secrets.key"
 
     @property
     def db_path(self) -> Path:
@@ -75,6 +80,7 @@ class Settings:
             ntfy_url=_ntfy_url(env.get("OPS_NTFY_URL", "")),
             ntfy_topic=env.get("OPS_NTFY_TOPIC", "").strip() or None,
             ntfy_token_file=path("OPS_NTFY_TOKEN_FILE"),
+            secret_key_file=path("OPS_SECRET_KEY_FILE"),
         )
 
 

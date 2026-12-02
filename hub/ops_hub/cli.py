@@ -139,11 +139,12 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
     from .monitor import Monitor
 
     async def run() -> None:
-        monitor = asyncio.create_task(Monitor(state).run())
+        background = [asyncio.create_task(Monitor(state).run()), asyncio.create_task(state.widgets.run())]
         try:
             await asyncio.gather(web.serve(), agents.serve())
         finally:
-            monitor.cancel()
+            for task in background:
+                task.cancel()
 
     asyncio.run(run())
     return 0

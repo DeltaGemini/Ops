@@ -32,8 +32,10 @@ def node_key(node: str) -> str:
     return f"node:{node}"
 
 
-def build_nodes(state: HubState, now: float | None = None) -> list[dict[str, Any]]:
+def build_nodes(state: HubState, now: float | None = None, with_widgets: bool = True) -> list[dict[str, Any]]:
     now = time.time() if now is None else now
+    configs = state.db.widget_configs() if with_widgets else {}
+    cache = state.widgets.cache if with_widgets and state.widgets else {}
     nodes = []
     for row in state.db.list_nodes():
         snapshot = row.snapshot or {}
@@ -54,6 +56,8 @@ def build_nodes(state: HubState, now: float | None = None) -> list[dict[str, Any
                     "url": container_url(c, address),
                 }
             )
+            if with_widgets:
+                containers[-1]["widget"] = widget_view(containers[-1], configs, cache)
         containers.sort(key=lambda c: c.get("name", ""))
         outages = state.db.list_outages(row.name, since=now - 7 * 86400, limit=50)
         hub_outages = [o for o in outages if o["source"] == "hub"]
@@ -87,6 +91,21 @@ def build_nodes(state: HubState, now: float | None = None) -> list[dict[str, Any
             }
         )
     return nodes
+
+
+def widget_view(container: dict[str, Any], configs: dict[str, Any], cache: dict[str, Any]) -> dict[str, Any]:
+    from .widgets import TYPES
+
+    key = container["key"]
+    service = (container.get("service") or {}).get("id")
+    cfg = configs.get(key) or {}
+    return {
+        "type": service if service in TYPES else None,
+        "configured": bool(cfg.get("secret")),  # never the credentials themselves
+        "url": cfg.get("url"),
+        "insecure_tls": bool(cfg.get("insecure_tls")),
+        **(cache.get(key) or {"status": None}),
+    }
 
 
 def build_alerts(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:

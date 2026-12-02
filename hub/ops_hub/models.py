@@ -207,3 +207,30 @@ class NodePatch(Strict):
 
 class ThemeBody(Strict):
     theme: Annotated[str, StringConstraints(min_length=1, max_length=64, pattern=r"^[a-z0-9-]+$")]
+
+
+Secret = Annotated[str, StringConstraints(max_length=512)]
+
+
+class WidgetConfigBody(Strict):
+    """Credentials for one tile's widget. Omitted credentials keep the stored
+    ones; an empty string clears them."""
+
+    item: ItemKey
+    api_key: Secret | None = None
+    username: Annotated[str, StringConstraints(max_length=128)] | None = None
+    password: Secret | None = None
+    url: Annotated[str, StringConstraints(max_length=500)] | None = None
+    insecure_tls: bool = False
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, v: str | None) -> str | None:
+        if not v:
+            return None
+        import urllib.parse
+
+        parts = urllib.parse.urlsplit(v)
+        if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
+            raise ValueError("url must start with http:// or https:// and hold no credentials")
+        return v
