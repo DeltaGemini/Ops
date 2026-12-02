@@ -1,0 +1,8 @@
+# gitleaks configuration. Runs as a pre-commit hook and in CI.
+# Uses gitleaks' built-in rules. Do not add allowlist entries to silence a
+# real secret: rotate it first, then rewrite history (see CLAUDE.md).
+
+title = "Ops gitleaks config"
+
+[extend]
+useDefault = true

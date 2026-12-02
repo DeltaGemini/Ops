@@ -1,0 +1,51 @@
+# Ops
+
+A self-hosted homelab dashboard, update manager and security audit in one tool.
+
+> **Status: early development.** Only repository hygiene is in place so far.
+> There is nothing to install yet.
+
+## What it will do
+
+- **Dashboard:** finds every container automatically and lays them out by drag
+  and drop, with widgets for services and node health (CPU, memory, disks,
+  temperatures, fans). No YAML editing.
+- **Updates:** shows which images have newer versions and the release notes in
+  between, then updates one or more containers on request, with rollback and a
+  per-container update policy.
+- **Security:** container configuration checks, image CVE scans, host and
+  network findings, grouped by severity.
+- **Redundancy:** a primary hub and a read-only standby hub, so the dashboard
+  stays up when one node is down. The standby only takes over when you tell it to.
+
+## Design in brief
+
+| Component | Runs on | Role |
+|---|---|---|
+| Primary hub | one node | Web UI, API, SQLite storage, update checks. The only hub that sends changes. |
+| Standby hub | another node | Read-only mirror of the primary, with manual takeover. Also runs the image scanner. |
+| Agent | every node | Read-only. Reports containers, images, metrics and host findings. Connects out to the hub; opens no ports. |
+| Executor | nodes with containers | Runs a short allowlist of signed commands (pull, redeploy, roll back) through the deploy backend. |
+
+Stack: Python (FastAPI) and React for the hubs, Go for the agent and executor.
+
+See [`PERMISSIONS.md`](PERMISSIONS.md) for exactly what each component may do.
+
+## Contributing
+
+Install the hooks once per clone (needs [pre-commit](https://pre-commit.com)):
+
+```bash
+pre-commit install --hook-type pre-commit --hook-type commit-msg
+```
+
+This runs gitleaks and the private-terms check on every commit. CI runs the
+same checks, plus an SBOM and licence check. See [`CLAUDE.md`](CLAUDE.md) for
+the working rules.
+
+## Licence
+
+Ops is licensed under the [GNU Affero General Public License v3.0](LICENSE).
+If you run a modified version of Ops as a network service, you must offer its
+source code to the people who use it. Third-party software and assets are
+listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

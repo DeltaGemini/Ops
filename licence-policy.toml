@@ -1,0 +1,72 @@
+# Licence policy for third-party dependencies and bundled assets.
+#
+# Ops is licensed under the GNU AGPL v3.0. A dependency is accepted only when its
+# licence is listed under [allow]. Anything listed under [deny], and anything
+# unknown or missing, fails the build.
+#
+# Use [[override]] only when the scanner cannot read a licence that you have
+# checked by hand. Record where you checked it.
+
+[allow]
+ids = [
+  # Permissive
+  "0BSD",
+  "Apache-2.0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "BSL-1.0",
+  "CC0-1.0",
+  "ISC",
+  "MIT",
+  "MIT-0",
+  "PSF-2.0",
+  "Python-2.0",
+  "Unicode-3.0",
+  "Unicode-DFS-2016",
+  "Unlicense",
+  "Zlib",
+  # Weak copyleft, compatible with (A)GPL-3.0
+  "LGPL-2.1",
+  "LGPL-2.1-only",
+  "LGPL-2.1-or-later",
+  "LGPL-3.0",
+  "LGPL-3.0-only",
+  "LGPL-3.0-or-later",
+  "MPL-2.0",
+  # Strong copyleft, compatible with AGPL-3.0
+  "GPL-2.0-or-later",
+  "GPL-3.0",
+  "GPL-3.0-only",
+  "GPL-3.0-or-later",
+  "AGPL-3.0",
+  "AGPL-3.0-only",
+  "AGPL-3.0-or-later",
+  # Fonts and assets
+  "OFL-1.1",
+  "CC-BY-4.0",
+]
+
+[deny]
+ids = [
+  "GPL-2.0",          # ambiguous; usually GPL-2.0-only
+  "GPL-2.0-only",     # incompatible with (A)GPL-3.0
+  "LGPL-2.0-only",
+  "SSPL-1.0",
+  "BUSL-1.1",
+  "Elastic-2.0",
+  "Commons-Clause",
+  "CC-BY-NC-4.0",
+  "CC-BY-NC-SA-4.0",
+  "CC-BY-ND-4.0",
+  "JSON",             # "shall be used for Good, not Evil"
+]
+
+# Package URL prefixes for Ops's own packages, which are not third-party.
+[first_party]
+purl_prefixes = []
+
+# Example:
+# [[override]]
+# purl = "pkg:pypi/example-package@1.2.3"
+# licence = "MIT"
+# reason = "LICENSE file in the sdist; checked by hand"
