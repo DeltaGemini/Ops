@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Application factory: the web app (UI + API) and the agent endpoint."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import __version__
+from .agents import create_agent_app
+from .api import router
+from .state import HubState
+
+# FastAPI ships optional OpenTelemetry instrumentation. Ops sends no
+# telemetry, so all of it is switched off explicitly, whatever the
+# environment says.
+NO_TELEMETRY = {
+    "tracing": False,
+    "metrics": False,
+    "logs": False,
+    "operation_spans": False,
+    "auto_configure": False,
+}
+
+SECURITY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+}
+
+
+def create_web_app(state: HubState) -> FastAPI:
+    app = FastAPI(
+        title="Ops",
+        version=__version__,
+        docs_url="/api/docs",
+        redoc_url=None,
+        openapi_url="/api/v1/openapi.json",
+        telemetry=NO_TELEMETRY,
+    )
+    app.state.hub = state
+    app.include_router(router)
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        response = await call_next(request)
+        if not request.url.path.startswith("/api/docs"):
+            for k, v in SECURITY_HEADERS.items():
+                response.headers.setdefault(k, v)
+        return response
+
+    web_dir: Path | None = state.settings.web_dir
+    if web_dir and (web_dir / "index.html").is_file():
+        if (web_dir / "assets").is_dir():
+            app.mount("/assets", StaticFiles(directory=web_dir / "assets"), name="assets")
+        index = web_dir / "index.html"
+
+        @app.get("/{path:path}", include_in_schema=False)
+        def spa(path: str):
+            if path.startswith("api/"):
+                return JSONResponse({"detail": "Not Found"}, status_code=404)
+            candidate = (web_dir / path).resolve()
+            if path and candidate.is_file() and web_dir.resolve() in candidate.parents:
+                return FileResponse(candidate)
+            return FileResponse(index, headers={"Cache-Control": "no-cache"})
+
+    return app
+
+
+def create_apps(state: HubState) -> tuple[FastAPI, FastAPI]:
+    return create_web_app(state), create_agent_app(state)

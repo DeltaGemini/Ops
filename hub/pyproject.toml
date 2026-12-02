@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[project]
+name = "ops-hub"
+version = "0.1.0"
+description = "Ops hub: web UI, API and storage"
+license = "AGPL-3.0-or-later"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.165,<1",
+  "uvicorn>=0.55,<1",
+  "websockets>=17,<18",
+  "cryptography>=51,<52",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=9,<10", "httpx>=0.29,<1"]
+
+[project.scripts]
+ops-hub = "ops_hub.cli:main"
+
+[build-system]
+requires = ["setuptools>=80"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["ops_hub*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

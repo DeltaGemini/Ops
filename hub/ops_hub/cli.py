@@ -1,0 +1,172 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Command line: run the hub, and manage nodes.
+
+    ops-hub serve
+    ops-hub add-node NAME [--address ADDRESS]
+    ops-hub list-nodes
+    ops-hub rotate-key NAME
+    ops-hub remove-node NAME
+    ops-hub fingerprint
+
+Node keys are printed once and stored only as a hash.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import re
+import secrets
+import sqlite3
+import sys
+import time
+
+from .config import ConfigError, Settings
+from .db import Database
+from .tlscert import ensure_certificate, fingerprint
+
+NODE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def new_node_key() -> str:
+    return "opsn_" + secrets.token_urlsafe(32)
+
+
+def _print_enrolment(settings: Settings, name: str, key: str) -> None:
+    cert, _ = ensure_certificate(settings.data_dir)
+    print(f"Node:             {name}")
+    print(f"Agent key:        {key}")
+    print(f"Hub fingerprint:  {fingerprint(cert)}")
+    print(f"Agent port:       {settings.agent_listen[1]}")
+    print()
+    print("Store the agent key as a secret file on the node. It is shown only once;")
+    print("use 'ops-hub rotate-key' to issue a new one.")
+
+
+def cmd_add_node(settings: Settings, args: argparse.Namespace) -> int:
+    if not NODE_NAME.match(args.name):
+        print("Node names use letters, digits, '.', '_' and '-' (max 64).", file=sys.stderr)
+        return 2
+    db = Database(settings.db_path)
+    key = new_node_key()
+    try:
+        db.add_node(args.name, key, args.address)
+    except sqlite3.IntegrityError:
+        print(f"A node called {args.name!r} already exists.", file=sys.stderr)
+        return 1
+    _print_enrolment(settings, args.name, key)
+    return 0
+
+
+def cmd_rotate_key(settings: Settings, args: argparse.Namespace) -> int:
+    db = Database(settings.db_path)
+    key = new_node_key()
+    if not db.set_node_key(args.name, key):
+        print(f"No node called {args.name!r}.", file=sys.stderr)
+        return 1
+    _print_enrolment(settings, args.name, key)
+    return 0
+
+
+def cmd_remove_node(settings: Settings, args: argparse.Namespace) -> int:
+    db = Database(settings.db_path)
+    if not db.remove_node(args.name):
+        print(f"No node called {args.name!r}.", file=sys.stderr)
+        return 1
+    print(f"Removed node {args.name!r}. Its agent can no longer connect.")
+    return 0
+
+
+def cmd_list_nodes(settings: Settings, args: argparse.Namespace) -> int:
+    db = Database(settings.db_path)
+    rows = db.list_nodes()
+    if not rows:
+        print("No nodes yet. Add one with: ops-hub add-node NAME")
+        return 0
+    for row in rows:
+        seen = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(row.last_seen)) if row.last_seen else "never"
+        print(f"{row.name:<24} last seen {seen:<20} address {row.address or '-'}")
+    return 0
+
+
+def cmd_fingerprint(settings: Settings, args: argparse.Namespace) -> int:
+    cert, _ = ensure_certificate(settings.data_dir)
+    print(fingerprint(cert))
+    return 0
+
+
+def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
+    import uvicorn
+
+    from .app import create_apps
+    from .state import HubState
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    log = logging.getLogger("ops")
+    state = HubState.create(settings)
+    web_app, agent_app = create_apps(state)
+    cert, key = ensure_certificate(settings.data_dir)
+    if not state.password.configured:
+        log.warning("OPS_ADMIN_PASSWORD_FILE is not set or missing: nobody can log in.")
+    log.info(
+        "starting %s hub %r: web on %s:%d, agents on %s:%d (TLS, %s)",
+        settings.role, settings.hub_name, *settings.web_listen, *settings.agent_listen, fingerprint(cert),
+    )
+
+    common = {"log_level": "info", "proxy_headers": False, "server_header": False}
+    web = uvicorn.Server(
+        uvicorn.Config(web_app, host=settings.web_listen[0], port=settings.web_listen[1], **common)
+    )
+    agents = uvicorn.Server(
+        uvicorn.Config(
+            agent_app,
+            host=settings.agent_listen[0],
+            port=settings.agent_listen[1],
+            ssl_certfile=str(cert),
+            ssl_keyfile=str(key),
+            ws_max_size=2 * 1024 * 1024,
+            ws_ping_interval=30,
+            ws_ping_timeout=30,
+            **common,
+        )
+    )
+
+    async def run() -> None:
+        await asyncio.gather(web.serve(), agents.serve())
+
+    asyncio.run(run())
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ops-hub", description="Ops hub")
+    sub = parser.add_subparsers(dest="command")
+    sub.add_parser("serve", help="run the hub (default)")
+    p = sub.add_parser("add-node", help="register a node and print its agent key")
+    p.add_argument("name")
+    p.add_argument("--address", help="address used for links to this node's containers")
+    p = sub.add_parser("rotate-key", help="issue a new agent key for a node")
+    p.add_argument("name")
+    p = sub.add_parser("remove-node", help="remove a node")
+    p.add_argument("name")
+    sub.add_parser("list-nodes", help="list nodes")
+    sub.add_parser("fingerprint", help="print the agent endpoint's certificate fingerprint")
+    args = parser.parse_args(argv)
+
+    try:
+        settings = Settings.from_env()
+    except ConfigError as exc:
+        print(f"Configuration error: {exc}", file=sys.stderr)
+        return 2
+
+    handlers = {
+        None: cmd_serve,
+        "serve": cmd_serve,
+        "add-node": cmd_add_node,
+        "rotate-key": cmd_rotate_key,
+        "remove-node": cmd_remove_node,
+        "list-nodes": cmd_list_nodes,
+        "fingerprint": cmd_fingerprint,
+    }
+    return handlers[args.command](settings, args)

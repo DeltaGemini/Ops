@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""The agent endpoint.
+
+Agents connect out to the hub over a WebSocket on the TLS listener and
+authenticate with their per-node key. The hub never connects to a node.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from typing import Annotated, Union
+
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from pydantic import Field, TypeAdapter, ValidationError
+
+from . import __version__
+from .models import Heartbeat, Hello, Snapshot
+from .state import HubState
+
+log = logging.getLogger("ops.agents")
+
+AgentMessage = TypeAdapter(
+    Annotated[Union[Hello, Snapshot, Heartbeat], Field(discriminator="type")]
+)
+
+MAX_MESSAGES_PER_MINUTE = 120
+
+
+def _bearer(ws: WebSocket) -> str | None:
+    header = ws.headers.get("authorization", "")
+    scheme, _, token = header.partition(" ")
+    return token.strip() if scheme.lower() == "bearer" and token.strip() else None
+
+
+def create_agent_app(state: HubState) -> FastAPI:
+    from .app import NO_TELEMETRY
+
+    app = FastAPI(
+        title="Ops agent endpoint",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        telemetry=NO_TELEMETRY,
+    )
+
+    @app.websocket("/agent/v1/connect")
+    async def connect(ws: WebSocket) -> None:
+        key = _bearer(ws)
+        name = state.db.node_for_key(key) if key else None
+        if name is None:
+            log.warning("agent connection refused: unknown key from %s", ws.client.host if ws.client else "?")
+            await ws.close(code=1008)
+            return
+
+        await ws.accept()
+        previous = state.connections.get(name)
+        state.connections[name] = ws
+        if previous is not None:
+            log.info("node %s reconnected; closing its previous connection", name)
+            try:
+                await previous.close(code=1000)
+            except Exception:  # noqa: BLE001 - the old socket may already be gone
+                pass
+
+        log.info("node %s connected", name)
+        state.db.touch_node(name)
+        await ws.send_json(
+            {
+                "type": "welcome",
+                "hub_name": state.settings.hub_name,
+                "hub_version": __version__,
+                "role": state.settings.role,
+                "term": state.db.term,
+                "interval": state.settings.agent_interval,
+            }
+        )
+
+        timeout = max(60.0, state.settings.agent_interval * 6)
+        window_start, count = time.monotonic(), 0
+        try:
+            while True:
+                text = await asyncio.wait_for(ws.receive_text(), timeout=timeout)
+                count += 1
+                if time.monotonic() - window_start > 60:
+                    window_start, count = time.monotonic(), 1
+                if count > MAX_MESSAGES_PER_MINUTE:
+                    log.warning("node %s is sending too many messages; disconnecting", name)
+                    await ws.close(code=1008)
+                    return
+                try:
+                    msg = AgentMessage.validate_python(json.loads(text))
+                except (json.JSONDecodeError, ValidationError) as exc:
+                    log.warning("node %s sent an invalid message: %s", name, str(exc)[:200])
+                    continue
+                if isinstance(msg, Hello):
+                    state.db.set_agent_info(name, msg.model_dump(exclude={"type"}))
+                elif isinstance(msg, Snapshot):
+                    state.db.set_snapshot(name, msg.model_dump(exclude={"type"}))
+                else:
+                    state.db.touch_node(name)
+        except asyncio.TimeoutError:
+            log.info("node %s went quiet; closing its connection", name)
+            try:
+                await ws.close(code=1001)
+            except Exception:  # noqa: BLE001
+                pass
+        except WebSocketDisconnect:
+            pass
+        finally:
+            if state.connections.get(name) is ws:
+                del state.connections[name]
+                log.info("node %s disconnected", name)
+
+    return app

@@ -1,0 +1,126 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+from __future__ import annotations
+
+import pytest
+
+from ops_hub import cli
+from ops_hub.config import ConfigError, Settings
+from ops_hub.db import Database
+from ops_hub.discovery import container_url, image_repository, service_for
+from ops_hub.security import LoginThrottle, Sessions
+from ops_hub.tlscert import ensure_certificate, fingerprint
+
+
+@pytest.mark.parametrize(
+    "image,repo",
+    [
+        ("jellyfin/jellyfin", "jellyfin/jellyfin"),
+        ("lscr.io/linuxserver/sonarr:latest", "linuxserver/sonarr"),
+        ("ghcr.io/immich-app/immich-server:v2.1.0", "immich-app/immich-server"),
+        ("nginx@sha256:abc", "nginx"),
+        ("localhost:5000/team/app:1", "team/app"),
+        ("AdGuard/AdGuardHome", "adguard/adguardhome"),
+    ],
+)
+def test_image_repository(image, repo):
+    assert image_repository(image) == repo
+
+
+@pytest.mark.parametrize(
+    "image,service",
+    [
+        ("jellyfin/jellyfin:10.11", "jellyfin"),
+        ("lscr.io/linuxserver/sonarr:latest", "sonarr"),
+        ("ghcr.io/hotio/radarr", "radarr"),
+        ("ghcr.io/immich-app/immich-server:release", "immich"),
+        ("adguard/adguardhome", "adguardhome"),
+        ("pihole/pihole:latest", "pihole"),
+        ("nicolargo/glances:latest-full", "glances"),
+        ("eclipse-mosquitto:2", "mosquitto"),
+        ("ghcr.io/home-assistant/home-assistant:stable", "home-assistant"),
+        ("some/unknown-thing", None),
+    ],
+)
+def test_service_for(image, service):
+    found = service_for(image)
+    assert (found.id if found else None) == service
+
+
+def test_service_label_override():
+    assert service_for("my/custom-build", {"ops.widget": "sonarr"}).id == "sonarr"
+
+
+def test_container_url():
+    c = {"ports": [{"private": 8096, "public": 8096, "type": "tcp"}]}
+    assert container_url(c, "192.0.2.10") == "http://192.0.2.10:8096"
+    assert container_url(c, None) is None
+    https = {"ports": [{"private": 53, "public": 53, "type": "udp"}, {"private": 443, "public": 8443, "type": "tcp"}]}
+    assert container_url(https, "192.0.2.10") == "https://192.0.2.10:8443"
+    assert container_url({"ports": [{"private": 80}]}, "192.0.2.10") is None  # not published
+    assert container_url({"labels": {"ops.url": "https://media.example.internal"}}, None) == "https://media.example.internal"
+    assert container_url(c, "2001:db8::1") == "http://[2001:db8::1]:8096"
+
+
+def test_sessions():
+    s = Sessions(b"k" * 32, lifetime=60)
+    token = s.issue(now=1000)
+    assert s.valid(token, now=1030)
+    assert not s.valid(token, now=1061)
+    assert not Sessions(b"x" * 32).valid(token, now=1030)
+    assert not s.valid(token + "x", now=1030)
+    assert not s.valid(None) and not s.valid("garbage")
+
+
+def test_throttle():
+    t = LoginThrottle(max_failures=2, lockout=10)
+    t.failed("a", now=0)
+    assert t.locked("a", now=0) == 0
+    t.failed("a", now=0)
+    assert t.locked("a", now=5) == 5
+    assert t.locked("a", now=11) == 0
+    t.succeeded("a")
+    assert t.locked("a", now=0) == 0
+
+
+def test_settings_from_env():
+    s = Settings.from_env({"OPS_HUB_ROLE": "standby", "OPS_HUB_LISTEN": ":9000", "OPS_DATA_DIR": "/tmp/x"})
+    assert s.role == "standby" and not s.writable and s.web_listen == ("0.0.0.0", 9000)
+    with pytest.raises(ConfigError):
+        Settings.from_env({"OPS_HUB_ROLE": "boss"})
+    with pytest.raises(ConfigError):
+        Settings.from_env({"OPS_HUB_LISTEN": "nope"})
+
+
+def test_certificate_is_stable(tmp_path):
+    cert, key = ensure_certificate(tmp_path)
+    fp = fingerprint(cert)
+    assert fp.startswith("sha256:") and len(fp) == 7 + 64
+    assert (key.stat().st_mode & 0o777) == 0o600
+    ensure_certificate(tmp_path)
+    assert fingerprint(cert) == fp
+
+
+def test_node_keys_stored_hashed(tmp_path):
+    db = Database(tmp_path / "ops.db")
+    db.add_node("node-a", "opsn_secret")
+    raw = (tmp_path / "ops.db").read_bytes()
+    assert b"opsn_secret" not in raw
+    assert db.node_for_key("opsn_secret") == "node-a"
+    assert db.node_for_key("opsn_other") is None
+
+
+def test_cli_add_rotate_remove(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("OPS_DATA_DIR", str(tmp_path))
+    assert cli.main(["add-node", "node-a", "--address", "192.0.2.10"]) == 0
+    out = capsys.readouterr().out
+    key = next(line.split()[-1] for line in out.splitlines() if line.startswith("Agent key:"))
+    assert key.startswith("opsn_")
+    assert "sha256:" in out
+    assert cli.main(["add-node", "node-a"]) == 1
+    assert cli.main(["add-node", "bad name!"]) == 2
+    assert cli.main(["rotate-key", "node-a"]) == 0
+    db = Database(tmp_path / "ops.db")
+    assert db.node_for_key(key) is None  # old key no longer works
+    assert cli.main(["list-nodes"]) == 0
+    assert cli.main(["remove-node", "node-a"]) == 0
+    assert cli.main(["remove-node", "node-a"]) == 1
