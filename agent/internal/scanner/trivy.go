@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -32,7 +34,8 @@ func (ExecRunner) Run(ctx context.Context, env []string, name string, args ...st
 	return out.Bytes(), errb.Bytes(), err
 }
 
-// Trivy runs the Trivy binary bundled in the worker image. Each scan is a
+// Trivy runs the Trivy binary the helper container put in the shared
+// volume (the official build, at the version you pinned). Each scan is a
 // separate process with fixed arguments; nothing from the hub reaches the
 // command line except an image reference that was checked first.
 type Trivy struct {
@@ -48,7 +51,22 @@ type Trivy struct {
 var refRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?/[a-z0-9]([a-z0-9._/-]*[a-z0-9])?@sha256:[0-9a-f]{64}$`)
 var platformRE = regexp.MustCompile(`^linux/(amd64|arm64|arm(/v[5-8])?|386|ppc64le|s390x|riscv64)$`)
 
+// passThrough are the worker's own variables Trivy also gets, so it can
+// reach registries through the same proxy and trust the same CAs.
+var passThrough = []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy",
+	"SSL_CERT_FILE", "SSL_CERT_DIR"}
+
 func (t *Trivy) env() []string {
+	env := t.baseEnv()
+	for _, k := range passThrough {
+		if v, ok := os.LookupEnv(k); ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
+}
+
+func (t *Trivy) baseEnv() []string {
 	return []string{
 		"HOME=" + t.TempDir,
 		"TMPDIR=" + t.TempDir,
@@ -71,6 +89,9 @@ func (t *Trivy) Info(ctx context.Context) (Info, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	out, errb, err := t.Run.Run(ctx, t.env(), t.Binary, "version", "--format", "json", "--cache-dir", t.CacheDir)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, exec.ErrNotFound) {
+		return Info{Name: "trivy"}, fmt.Errorf("no scanner at %s: the Trivy helper container copies it there; check that it ran", t.Binary)
+	}
 	if err != nil {
 		return Info{Name: "trivy"}, fmt.Errorf("trivy version: %v %s", err, firstLine(errb))
 	}

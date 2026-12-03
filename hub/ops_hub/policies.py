@@ -30,7 +30,7 @@ import json
 import logging
 from typing import Any
 
-from .commands import is_self_image
+from .commands import is_scanner_image, is_self_image
 from .dashboard import build_nodes
 from .registry import is_version, parse_ref
 from .updates import SETTING as RESULTS_SETTING
@@ -73,6 +73,8 @@ def auto_note(policy: str, container: dict[str, Any], update: dict[str, Any] | N
         return None
     if is_self_image(container.get("image")):
         return "Ops never updates its own agent or hub."
+    if is_scanner_image(container.get("image")):
+        return "Ops never updates the vulnerability scanner automatically."
     if update is None:
         return "Not checked for updates (label ops.updates=off)."
     status = update.get("status")

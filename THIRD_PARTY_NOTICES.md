@@ -94,7 +94,7 @@ downloads data with its own terms of use, those terms are named here.
 
 | Program | Used for | Licence | Source |
 |---|---|---|---|
-| Trivy 0.76.2, © Aqua Security | image vulnerability scans in the scanner worker image (`/usr/local/bin/trivy`, copied unmodified from `ghcr.io/aquasecurity/trivy`, pinned by digest) | Apache-2.0 (`/licences/trivy-Apache-2.0.txt` in the image; `docker/licences/Apache-2.0.txt` here) | https://github.com/aquasecurity/trivy |
+| Trivy, © Aqua Security | image vulnerability scans by the scanner worker. Not shipped with Ops: you run the official image (`ghcr.io/aquasecurity/trivy`) as a helper container, at the version you pin, and the worker runs that program | Apache-2.0 | https://github.com/aquasecurity/trivy |
 
 **Trivy's vulnerability database.** Trivy downloads its database (`trivy-db`,
 published by Aqua Security) when it scans. The database is compiled from

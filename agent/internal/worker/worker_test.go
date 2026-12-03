@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -22,10 +23,14 @@ import (
 
 type fakeScanner struct {
 	version string
+	missing bool
 	scanned []scanner.Job
 }
 
 func (f *fakeScanner) Info(context.Context) (scanner.Info, error) {
+	if f.missing {
+		return scanner.Info{Name: "trivy"}, errors.New("no scanner at /scanner/trivy")
+	}
 	return scanner.Info{Name: "trivy", Version: f.version}, nil
 }
 
@@ -52,7 +57,7 @@ func TestLoad(t *testing.T) {
 	if c.Hubs[0].URL != "https://node-a.example.internal:8443" || c.Hubs[1].URL != "https://198.51.100.2:8443" || c.Key != "opsw_x" {
 		t.Fatalf("%+v", c)
 	}
-	if c.Trivy != "/usr/local/bin/trivy" || c.CacheDir != "/cache" || c.Timeout != 15*time.Minute {
+	if c.Trivy != "/scanner/trivy" || c.CacheDir != "/cache" || c.Timeout != 15*time.Minute {
 		t.Fatalf("defaults %+v", c)
 	}
 	env["OPS_HUB_URLS"] = "http://node-a:8443"
@@ -124,5 +129,19 @@ func TestABannedScannerAsksForNothing(t *testing.T) {
 	}
 	if w.Round(context.Background()); hits != 0 {
 		t.Fatal("a compromised scanner must not ask for work")
+	}
+}
+
+func TestNoScannerYetAsksForNothing(t *testing.T) {
+	hits := 0
+	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++ }))
+	defer s.Close()
+	w := &Worker{
+		Config:  &Config{Key: "k", Hubs: []Hub{{URL: s.URL, Fingerprint: fp(s)}}},
+		Scanner: &fakeScanner{missing: true}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Client: HTTPClient, Retry: time.Minute, MaxWait: 10 * time.Minute,
+	}
+	if wait := w.Round(context.Background()); wait != time.Minute || hits != 0 {
+		t.Fatalf("wait %v hits %d", wait, hits)
 	}
 }

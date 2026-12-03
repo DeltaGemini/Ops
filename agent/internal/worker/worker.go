@@ -67,7 +67,7 @@ func Load(getenv func(string) string) (*Config, error) {
 		Timeout:  15 * time.Minute,
 	}
 	if c.Trivy == "" {
-		c.Trivy = "/usr/local/bin/trivy"
+		c.Trivy = "/scanner/trivy"
 	}
 	if c.CacheDir == "" {
 		c.CacheDir = "/cache"
@@ -193,7 +193,10 @@ func (w *Worker) Ping(ctx context.Context, h Hub) error {
 func (w *Worker) Round(ctx context.Context) time.Duration {
 	info, err := w.Scanner.Info(ctx)
 	if err != nil {
-		w.Log.Warn("scanner not ready", "error", err)
+		// Ask for no work until the scanner runs: the helper container may
+		// not have copied it yet.
+		w.Log.Warn("scanner not ready; asking for no work until it is", "error", err)
+		return w.Retry
 	}
 	if scanner.Banned(info.Name, info.Version) {
 		w.Log.Error("this scanner release is compromised and must not be used; replace the worker image",

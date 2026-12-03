@@ -67,7 +67,12 @@ const POLICIES: UpdatePolicy[] = ["manual", "auto-patch", "auto-all"];
 
 function PolicyCell({ u, onPolicy }: { u: UpdateItem; onPolicy?: PolicyChange }) {
   const policy = u.policy ?? "manual";
-  if (u.policy_fixed) return <span className="muted small">Manual (Ops itself)</span>;
+  if (u.policy_fixed)
+    return (
+      <span className="muted small" title={u.policy_fixed}>
+        Manual ({u.policy_fixed.includes("scanner") ? "scanner" : "Ops itself"})
+      </span>
+    );
   return (
     <span className="updates-policy">
       {onPolicy ? (

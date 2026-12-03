@@ -199,6 +199,28 @@ def test_api_policy_refuses_ops_itself(state, admin):
     assert r.status_code == 409
 
 
+def test_scanners_are_never_updated_automatically(state, admin):
+    assert commands.is_scanner_image("ghcr.io/aquasecurity/trivy:0.76.2@sha256:" + "a" * 64)
+    assert commands.is_scanner_image("aquasec/trivy:latest")
+    assert commands.is_scanner_image("docker.io/anchore/grype")
+    assert not commands.is_scanner_image("example/trivy-dashboard:1")
+    assert not commands.is_scanner_image("example/app:1")
+    _setup(state)
+    snap = state.db.get_node("node-a").snapshot
+    snap["containers"].append({"id": "4", "name": "trivy", "image": "aquasec/trivy:latest", "labels": {},
+                               "state": "exited", "status": "Exited (0)"})
+    state.db.set_snapshot("node-a", snap)
+    key = "container:node-a/trivy"
+    r = admin.put("/api/v1/updates/policy", json={"key": key, "policy": "auto-all"})
+    assert r.status_code == 409 and "scanner" in r.json()["detail"]
+    items = {i["key"]: i for i in admin.get("/api/v1/updates").json()["items"]}
+    assert "scanner" in items[key]["policy_fixed"]
+    # Even a policy set some other way never selects it.
+    policies.set_policy(state.db, key, "auto-all")
+    assert policies.auto_note("auto-all", {"image": "aquasec/trivy:latest"}, {"status": "update"})
+    assert key not in [k for k, _ in policies.candidates(state)]
+
+
 def test_policies_travel_with_the_setup(state, tmp_path):
     from ops_hub.db import Database
 

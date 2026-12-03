@@ -133,7 +133,8 @@ export interface UpdateItem extends ContainerUpdate {
   /** Why the policy won't update it by itself, or null. */
   policy_note?: string | null;
   /** Ops's own agent and hub stay manual. */
-  policy_fixed?: boolean;
+  /** Why it must stay manual (Ops itself, or a vulnerability scanner); null when it can change. */
+  policy_fixed?: string | null;
 }
 
 export interface PreviewItem {

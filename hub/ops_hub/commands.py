@@ -72,6 +72,32 @@ def is_self_image(image: str | None) -> bool:
     return name in SELF_IMAGES
 
 
+# Vulnerability scanners. They are never updated automatically: a scanner
+# release is chosen deliberately and pinned by digest (compromised scanner
+# releases have been published before), so only manual updates are allowed.
+SCANNER_IMAGES = ("aquasec/trivy", "aquasecurity/trivy", "anchore/grype")
+SCANNER_REASON = ("Ops never updates the vulnerability scanner automatically; change its pinned version in your "
+                  "deploy backend when you choose to")
+
+
+def is_scanner_image(image: str | None) -> bool:
+    if not image or image.startswith("sha256:"):
+        return False
+    repo = image.split("@", 1)[0].lower()
+    if ":" in repo.rsplit("/", 1)[-1]:
+        repo = repo.rsplit(":", 1)[0]
+    return any(repo == s or repo.endswith("/" + s) for s in SCANNER_IMAGES)
+
+
+def policy_fixed(image: str | None) -> str | None:
+    """Why this container must stay on the manual policy, or None."""
+    if is_self_image(image):
+        return SELF_REASON
+    if is_scanner_image(image):
+        return SCANNER_REASON
+    return None
+
+
 def split_key(key: str) -> tuple[str, str] | None:
     """'container:node/name' → (node, name)."""
     if not key.startswith("container:") or "/" not in key:

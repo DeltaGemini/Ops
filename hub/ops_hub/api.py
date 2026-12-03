@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 
 from . import metrics as history
 from .dashboard import build_alerts, build_dashboard, build_nodes, hub_info, saved_layout, update_summary
-from .commands import MAX_ITEMS, SELF_REASON, is_self_image, split_key
+from .commands import MAX_ITEMS, policy_fixed, split_key
 from .models import (
     AcceptBody,
     ApplyBody,
@@ -190,7 +190,8 @@ def updates(state: HubState = Depends(get_state)) -> dict[str, Any]:
                     # Why Ops can't update this container now, or None.
                     "blocked": state.commands.why_not(n["name"], c) if state.commands else "not available",
                     "policy": policy,
-                    "policy_fixed": is_self_image(c.get("image")),
+                    # Why it must stay manual (Ops itself, a scanner), or None.
+                    "policy_fixed": policy_fixed(c.get("image")),
                     # Why the policy won't update it by itself, or None.
                     "policy_note": auto_note(policy, c, u),
                     **u,
@@ -302,8 +303,9 @@ def put_update_policy(body: PolicyBody, state: HubState = Depends(get_state)) ->
     c = known.get(body.key)
     if c is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"No such container: {body.key[:100]}")
-    if body.policy != "manual" and is_self_image(c.get("image")):
-        raise HTTPException(status.HTTP_409_CONFLICT, SELF_REASON)
+    fixed = policy_fixed(c.get("image"))
+    if body.policy != "manual" and fixed:
+        raise HTTPException(status.HTTP_409_CONFLICT, fixed)
     set_policy(state.db, body.key, body.policy)
     return {"key": body.key, "policy": body.policy, "policy_note": auto_note(body.policy, c, c.get("update"))}
 

@@ -40,6 +40,14 @@ describe("scannerText", () => {
     expect(text).toContain("between 01:00 and 06:00");
   });
 
+  it("warns about a stale vulnerability database", () => {
+    const now = Date.parse("2026-12-10T00:00:00Z") / 1000;
+    const w = { name: "scanner", last_seen: now - 60, db_updated_at: "2026-12-03T00:00:00Z" };
+    expect(scannerText({ ...base, workers: [w] }, now)).toMatch(/database was last updated/);
+    const fresh = { ...w, db_updated_at: "2026-12-09T12:00:00Z" };
+    expect(scannerText({ ...base, workers: [fresh] }, now)).not.toMatch(/database/);
+  });
+
   it("notices a worker gone quiet", () => {
     const s = {
       ...base,
