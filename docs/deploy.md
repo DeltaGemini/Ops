@@ -375,6 +375,80 @@ fetched only when it changes or once a day. Each agent sends its reports
 twice, once per hub. Each hub keeps its own history, so on each node the
 database grows as it did with one hub.
 
+## 9. Updating containers from Ops (executor, optional)
+
+Without an executor Ops only looks. With one, the primary hub can update a
+container you tick on the Updates page: it shows a preview of the exact
+commands, and after you confirm it pulls the image, recreates just that
+service, waits for it to be healthy, and keeps the old image so you can
+roll back. See `PERMISSIONS.md` for everything the executor can do.
+
+The executor is a host service, not a container: it runs as root under
+systemd so it can ask OpenMediaVault to run compose commands without a
+stored password. It currently supports OpenMediaVault's compose plugin
+only, and only containers that belong to one of its stacks.
+
+On each node whose containers Ops should update:
+
+1. **Get the hubs' public keys.** On each hub's node (primary and standby):
+
+   ```sh
+   docker exec ops-hub ops-hub signing-key
+   ```
+
+   It prints `{"<hub name>": "<public key>"}`. These are public keys, not
+   secrets.
+
+2. **Install the binary and unit** from the release (pick `arm64` or
+   `amd64`), and check the checksums against `SHA256SUMS`:
+
+   ```sh
+   install -m 0755 ops-executor-linux-arm64 /usr/local/bin/ops-executor
+   install -m 0644 ops-executor.service /etc/systemd/system/ops-executor.service
+   ```
+
+3. **Write `/etc/ops-executor/config.json`** from
+   `config/executor.example.json`: `node` must be the node's name in Ops
+   (as in `ops-hub list-nodes`), and `hub_keys` holds both hubs' lines from
+   step 1. `socket_gid` is the group of the agent container (65532 in the
+   image).
+
+4. **Check, change nothing:**
+
+   ```sh
+   ops-executor check
+   ops-executor preview <container name>
+   ```
+
+   `preview` prints the stack, service and the two commands an update would
+   run.
+
+5. **Start it:** `systemctl daemon-reload && systemctl enable --now
+   ops-executor`, then `journalctl -u ops-executor` should say "waiting for
+   commands".
+
+6. **Let the agent reach it.** Add to the agent's compose service, then
+   redeploy the agent stack through your deploy backend:
+
+   ```yaml
+       environment:
+         OPS_EXECUTOR_SOCKET: /run/ops-executor/executor.sock
+       volumes:
+         - /run/ops-executor:/run/ops-executor
+   ```
+
+   The Updates page then shows tick boxes for that node's containers.
+
+Updates run one at a time per node; nodes run in parallel. A container whose
+compose file isn't an OpenMediaVault stack is refused with a reason. An
+update that fails or leaves the container unhealthy is reported on the
+page (and through ntfy, if configured); use **Roll back** to return to the
+previous image. Data the newer version changed, such as a migrated
+database, isn't rolled back, so read the release notes first for major
+versions. Each rollback copy is a tagged image
+(`ops-rollback/<container>:previous`) that uses disk space until you
+remove it.
+
 ## Node management
 
 ```bash

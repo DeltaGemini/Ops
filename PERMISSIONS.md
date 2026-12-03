@@ -47,6 +47,12 @@ Runs on every node. **Read-only**: it never changes anything on the node.
   the host's name and can reach a socket proxy bound to `127.0.0.1`.
 - **Host commands run:** none.
 - **Runs as:** a non-root user (uid 65532 in the image).
+- **Executor relay (optional):** with `OPS_EXECUTOR_SOCKET` set and
+  `/run/ops-executor` mounted, the agent passes signed `exec` messages from
+  a hub to the local executor's socket and sends the answer back. It
+  can't create or change commands (the executor checks every signature
+  itself), and envelopes over 32 KB are refused. Without it, the agent
+  answers that the node has no executor.
 - **Listening ports:** none. The agent only connects out to a hub.
 - **Several hubs:** the agent opens one outgoing connection to every hub
   listed in `OPS_HUB_URLS` (with the matching fingerprint in
@@ -56,23 +62,53 @@ Runs on every node. **Read-only**: it never changes anything on the node.
 
 ## Executor
 
-_Not built yet (phase 5)._ Runs on nodes that host containers, as a systemd
-service.
+Optional. Runs on nodes whose containers Ops may update, as a systemd
+service (`config/ops-executor.service`). Without it, Ops only looks.
 
 - **Runs as:** root, as a systemd service on the host (OpenMediaVault only
   lets an administrator run compose commands; this way no OpenMediaVault
-  password is stored anywhere).
-- **Command allowlist (planned):** `preview` (read-only: the backend's dry
-  run of the exact compose command), `pull_image`, `redeploy_stack` and
-  `rollback`, each for one stack and service. Anything else is refused.
-- **Deploy backend calls (planned, OpenMediaVault):** `omv-rpc` `Compose`
-  `doServiceCommand` with the fixed commands `pull` and `up -d`, and
-  `omv-compose-run --dry-run` for previews. OpenMediaVault doesn't
-  restrict which compose command is sent, so the executor builds these
-  values itself and never takes them from a request. Containers whose
-  compose file isn't an OpenMediaVault stack are refused.
-- **Audit log location:** _not yet decided_
-- **Listening ports:** none. Commands arrive through the local agent.
+  password is stored anywhere). The unit adds systemd sandboxing:
+  `NoNewPrivileges`, `ProtectSystem=full`, `ProtectHome`, `PrivateTmp`.
+- **Command allowlist:** `preview` (read-only: the backend's dry run of the
+  exact compose command), `pull_image`, `redeploy_stack` and `rollback`,
+  each for one container, resolved to one stack and service. Anything else
+  is refused. There is no shell passthrough and no general Docker API.
+- **Checks on every command:** an Ed25519 signature by a hub whose public
+  key is in `/etc/ops-executor/config.json` (`hub_keys`); the payload names
+  that same hub and this node; issued within `max_skew_seconds` (120 s) of
+  the node's clock; a nonce not seen before; a term number at least as high
+  as the highest seen. Refusals are answered and logged.
+- **Deploy backend calls (OpenMediaVault):** `omv-rpc -u admin Compose
+  getFileList` (to confirm the stack is one of OpenMediaVault's),
+  `Compose doServiceCommand` with the fixed commands `pull` and `up -d` for
+  that one service, `Exec getOutput` / `Exec isRunning` to follow the
+  background job, and `omv-compose-run --dry-run` for previews.
+  OpenMediaVault doesn't restrict which compose command is sent, so the
+  executor builds these values itself and never takes them from a request.
+  Containers whose compose file isn't an OpenMediaVault stack are refused.
+  The executor never writes compose files.
+- **Docker CLI calls:** `docker container inspect` (the container's compose
+  labels and image), `docker image inspect` (image IDs), and `docker image
+  tag`: before an update replaces an image, the old one is tagged
+  `ops-rollback/<container>:previous` so it isn't pruned; a rollback tags it
+  back to the container's image reference and redeploys. These copies use
+  disk space until you delete them (`docker image rm ops-rollback/...`).
+- **Files:**
+  - `/etc/ops-executor/config.json` (read): node name, hub public keys,
+    paths. No secrets.
+  - `/var/lib/ops-executor/state.json` (mode 0600): highest term seen,
+    recent nonces, one rollback point per container (image reference and
+    old image ID).
+  - `/var/log/ops-executor/audit.log` (mode 0600, JSON lines): every
+    command received and its result, including refusals. Hubs can't read or
+    change it.
+  - `/run/ops-executor/executor.sock`: Unix socket, mode 0660, owned by
+    root and the group in `socket_gid` (the agent container's, 65532). The
+    directory is bind-mounted into the agent container.
+- **Listening ports:** none. Commands arrive through the local agent over
+  the Unix socket, one envelope per connection.
+- **Outbound:** none of its own. Pulls are made by Docker, through
+  OpenMediaVault, from the registries the stacks name.
 
 ## Hubs (primary and standby)
 
@@ -89,13 +125,19 @@ service.
   - `ops.db`: SQLite database: layout, theme, nodes and their chart
     settings, last snapshot and metrics per node, metrics history (every
     sample for 48 hours, 5-minute averages for 30 days), outage history
-    (one year), widget settings, registered standby hubs, term number. On a
+    (one year), widget settings, registered standby hubs, term number,
+    the last 200 update and rollback jobs (steps, results, image IDs and
+    up to 8 KB of output per step). On a
     standby, the setup part (see below) is replaced by the primary's copy;
     live data and history are its own, from what agents report to it.
   - `widget-secrets.key`: the key that encrypts widget credentials (mode
     0600), created on first start unless `OPS_SECRET_KEY_FILE` names a file
     you provide.
   - `session.key`: random key that signs login sessions (mode 0600).
+  - `command-signing.key`: Ed25519 key that signs commands to executors
+    (mode 0600). `ops-hub signing-key` prints its public half for the
+    executors' config. Each hub has its own; a standby never sends
+    commands.
   - `agent-tls.key` / `agent-tls.crt`: the agent endpoint's key (mode 0600)
     and certificate.
 - **Stored hashed:** node agent keys and standby peer keys (SHA-256). The
@@ -166,6 +208,13 @@ service.
   kept in the database too. Nothing is pulled or changed. A container with
   the label `ops.updates=off` is skipped. A standby never contacts
   registries.
+- **Commands to executors (primary only):** when you confirm an update or
+  rollback on the Updates page, the primary signs each command and sends it
+  to the node's agent over its existing connection; nothing new is
+  opened. An update is `preview` (before you confirm), then `pull_image`,
+  `redeploy_stack`, and a wait of up to 2 minutes for the agent to report
+  the container running and not unhealthy. One command at a time per node.
+  A failure or unhealthy result sends an ntfy alert if ntfy is set up.
 - **Release notes (either hub, on request):** when you open a container's
   release notes on the Updates page, the hub you're using sends one
   anonymous `GET https://api.github.com/repos/<owner>/<repo>/releases` for

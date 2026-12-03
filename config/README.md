@@ -17,4 +17,5 @@ documents its final settings when it lands.
 |---|---|
 | `hub.env.example` | Primary and standby hub |
 | `agent.env.example` | Node agent |
-| `executor.env.example` | Executor (systemd environment file) |
+| `executor.example.json` | Executor config (`/etc/ops-executor/config.json`) |
+| `ops-executor.service` | Executor systemd unit |

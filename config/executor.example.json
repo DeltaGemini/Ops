@@ -1,0 +1,13 @@
+{
+  "node": "node-a",
+  "hub_keys": {
+    "hub-primary": "CHANGE_ME_public_key_from_ops-hub_signing-key",
+    "hub-standby": "CHANGE_ME_public_key_from_ops-hub_signing-key"
+  },
+  "socket": "/run/ops-executor/executor.sock",
+  "socket_gid": 65532,
+  "state": "/var/lib/ops-executor/state.json",
+  "audit_log": "/var/log/ops-executor/audit.log",
+  "backend": "omv",
+  "max_skew_seconds": 120
+}

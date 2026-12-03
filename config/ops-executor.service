@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# systemd unit for the Ops executor. Install to /etc/systemd/system/.
+[Unit]
+Description=Ops executor (signed update commands from an Ops hub)
+Documentation=https://github.com/DeltaGemini/Ops/blob/main/PERMISSIONS.md
+After=docker.service openmediavault-engined.service
+Wants=docker.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/ops-executor -config /etc/ops-executor/config.json
+Restart=on-failure
+RestartSec=5s
+# Root: OpenMediaVault only lets an administrator run compose commands.
+User=root
+# /run/ops-executor is bind-mounted into the agent container, so it must
+# survive restarts of this service (a new directory would not be seen).
+RuntimeDirectory=ops-executor
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+StateDirectory=ops-executor
+StateDirectoryMode=0700
+LogsDirectory=ops-executor
+LogsDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

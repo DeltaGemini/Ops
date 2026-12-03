@@ -84,8 +84,12 @@ jobs:
             CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath \
               -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" \
               -o "$RUNNER_TEMP/dist/ops-agent-linux-$arch" ./cmd/ops-agent
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath \
+              -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" \
+              -o "$RUNNER_TEMP/dist/ops-executor-linux-$arch" ./cmd/ops-executor
           done
-          cd "$RUNNER_TEMP/dist" && sha256sum ops-agent-* > SHA256SUMS
+          cp ../config/ops-executor.service ../config/executor.example.json "$RUNNER_TEMP/dist/"
+          cd "$RUNNER_TEMP/dist" && sha256sum ops-agent-* ops-executor-* ops-executor.service executor.example.json > SHA256SUMS
       - name: Create the GitHub release, or add to one made on the website
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
