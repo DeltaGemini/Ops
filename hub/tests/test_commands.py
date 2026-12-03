@@ -317,3 +317,23 @@ def test_preview_and_steps_carry_the_no_rollback_note(state, monkeypatch):
     job = asyncio.run(_start_and_wait(state, "update"))
     pull = job["items"][0]["steps"][0]
     assert job["items"][0]["status"] == "done" and pull["no_rollback"] and pull["note"] == note
+
+
+def test_ops_never_updates_itself(state, admin):
+    from ops_hub.commands import SELF_REASON, is_self_image
+
+    assert is_self_image("ghcr.io/example/ops-agent:0.5")
+    assert is_self_image("ghcr.io/example/ops-hub@sha256:" + "a" * 64)
+    assert not is_self_image("example/app:1.2") and not is_self_image("sha256:" + "b" * 64)
+    assert not is_self_image("example/ops-agent-helper:1")
+
+    _node(state)
+    snap = state.db.get_node("node-a").snapshot
+    snap["containers"].append({"id": "2", "name": "ops-agent", "image": "ghcr.io/example/ops-agent:0.5",
+                               "labels": {}, "state": "running", "status": "Up"})
+    state.db.set_snapshot("node-a", snap)
+    state.connections["node-a"] = FakeAgent(state)
+    r = admin.post("/api/v1/updates/apply", json={"keys": ["container:node-a/ops-agent"], "confirm": True})
+    assert r.status_code == 409 and SELF_REASON in r.json()["detail"]
+    r = admin.post("/api/v1/updates/preview", json={"keys": ["container:node-a/ops-agent"]})
+    assert r.status_code == 409
