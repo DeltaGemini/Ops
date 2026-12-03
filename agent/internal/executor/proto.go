@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Package executor runs a short allowlist of signed commands from a hub:
+// preview, pull_image, redeploy_stack and rollback, each for one container.
+//
+// Every command arrives as an envelope: the raw JSON payload, the hub's
+// Ed25519 signature over exactly those bytes, and the hub's name. The
+// executor checks the signature against the public keys in its own config,
+// then that the command is for this node, recent, not seen before and from
+// the current term or a newer one. Only then is anything run, and only
+// through the deploy backend with values the executor builds itself: a
+// request names a container, never a path, a compose command or an image.
+package executor
+
+import (
+	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"time"
+)
+
+// Command names. Anything else is refused.
+const (
+	CmdPreview  = "preview"
+	CmdPull     = "pull_image"
+	CmdRedeploy = "redeploy_stack"
+	CmdRollback = "rollback"
+)
+
+// ProtocolVersion is the payload format this executor understands.
+const ProtocolVersion = 1
+
+// Envelope is what travels from the hub, through the agent, to the executor.
+type Envelope struct {
+	Payload string `json:"payload"` // base64 of the payload JSON bytes
+	Sig     string `json:"sig"`     // base64 Ed25519 signature over those bytes
+	Hub     string `json:"hub"`     // which trusted hub key to check against
+}
+
+// Payload is the signed command.
+type Payload struct {
+	V         int     `json:"v"`
+	ID        string  `json:"id"`
+	Hub       string  `json:"hub"`
+	Term      int64   `json:"term"`
+	IssuedAt  float64 `json:"issued_at"`
+	Nonce     string  `json:"nonce"`
+	Node      string  `json:"node"`
+	Command   string  `json:"command"`
+	Container string  `json:"container"`
+	// Action is for preview only: which step to preview ("pull" or "up").
+	Action string `json:"action,omitempty"`
+}
+
+// Result is the executor's answer.
+type Result struct {
+	ID      string `json:"id"`
+	Status  string `json:"status"` // done | refused | failed
+	Error   string `json:"error,omitempty"`
+	Command string `json:"command,omitempty"`
+	// Preview holds the exact command the backend would run.
+	Preview string `json:"preview,omitempty"`
+	// Output is the backend's log, shortened to MaxOutput bytes.
+	Output      string `json:"output,omitempty"`
+	ImageBefore string `json:"image_before,omitempty"`
+	ImageAfter  string `json:"image_after,omitempty"`
+	Stack       string `json:"stack,omitempty"`
+	Service     string `json:"service,omitempty"`
+}
+
+const MaxOutput = 64 * 1024
+
+var (
+	reID        = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+	reContainer = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+	reName      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+)
+
+// Refusal is a command the executor will not run; it is logged and
+// answered with status "refused".
+type Refusal struct{ Reason string }
+
+func (r *Refusal) Error() string { return r.Reason }
+
+func refuse(format string, a ...any) error { return &Refusal{fmt.Sprintf(format, a...)} }
+
+// Open checks the envelope's signature and decodes the payload. It does not
+// check node, time, nonce or term; Executor does that with its state.
+func Open(env Envelope, keys map[string]ed25519.PublicKey) (*Payload, error) {
+	key, ok := keys[env.Hub]
+	if !ok {
+		return nil, refuse("no trusted key for hub %q", env.Hub)
+	}
+	raw, err := base64.StdEncoding.DecodeString(env.Payload)
+	if err != nil || len(raw) == 0 || len(raw) > 16*1024 {
+		return nil, refuse("payload is not valid base64 or has a bad size")
+	}
+	sig, err := base64.StdEncoding.DecodeString(env.Sig)
+	if err != nil || len(sig) != ed25519.SignatureSize {
+		return nil, refuse("signature is malformed")
+	}
+	if !ed25519.Verify(key, raw, sig) {
+		return nil, refuse("signature does not match hub %q", env.Hub)
+	}
+	var p Payload
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return nil, refuse("payload is not valid JSON")
+	}
+	if p.Hub != env.Hub {
+		return nil, refuse("payload names hub %q but was signed by %q", p.Hub, env.Hub)
+	}
+	return &p, nil
+}
+
+// validate checks the payload's shape (not its freshness).
+func (p *Payload) validate() error {
+	switch {
+	case p.V != ProtocolVersion:
+		return refuse("unsupported protocol version %d", p.V)
+	case !reID.MatchString(p.ID):
+		return refuse("bad command id")
+	case !reID.MatchString(p.Nonce) || len(p.Nonce) < 16:
+		return refuse("bad nonce")
+	case p.Term < 1:
+		return refuse("bad term %d", p.Term)
+	case !reContainer.MatchString(p.Container):
+		return refuse("bad container name")
+	}
+	switch p.Command {
+	case CmdPreview:
+		if p.Action != "pull" && p.Action != "up" {
+			return refuse("preview needs action pull or up")
+		}
+	case CmdPull, CmdRedeploy, CmdRollback:
+		if p.Action != "" {
+			return refuse("%s takes no action", p.Command)
+		}
+	default:
+		return refuse("command %q is not allowed", p.Command)
+	}
+	return nil
+}
+
+func (p *Payload) issued() time.Time {
+	sec := int64(p.IssuedAt)
+	return time.Unix(sec, int64((p.IssuedAt-float64(sec))*1e9))
+}
+
+// ParseKey reads a base64 Ed25519 public key.
+func ParseKey(s string) (ed25519.PublicKey, error) {
+	b, err := base64.StdEncoding.DecodeString(s)
+	if err != nil || len(b) != ed25519.PublicKeySize {
+		return nil, errors.New("not a base64 Ed25519 public key")
+	}
+	return ed25519.PublicKey(b), nil
+}
