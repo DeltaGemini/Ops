@@ -5,16 +5,19 @@ import { AlertsPage } from "./components/AlertsPage";
 import { Dashboard } from "./components/Dashboard";
 import { Header } from "./components/Header";
 import { Login } from "./components/Login";
+import { UpdatesPage } from "./components/UpdatesPage";
 import { applyTheme } from "./theme";
 import type { Dashboard as DashboardData, HubInfo, Layout, Theme } from "./types";
 
 const REFRESH_MS = 10_000;
 
 type Status = "loading" | "login" | "ready" | "error";
-type View = "dashboard" | "alerts";
+type View = "dashboard" | "alerts" | "updates";
 
 function viewFromHash(): View {
-  return window.location.hash === "#/alerts" ? "alerts" : "dashboard";
+  if (window.location.hash === "#/alerts") return "alerts";
+  if (window.location.hash === "#/updates") return "updates";
+  return "dashboard";
 }
 
 export function App() {
@@ -33,7 +36,7 @@ export function App() {
   }, []);
 
   function go(next: View) {
-    window.location.hash = next === "alerts" ? "#/alerts" : "";
+    window.location.hash = next === "dashboard" ? "" : `#/${next}`;
     setView(next);
     window.scrollTo({ top: 0 });
   }
@@ -104,6 +107,9 @@ export function App() {
         alertsCritical={alerts.some((a) => a.severity === "critical")}
         onAlerts={data ? () => go(view === "alerts" ? "dashboard" : "alerts") : undefined}
         alertsOpen={view === "alerts"}
+        updates={data?.updates?.waiting ?? 0}
+        onUpdates={data ? () => go(view === "updates" ? "dashboard" : "updates") : undefined}
+        updatesOpen={view === "updates"}
         onHome={() => go("dashboard")}
         onLogout={status === "ready" || status === "error" ? logout : undefined}
       />
@@ -134,6 +140,8 @@ export function App() {
           )}
           {view === "alerts" ? (
             <AlertsPage data={data} />
+          ) : view === "updates" ? (
+            <UpdatesPage data={data} />
           ) : (
             <Dashboard data={data} onRefresh={load} onSaved={(layout: Layout) => setData((d) => (d ? { ...d, layout } : d))} />
           )}

@@ -28,14 +28,16 @@ import {
   moveItem,
   newLinkKey,
   toLayout,
+  UPDATES_WIDGET,
   urlOf,
+  waitingUpdates,
   type Item,
 } from "../layout";
 import type { Dashboard as DashboardData, Group, ItemOverride, Layout, Link, Size } from "../types";
 import { IconCdn } from "./AppIcon";
 import { EditIcon, EyeIcon, GripIcon, KeyIcon, PlusIcon, ResizeIcon, SearchIcon, TrashIcon } from "./Icons";
 import { LinkDialog, TileSettingsDialog } from "./TileDialog";
-import { Tile } from "./Tiles";
+import { Tile, UpdatesData } from "./Tiles";
 import { WidgetDialog } from "./WidgetDialog";
 
 const NEXT_SIZE: Record<Size, Size> = { s: "m", m: "l", l: "s" };
@@ -56,15 +58,18 @@ interface Props {
   onRefresh: () => void;
 }
 
-/** Node tiles start medium so their chart fits; everything else starts small. */
+/** Node tiles and the Updates widget start medium so their content fits;
+ * everything else starts small. */
 export function sizeOf(item: Item, layout: Layout): Size {
-  return layout.overrides[item.key]?.size ?? (item.kind === "node" ? "m" : "s");
+  return layout.overrides[item.key]?.size ?? (item.kind === "node" || item.kind === "updates" ? "m" : "s");
 }
 
 export function Dashboard({ data, onSaved, onRefresh }: Props) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const links = draft ? draft.links : data.layout.links;
-  const items = useMemo(() => collectItems(data.nodes, links), [data.nodes, links]);
+  const placed = draft ? draft.groups : data.layout.groups;
+  const items = useMemo(() => collectItems(data.nodes, links, placed), [data.nodes, links, placed]);
+  const waiting = useMemo(() => waitingUpdates(data.nodes), [data.nodes]);
   const groups = useMemo(() => mergeLayout(data.layout, items), [data.layout, items]);
   const [tileEdit, setTileEdit] = useState<Editing>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -194,6 +199,7 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
 
   return (
     <IconCdn.Provider value={data.hub.icon_cdn ?? null}>
+      <UpdatesData.Provider value={{ summary: data.updates ?? null, waiting }}>
       <main className={`page${editing ? " editing" : ""}`}>
         <HubBanners hub={data.hub} />
         {offline.map((n) => (
@@ -232,6 +238,22 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
               <button className="button" onClick={() => setTileEdit({ newLinkIn: LINKS_GROUP })}>
                 <PlusIcon /> Add link
               </button>
+              {!draft.groups.some((g) => g.items.includes(UPDATES_WIDGET)) && (
+                <button
+                  className="button"
+                  onClick={() =>
+                    update((d) => {
+                      const groups = d.groups.length ? d.groups : [{ id: "g-overview", title: "Overview", items: [] }];
+                      return {
+                        ...d,
+                        groups: groups.map((g, i) => (i === 0 ? { ...g, items: [UPDATES_WIDGET, ...g.items] } : g)),
+                      };
+                    })
+                  }
+                >
+                  <PlusIcon /> Add Updates widget
+                </button>
+              )}
               <span className="group-count">Drag tiles by their handle. Hidden tiles are shown faded while editing.</span>
             </>
           ) : (
@@ -345,7 +367,17 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
                           }
                           writable={data.hub.writable}
                           onConfigure={item.kind === "container" ? () => setConfiguring(key) : undefined}
-                          onEdit={() => setTileEdit({ key })}
+                          onEdit={item.kind === "updates" ? undefined : () => setTileEdit({ key })}
+                          onRemove={
+                            item.kind === "updates"
+                              ? () =>
+                                  update((d) => ({
+                                    ...d,
+                                    hidden: d.hidden.filter((k) => k !== key),
+                                    groups: d.groups.map((g) => ({ ...g, items: g.items.filter((k) => k !== key) })),
+                                  }))
+                              : undefined
+                          }
                           onResize={() =>
                             update((d) => {
                               const current = sizeOf(item, { ...layout, overrides: d.overrides });
@@ -419,6 +451,7 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
           />
         )}
       </main>
+      </UpdatesData.Provider>
     </IconCdn.Provider>
   );
 }
@@ -439,7 +472,7 @@ function TileEditor({ edit, items, layout, draft, onClose, onLink, onDeleteLink,
     return <LinkDialog link={null} onSave={(l) => onLink(null, l)} onClose={onClose} />;
   }
   const item = items.get(edit.key);
-  if (!item) return null;
+  if (!item || item.kind === "updates") return null;
   if (item.kind === "link") {
     return (
       <LinkDialog
@@ -524,10 +557,11 @@ interface SortableTileProps {
   onToggleHidden: () => void;
   onResize: () => void;
   onConfigure?: () => void;
-  onEdit: () => void;
+  onEdit?: () => void;
+  onRemove?: () => void;
 }
 
-function SortableTile({ item, layout, editing, hidden, writable, onToggleHidden, onResize, onConfigure, onEdit }: SortableTileProps) {
+function SortableTile({ item, layout, editing, hidden, writable, onToggleHidden, onResize, onConfigure, onEdit, onRemove }: SortableTileProps) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: item.key,
     disabled: !editing,
@@ -571,14 +605,21 @@ function SortableTile({ item, layout, editing, hidden, writable, onToggleHidden,
               <button className="icon-button" onClick={onResize} aria-label={`Change size of ${title}`} title="Change size">
                 <ResizeIcon />
               </button>
-              <button
-                className="icon-button"
-                onClick={onEdit}
-                aria-label={`Settings for ${title}`}
-                title={item.kind === "link" ? "Edit link" : "Name, icon and address"}
-              >
-                <EditIcon />
-              </button>
+              {onEdit && (
+                <button
+                  className="icon-button"
+                  onClick={onEdit}
+                  aria-label={`Settings for ${title}`}
+                  title={item.kind === "link" ? "Edit link" : "Name, icon and address"}
+                >
+                  <EditIcon />
+                </button>
+              )}
+              {onRemove && (
+                <button className="icon-button" onClick={onRemove} aria-label={`Remove ${title}`} title="Remove from the dashboard">
+                  <TrashIcon />
+                </button>
+              )}
               {onConfigure && (
                 <button
                   className="icon-button"

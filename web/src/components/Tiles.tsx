@@ -1,10 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { ago, bytes, duration, number } from "../format";
 import { containerHealth, type Health, type Item } from "../layout";
-import type { Container, Link, NodeView, Size, WidgetStat, WidgetView } from "../types";
+import type { Container, ContainerUpdate, Link, NodeView, Size, UpdateSummary, WidgetStat, WidgetView } from "../types";
 import { AppIcon } from "./AppIcon";
+import { UpdatesIcon } from "./Icons";
 import { NodeChart } from "./NodeChart";
+
+/** What the Updates widget shows; provided by the dashboard. */
+export const UpdatesData = createContext<{
+  summary: UpdateSummary | null;
+  waiting: { node: NodeView; container: Container }[];
+}>({ summary: null, waiting: [] });
+
+/** Short text for an update: what is waiting, or null when nothing is. */
+export function updateText(u: ContainerUpdate | null | undefined): string | null {
+  if (!u) return null;
+  if (u.status === "update") return u.newer.length ? `new image; ${u.newer[0]} also out` : "new image for this tag";
+  if (u.status === "newer") return `${u.newer[0]} available`;
+  if (u.status === "untagged") return "pulled, not recreated";
+  return null;
+}
 
 const HEALTH_LABEL: Record<Health, string> = {
   healthy: "Running",
@@ -42,7 +58,7 @@ interface TileProps {
 }
 
 export function Tile({ item, title, size, url, icon, hidden, editing, tools, className = "", writable = false }: TileProps) {
-  const stale = item.kind !== "link" && !item.node.online;
+  const stale = (item.kind === "node" || item.kind === "container") && !item.node.online;
   const classes = ["tile", `size-${size}`, item.kind === "link" && "link-tile", stale && "stale", hidden && "is-hidden", className]
     .filter(Boolean)
     .join(" ");
@@ -51,6 +67,8 @@ export function Tile({ item, title, size, url, icon, hidden, editing, tools, cla
       <NodeBody node={item.node} title={title} icon={icon} size={size} writable={writable} editing={editing} />
     ) : item.kind === "container" ? (
       <ContainerBody node={item.node} c={item.container} title={title} icon={icon} />
+    ) : item.kind === "updates" ? (
+      <UpdatesBody title={title} size={size} editing={editing} />
     ) : (
       <LinkBody link={item.link} title={title} icon={icon} />
     );
@@ -95,8 +113,53 @@ function LinkBody({ link, title, icon }: { link: Link; title: string; icon?: str
   );
 }
 
+function UpdatesBody({ title, size, editing }: { title: string; size: Size; editing: boolean }) {
+  const { summary, waiting } = useContext(UpdatesData);
+  const shown = waiting.slice(0, size === "s" ? 3 : size === "m" ? 6 : 12);
+  return (
+    <>
+      <div className="tile-row">
+        <span className="app-icon updates-icon" aria-hidden="true">
+          <UpdatesIcon />
+        </span>
+        <div className="tile-text">
+          <p className="tile-title">{title}</p>
+          <p className="tile-sub">
+            {summary?.running
+              ? "Checking now…"
+              : summary?.checked_at
+                ? `Checked ${ago(summary.checked_at)}`
+                : "Not checked yet"}
+          </p>
+        </div>
+        <span className="status" data-health={waiting.length ? "warning" : "healthy"}>
+          {waiting.length ? `${waiting.length} waiting` : "Up to date"}
+        </span>
+      </div>
+      {shown.length > 0 && (
+        <ul className="updates-list">
+          {shown.map(({ node, container }) => (
+            <li key={container.key}>
+              <span className="updates-name">{container.service?.name ?? container.name}</span>
+              <span className="updates-detail">
+                {updateText(container.update)} · {node.name}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!editing && (
+        <a className="link-button updates-open" href="#/updates">
+          {waiting.length > shown.length ? `All ${waiting.length} updates` : "Open Updates"}
+        </a>
+      )}
+    </>
+  );
+}
+
 function ContainerBody({ node, c, title, icon }: { node: NodeView; c: Container; title: string; icon?: string | null }) {
   const health = containerHealth(c, node.online);
+  const update = updateText(c.update);
   const ports = c.ports.filter((p) => p.public).map((p) => `${p.public}${p.type === "udp" ? "/udp" : ""}`);
   const sub = title === c.name ? node.name : `${c.name} · ${node.name}`;
   return (
@@ -130,6 +193,14 @@ function ContainerBody({ node, c, title, icon }: { node: NodeView; c: Container;
           <div>
             <dt>Ports</dt>
             <dd>{ports.slice(0, 4).join(", ")}</dd>
+          </div>
+        )}
+        {update && (
+          <div className="tile-update">
+            <dt>
+              <span className="update-badge">Update</span>
+            </dt>
+            <dd>{update}</dd>
           </div>
         )}
       </dl>

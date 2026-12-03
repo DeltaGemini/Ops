@@ -106,7 +106,8 @@ service.
   - `GET /peer/v1/checkin`: the standby's name, check-in interval and setup
     version in; the primary's name, version, term and setup version out.
     The primary records when each standby last checked in.
-  - `GET /peer/v1/setup`: the **setup**: settings (layout, links, theme),
+  - `GET /peer/v1/setup`: the **setup**: settings (layout, links, theme,
+    the latest image update results),
     node registrations (name, key hash so the standby can accept agents,
     address, chart settings) and widget settings with their credentials
     still encrypted (the standby needs the same widget secrets key to use
@@ -135,6 +136,27 @@ service.
   Requests time out after 5 s, follow no redirects, ignore proxy settings
   and cap replies at 2 MB. Certificates are checked unless a tile's
   "accept a self-signed certificate" switch is on.
+- **Image update checks (primary only):** every `OPS_UPDATE_INTERVAL`
+  seconds (6 hours by default; `0` turns the schedule off) and when you
+  press Check now (at most once a minute), the primary asks the registry of
+  each image a container uses (Docker Hub, GHCR, Quay, lscr.io and so on)
+  what its tag points to:
+  - anonymously: it fetches a short-lived pull token from the token service
+    the registry names (HTTPS only) and sends no username, password or other
+    credential, so private images show as "couldn't check";
+  - `HEAD` on the tag's manifest every time; `GET` on the manifest list and
+    the node's platform manifest only when the tag moved since the last
+    check; for version tags (`1.27`, `v2.3.1`), the tag list
+    (`/v2/<repo>/tags/list`, at most 20 pages);
+  - requests time out after 15 s, carry `User-Agent: ops-hub/<version>`,
+    cap replies at 4 MB (8 MB per tag list page), check certificates, and
+    follow redirects without sending the token to another host.
+
+  Results (image names, tags, digests, newer tags) are stored in the
+  database and copied to a standby with the setup; a small digest cache is
+  kept in the database too. Nothing is pulled or changed. A container with
+  the label `ops.updates=off` is skipped. A standby never contacts
+  registries.
 - **Alerts:** a primary hub posts to ntfy (`OPS_NTFY_URL`, `OPS_NTFY_TOPIC`)
   when a node goes offline for about a minute, comes back, or runs within
   5 % of its temperature maximum, when its standby stops copying the
@@ -165,6 +187,7 @@ _Not built yet (phase 6)._
 | Agent | each URL in `OPS_METRIC_SOURCES` | read one sensor value each |
 | Hub | each discovered service's address on your network | service widgets (reachability, and stats once credentials are set) |
 | Hub | your ntfy server (`OPS_NTFY_URL`), if configured | alerts |
+| Primary hub | the registry of each image in use (for example `registry-1.docker.io` and `auth.docker.io`, `ghcr.io`, `lscr.io`, `quay.io`) and the CDN hosts they redirect to | image update checks: anonymous, read-only, every 6 hours by default and on Check now |
 | Standby hub | the primary's agent endpoint (`OPS_PRIMARY_URL`) | copy the database (TLS, pinned) |
 | Web UI | the hub it was loaded from | API calls |
 | Web UI (your browser) | the icon CDN, `https://cdn.jsdelivr.net` by default (`OPS_ICON_CDN`; `off` switches it off) | tile icons, and the icon lists the icon picker searches. Requests carry no cookies and no referrer, but the CDN can see your browser's IP address and which icons it asks for. Nothing else is loaded from outside: no third-party scripts or fonts (the console theme's font is bundled), and the page's Content-Security-Policy allows only this one origin for images and fetches |
@@ -175,7 +198,8 @@ _Not built yet (phase 6)._
   (FastAPI) includes optional OpenTelemetry instrumentation; Ops switches all
   of it off in code, ignores the `OTEL_*` / `FASTAPI_OTEL_*` environment
   variables, and installs no exporter.
-- No phoning home, no update checks to servers other than the ones listed above.
+- No phoning home. The only update checks are the image registry checks
+  listed above; Ops never checks for updates to itself on any other server.
 - No data leaves your network except the outbound calls listed in the table above.
   The hub itself never contacts the icon CDN; only browsers showing the
   dashboard do, as with other homelab dashboards.

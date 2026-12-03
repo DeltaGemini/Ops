@@ -63,6 +63,53 @@ export interface Container {
   url: string | null;
   icon?: string | null;
   widget?: WidgetView;
+  image_id?: string;
+  /** How the image compares with its registry; absent when not checked. */
+  update?: ContainerUpdate | null;
+}
+
+/**
+ * current: the newest image for its tag; update: the tag now points to a
+ * newer image; newer: a higher version tag exists; untagged: the container
+ * runs an image that no longer has a tag (usually pulled, not recreated);
+ * unknown: the check failed; unchecked: not checked yet.
+ */
+export type UpdateStatus = "current" | "update" | "newer" | "untagged" | "unknown" | "unchecked";
+
+export interface ContainerUpdate {
+  status: UpdateStatus;
+  image?: string;
+  tag?: string;
+  newer: string[];
+  source: string | null;
+  checked_at: number | null;
+  error: string | null;
+}
+
+export interface UpdateSummary {
+  waiting: number;
+  checked_at: number | null;
+  running: boolean;
+  /** Seconds between scheduled checks; 0 = only on Check now; null on a standby. */
+  interval: number | null;
+  next_at: number | null;
+  duration?: number | null;
+  requests?: number | null;
+  errors?: number;
+}
+
+export interface UpdateItem extends ContainerUpdate {
+  key: string;
+  node: string;
+  container: string;
+  service: string | null;
+  icon?: string | null;
+  state: string;
+}
+
+export interface UpdatesResponse {
+  summary: UpdateSummary;
+  items: UpdateItem[];
 }
 
 export interface WidgetStat {
@@ -238,6 +285,7 @@ export interface Dashboard {
   generated_at: number;
   nodes: NodeView[];
   alerts?: Alert[];
+  updates?: UpdateSummary;
   layout: Layout;
   theme: string;
 }

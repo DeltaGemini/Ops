@@ -10,7 +10,11 @@ import type { Container, Group, Layout, Link, NodeView } from "./types";
 export type Item =
   | { kind: "node"; key: string; node: NodeView }
   | { kind: "container"; key: string; node: NodeView; container: Container }
-  | { kind: "link"; key: string; link: Link };
+  | { kind: "link"; key: string; link: Link }
+  | { kind: "updates"; key: typeof UPDATES_WIDGET };
+
+/** Built-in widgets are placed by the owner; they exist while in a group. */
+export const UPDATES_WIDGET = "widget:updates";
 
 export interface ViewGroup extends Group {
   auto: boolean;
@@ -24,8 +28,11 @@ export function autoGroupId(node: string): string {
   return `auto:${node}`;
 }
 
-export function collectItems(nodes: NodeView[], links: Layout["links"] = {}): Map<string, Item> {
+export function collectItems(nodes: NodeView[], links: Layout["links"] = {}, groups: Group[] = []): Map<string, Item> {
   const items = new Map<string, Item>();
+  if (groups.some((g) => g.items.includes(UPDATES_WIDGET))) {
+    items.set(UPDATES_WIDGET, { kind: "updates", key: UPDATES_WIDGET });
+  }
   for (const [key, link] of Object.entries(links ?? {})) {
     items.set(key, { kind: "link", key, link });
   }
@@ -53,6 +60,7 @@ export function mergeLayout(layout: Layout, items: Map<string, Item>): ViewGroup
 
   for (const [key, item] of items) {
     if (placed.has(key)) continue;
+    if (item.kind === "updates") continue; // only where the owner put it
     const gid = item.kind === "link" ? LINKS_GROUP : autoGroupId(item.node.name);
     let group = groups.find((g) => g.id === gid);
     if (!group) {
@@ -94,6 +102,7 @@ export function iconOf(item: Item, layout: Layout): string | null {
   const chosen = layout.overrides[item.key]?.icon;
   if (chosen) return chosen;
   if (item.kind === "link") return item.link.icon ?? null;
+  if (item.kind === "updates") return null;
   if (item.kind === "container") return item.container.icon ?? null;
   return item.node.icon ?? null;
 }
@@ -101,6 +110,7 @@ export function iconOf(item: Item, layout: Layout): string | null {
 /** The address a tile opens when clicked. */
 export function urlOf(item: Item, layout: Layout): string | null {
   if (item.kind === "link") return item.link.url;
+  if (item.kind === "updates") return null;
   const chosen = layout.overrides[item.key]?.url;
   if (chosen) return chosen;
   return item.kind === "container" ? item.container.url : null;
@@ -141,6 +151,7 @@ export function containerHealth(c: Container, nodeOnline: boolean): Health {
 
 export function displayName(item: Item, layout: Layout): string {
   if (item.kind === "link") return item.link.title;
+  if (item.kind === "updates") return layout.overrides[item.key]?.title || "Updates";
   const override = layout.overrides[item.key]?.title;
   if (override) return override;
   if (item.kind === "node") return item.node.name;
@@ -168,4 +179,13 @@ export function matchesSearch(item: Item, layout: Layout, query: string): boolea
   if (words.length === 0) return true;
   const hay = searchNames(item, layout).map(fold).join(" ");
   return words.every((w) => hay.includes(w));
+}
+
+const WAITING_STATUSES = new Set(["update", "newer", "untagged"]);
+
+/** Containers with an update waiting, for the Updates widget. */
+export function waitingUpdates(nodes: NodeView[]): { node: NodeView; container: Container }[] {
+  return nodes.flatMap((node) =>
+    node.containers.filter((c) => WAITING_STATUSES.has(c.update?.status ?? "")).map((container) => ({ node, container })),
+  );
 }

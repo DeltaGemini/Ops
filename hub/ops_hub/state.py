@@ -29,6 +29,8 @@ class HubState:
     # Standby only: the task that checks in with the primary and copies its
     # setup.
     replicator: Any = None
+    # Primary only: the image update checker.
+    updates: Any = None
 
     @classmethod
     def create(cls, settings: Settings, db: Database | None = None) -> "HubState":
@@ -51,6 +53,10 @@ class HubState:
             from .replication import Replicator
 
             state.replicator = Replicator(state)
+        else:
+            from .updates import UpdateChecker
+
+            state.updates = UpdateChecker(state)
         return state
 
     def is_online(self, name: str, last_seen: float | None, now: float | None = None) -> bool:
