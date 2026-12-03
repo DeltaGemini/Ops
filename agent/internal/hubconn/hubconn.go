@@ -14,6 +14,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -26,6 +27,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 
 	"ops/agent/internal/config"
+	"ops/agent/internal/executor"
 	"ops/agent/internal/metrics"
 	"ops/agent/internal/snapshot"
 )
@@ -296,29 +298,35 @@ func (a *Agent) session(ctx context.Context, h config.Hub, l *link) error {
 		interval = time.Duration(w.Interval) * time.Second
 	}
 
-	// Reader: keeps the connection's control frames flowing and notices
-	// when the hub goes away. Hub commands arrive here in later versions.
-	readErr := make(chan error, 1)
-	go func() {
-		for {
-			var msg map[string]any
-			if err := wsjson.Read(ctx, conn, &msg); err != nil {
-				readErr <- err
-				return
-			}
-			a.Log.Debug("message from hub", "type", msg["type"])
-		}
-	}()
-
 	send := func(v any) error {
 		wctx, wcancel := context.WithTimeout(ctx, 15*time.Second)
 		defer wcancel()
 		return wsjson.Write(wctx, conn, v)
 	}
 
-	if err := send(map[string]string{
+	// Reader: keeps the connection's control frames flowing, notices when
+	// the hub goes away, and carries signed commands to the executor.
+	readErr := make(chan error, 1)
+	go func() {
+		for {
+			var msg hubMessage
+			if err := wsjson.Read(ctx, conn, &msg); err != nil {
+				readErr <- err
+				return
+			}
+			switch msg.Type {
+			case "exec":
+				go a.relay(ctx, msg, send)
+			default:
+				a.Log.Debug("message from hub", "type", msg.Type)
+			}
+		}
+	}()
+
+	if err := send(map[string]any{
 		"type": "hello", "agent_version": a.Version,
 		"node_name": a.Config.NodeName, "address": a.Config.Address,
+		"executor": a.Config.ExecutorSocket != "",
 	}); err != nil {
 		return fmt.Errorf("hello: %w", err)
 	}
@@ -396,4 +404,40 @@ func (a *Agent) wait(ctx context.Context, conn *websocket.Conn, readErr <-chan e
 			return nil
 		}
 	}
+}
+
+// hubMessage is a message from a hub. Only "exec" carries anything the
+// agent acts on: a signed envelope for the executor.
+type hubMessage struct {
+	Type     string          `json:"type"`
+	Request  string          `json:"request"`
+	Envelope json.RawMessage `json:"envelope"`
+}
+
+// relay hands one signed command to the local executor and returns its
+// answer to the hub. The agent can't read secrets or change the command:
+// the executor checks the hub's signature itself.
+func (a *Agent) relay(ctx context.Context, msg hubMessage, send func(any) error) {
+	reply := func(result any) {
+		if err := send(map[string]any{"type": "exec_result", "request": msg.Request, "result": result}); err != nil {
+			a.Log.Warn("couldn't return a command result to the hub", "request", msg.Request, "error", err)
+		}
+	}
+	if a.Config.ExecutorSocket == "" {
+		reply(map[string]string{"status": "refused", "error": "this node has no executor"})
+		return
+	}
+	if len(msg.Envelope) == 0 || len(msg.Envelope) > 32*1024 {
+		reply(map[string]string{"status": "refused", "error": "missing or oversized command"})
+		return
+	}
+	cctx, cancel := context.WithTimeout(ctx, executor.CommandTimeout+time.Minute)
+	defer cancel()
+	raw, err := executor.Send(cctx, a.Config.ExecutorSocket, msg.Envelope)
+	if err != nil {
+		a.Log.Warn("executor unreachable", "socket", a.Config.ExecutorSocket, "error", err)
+		reply(map[string]string{"status": "failed", "error": "the executor on this node isn't answering: " + err.Error()})
+		return
+	}
+	reply(raw)
 }

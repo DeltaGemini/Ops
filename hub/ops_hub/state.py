@@ -32,6 +32,9 @@ class HubState:
     # Primary only: the image update checker.
     updates: Any = None
     release_notes: Any = None
+    # Signed commands to executors, and the update jobs built from them.
+    commands: Any = None
+    jobs: Any = None
 
     @classmethod
     def create(cls, settings: Settings, db: Database | None = None) -> "HubState":
@@ -50,7 +53,10 @@ class HubState:
         from .widgets import WidgetPoller
 
         state.widgets = WidgetPoller(state)
+        from .commands import setup as setup_commands
         from .releases import ReleaseNotes
+
+        setup_commands(state)
 
         state.release_notes = ReleaseNotes()
         if settings.role == "standby":

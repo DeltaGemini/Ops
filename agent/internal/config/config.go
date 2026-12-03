@@ -35,6 +35,10 @@ type Config struct {
 	GlancesURL      string // "" when off
 	MetricSources   string // raw OPS_METRIC_SOURCES JSON, parsed by the metrics package
 	MetricsInterval time.Duration
+
+	// ExecutorSocket is the local executor's Unix socket; "" when this node
+	// has no executor. The agent only carries signed commands to it.
+	ExecutorSocket string
 }
 
 var fingerprintRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
@@ -76,6 +80,13 @@ func Load(getenv func(string) string) (*Config, error) {
 			return nil, fmt.Errorf("OPS_METRICS_INTERVAL must be whole seconds between 10 and 60, got %q", v)
 		}
 		c.MetricsInterval = time.Duration(secs) * time.Second
+	}
+	c.ExecutorSocket = strings.TrimSpace(getenv("OPS_EXECUTOR_SOCKET"))
+	if strings.EqualFold(c.ExecutorSocket, "off") {
+		c.ExecutorSocket = ""
+	}
+	if c.ExecutorSocket != "" && !strings.HasPrefix(c.ExecutorSocket, "/") {
+		return nil, fmt.Errorf("OPS_EXECUTOR_SOCKET must be an absolute path, or off; got %q", c.ExecutorSocket)
 	}
 	if c.HostRoot == "" {
 		c.HostRoot = "/"

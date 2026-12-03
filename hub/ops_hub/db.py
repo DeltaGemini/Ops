@@ -79,6 +79,14 @@ CREATE TABLE IF NOT EXISTS peers (
     last_seen  REAL,
     info       TEXT
 );
+-- Update and rollback jobs: what was asked, each step's result.
+CREATE TABLE IF NOT EXISTS update_jobs (
+    id          TEXT PRIMARY KEY,
+    created_at  REAL NOT NULL,
+    finished_at REAL,
+    status      TEXT NOT NULL,
+    data        TEXT NOT NULL
+);
 -- Per-tile widget settings. `secret` is encrypted (see secretbox.py).
 CREATE TABLE IF NOT EXISTS widget_config (
     item         TEXT PRIMARY KEY,
@@ -285,6 +293,47 @@ class Database:
     @property
     def term(self) -> int:
         return int(self.get_meta("term") or "1")
+
+    # --- update jobs ---------------------------------------------------------
+
+    def save_job(self, job: dict[str, Any], keep: int = 200) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO update_jobs (id, created_at, finished_at, status, data) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET finished_at = excluded.finished_at, status = excluded.status, "
+                "data = excluded.data",
+                (job["id"], job["created_at"], job.get("finished_at"), job["status"], json.dumps(job)),
+            )
+            self._conn.execute(
+                "DELETE FROM update_jobs WHERE id NOT IN (SELECT id FROM update_jobs ORDER BY created_at DESC LIMIT ?)",
+                (keep,),
+            )
+
+    def get_job(self, job_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute("SELECT data FROM update_jobs WHERE id = ?", (job_id,)).fetchone()
+        return json.loads(row["data"]) if row else None
+
+    def list_jobs(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT data FROM update_jobs ORDER BY created_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [json.loads(r["data"]) for r in rows]
+
+    def interrupt_jobs(self) -> int:
+        """Mark jobs left running by a hub restart as interrupted."""
+        with self._lock:
+            rows = self._conn.execute("SELECT data FROM update_jobs WHERE status = 'running'").fetchall()
+        for r in rows:
+            job = json.loads(r["data"])
+            job["status"] = "interrupted"
+            job["finished_at"] = job.get("finished_at") or time.time()
+            for item in job.get("items", []):
+                if item.get("status") in ("waiting", "running"):
+                    item["status"] = "interrupted"
+            self.save_job(job)
+        return len(rows)
 
     def get_setting(self, key: str, default: Any = None) -> Any:
         with self._lock:

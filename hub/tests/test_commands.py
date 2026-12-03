@@ -1,0 +1,306 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Signed commands to executors and the update jobs built from them."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import time
+
+import pytest
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+from ops_hub import commands
+from ops_hub.cli import main as cli_main
+from ops_hub.commands import CommandError, split_key
+
+KEY = "opsn_test-key"
+CONTAINER = "container:node-a/app"
+
+
+class FakeAgent:
+    """Stands in for an agent's websocket: answers each exec like an executor."""
+
+    def __init__(self, state, answers=None):
+        self.state = state
+        self.answers = answers or {}
+        self.sent: list[dict] = []
+
+    async def send_json(self, msg):
+        self.sent.append(msg)
+        payload = json.loads(base64.b64decode(msg["envelope"]["payload"]))
+        cmd = payload["command"]
+        if cmd == "preview":
+            answer = {"status": "done", "preview": f"omv-compose-run stack {payload['action']} app",
+                      "stack": "stack", "service": "app"}
+        elif cmd == "pull_image":
+            answer = {"status": "done", "image_before": "sha256:old", "image_after": "sha256:new"}
+        else:
+            answer = {"status": "done", "image_before": "sha256:new", "image_after": "sha256:new"}
+        answer = {**answer, **self.answers.get(cmd, {}), "id": payload["id"], "command": cmd}
+        asyncio.get_running_loop().call_soon(self.state.commands.resolve, msg["request"], answer)
+
+
+def _node(state, executor=True, running=True):
+    state.db.add_node("node-a", KEY)
+    state.db.set_agent_info("node-a", {"agent_version": "test", "executor": executor})
+    state.db.set_snapshot("node-a", {
+        "collected_at": time.time(),
+        "containers": [{"id": "1", "name": "app", "image": "example/app:1.2", "labels": {},
+                        "state": "running" if running else "exited", "status": "Up 1 minute"}],
+    })
+
+
+def _payload(env):
+    return json.loads(base64.b64decode(env["payload"]))
+
+
+def test_split_key():
+    assert split_key("container:node-a/app") == ("node-a", "app")
+    assert split_key("link:x") is None
+    assert split_key("container:node-a/") is None
+
+
+def test_envelope_is_signed_and_verifiable(state):
+    state.db.set_meta("term", "3")
+    request, env = state.commands.envelope("node-a", "preview", "app", "pull")
+    raw = base64.b64decode(env["payload"])
+    pub = Ed25519PublicKey.from_public_bytes(base64.b64decode(commands.public_key_b64(state.commands.key)))
+    pub.verify(base64.b64decode(env["sig"]), raw)
+    with pytest.raises(InvalidSignature):
+        pub.verify(base64.b64decode(env["sig"]), raw + b" ")
+    p = json.loads(raw)
+    assert p["id"] == request and p["v"] == 1 and p["hub"] == env["hub"] == state.settings.hub_name
+    assert p["node"] == "node-a" and p["command"] == "preview" and p["action"] == "pull"
+    assert p["term"] == state.db.term and len(p["nonce"]) >= 16
+    assert abs(p["issued_at"] - time.time()) < 5
+    # A fresh id and nonce every time.
+    _, env2 = state.commands.envelope("node-a", "preview", "app", "pull")
+    assert _payload(env2)["nonce"] != p["nonce"] and _payload(env2)["id"] != p["id"]
+
+
+def test_signing_key_is_kept_across_restarts(make_state):
+    a = make_state()
+    first = commands.public_key_b64(a.commands.key)
+    a.db.close()
+    assert commands.public_key_b64(make_state().commands.key) == first
+
+
+def test_signing_key_cli(state, capsys, monkeypatch):
+    monkeypatch.setenv("OPS_DATA_DIR", str(state.settings.data_dir))
+    monkeypatch.setenv("OPS_ADMIN_PASSWORD_FILE", str(state.settings.admin_password_file))
+    monkeypatch.setenv("OPS_HUB_NAME", "hub-a")
+    assert cli_main(["signing-key"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out == {"hub-a": commands.public_key_b64(state.commands.key)}
+
+
+def test_why_commands_cannot_be_sent(state, make_state):
+    assert "offline" in state.commands.can_send("node-a")
+    _node(state, executor=False)
+    state.connections["node-a"] = FakeAgent(state)
+    assert "no executor" in state.commands.can_send("node-a")
+    state.db.set_agent_info("node-a", {"executor": True})
+    assert state.commands.can_send("node-a") is None
+
+
+def test_standby_never_sends(make_state, tmp_path):
+    standby = make_state(role="standby")
+    assert "standby" in standby.commands.can_send("node-a")
+
+
+def test_send_raises_when_blocked(state):
+    with pytest.raises(CommandError, match="offline"):
+        asyncio.run(state.commands.send("node-a", "preview", "app", "pull"))
+
+
+def test_send_times_out(state):
+    _node(state)
+
+    class Silent:
+        async def send_json(self, msg):
+            pass
+
+    state.connections["node-a"] = Silent()
+    with pytest.raises(CommandError, match="in time"):
+        asyncio.run(state.commands.send("node-a", "preview", "app", "pull", timeout=0.05))
+    assert state.commands.pending == {}
+
+
+def test_preview(state):
+    _node(state)
+    state.connections["node-a"] = FakeAgent(state)
+    [item] = asyncio.run(state.jobs.preview([CONTAINER]))
+    assert item["ok"] and item["stack"] == "stack" and item["service"] == "app"
+    assert item["pull"].endswith("pull app") and item["up"].endswith("up app")
+
+
+def test_preview_reports_refusals(state):
+    _node(state)
+    state.connections["node-a"] = FakeAgent(state, {"preview": {"status": "refused", "error": "not managed by OMV"}})
+    [item] = asyncio.run(state.jobs.preview([CONTAINER]))
+    assert not item["ok"] and "not managed" in item["error"]
+
+
+async def _wait(state, job):
+    await asyncio.gather(*state.jobs.tasks)
+    return state.db.get_job(job["id"])
+
+
+def test_update_job(state, monkeypatch):
+    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    _node(state)
+    agent = FakeAgent(state)
+    state.connections["node-a"] = agent
+
+    async def go():
+        job = state.jobs.start("update", [CONTAINER])
+        assert job["status"] == "running"
+        return await _wait(state, job)
+
+    job = asyncio.run(go())
+    assert job["status"] == "done" and job["finished_at"]
+    [item] = job["items"]
+    assert item["status"] == "done"
+    assert [s["command"] for s in item["steps"]] == ["pull_image", "redeploy_stack", "health"]
+    assert [_payload(m["envelope"])["command"] for m in agent.sent] == ["pull_image", "redeploy_stack"]
+    assert state.db.list_jobs()[0]["id"] == job["id"]
+
+
+def test_update_with_nothing_new_is_unchanged(state, monkeypatch):
+    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    _node(state)
+    state.connections["node-a"] = FakeAgent(state, {"pull_image": {"image_before": "sha256:a", "image_after": "sha256:a"},
+                                                     "redeploy_stack": {"image_before": "sha256:a",
+                                                                        "image_after": "sha256:a"}})
+    job = asyncio.run(_start_and_wait(state, "update"))
+    assert job["items"][0]["status"] == "unchanged" and job["status"] == "done"
+
+
+async def _start_and_wait(state, kind):
+    return await _wait(state, state.jobs.start(kind, [CONTAINER]))
+
+
+def test_failed_pull_stops_and_alerts(state, monkeypatch):
+    _node(state)
+    agent = FakeAgent(state, {"pull_image": {"status": "failed", "error": "registry unreachable"}})
+    state.connections["node-a"] = agent
+    alerts = []
+
+    class Notifier:
+        configured = True
+
+        async def send(self, title, message, **kw):
+            alerts.append((title, message))
+
+    monkeypatch.setattr(state, "notifier", Notifier())
+    job = asyncio.run(_start_and_wait(state, "update"))
+    assert job["status"] == "failed"
+    item = job["items"][0]
+    assert item["status"] == "failed" and len(item["steps"]) == 1
+    assert item["steps"][0]["error"] == "registry unreachable"
+    assert len(agent.sent) == 1  # no redeploy after a failed pull
+    assert alerts and "app on node-a" in alerts[0][1]
+
+
+def test_unhealthy_after_update(state, monkeypatch):
+    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    monkeypatch.setattr(commands, "HEALTH_WAIT", 0.05)
+    _node(state, running=False)
+    state.connections["node-a"] = FakeAgent(state)
+    job = asyncio.run(_start_and_wait(state, "update"))
+    item = job["items"][0]
+    assert item["status"] == "unhealthy" and job["status"] == "partial"
+    assert "exited" in item["steps"][-1]["error"]
+
+
+def test_rollback_job(state, monkeypatch):
+    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    _node(state)
+    agent = FakeAgent(state)
+    state.connections["node-a"] = agent
+    job = asyncio.run(_start_and_wait(state, "rollback"))
+    assert job["status"] == "done"
+    assert [_payload(m["envelope"])["command"] for m in agent.sent] == ["rollback"]
+
+
+def test_restart_marks_running_jobs_interrupted(make_state):
+    a = make_state()
+    a.db.save_job({"id": "j1", "kind": "update", "created_at": time.time(), "finished_at": None,
+                   "status": "running", "items": [{"key": CONTAINER, "status": "running", "steps": []}]})
+    a.db.close()
+    b = make_state()
+    job = b.db.get_job("j1")
+    assert job["status"] == "interrupted" and job["items"][0]["status"] == "interrupted"
+
+
+def test_exec_result_from_agent_resolves(state, agent_client):
+    _node(state)
+    with agent_client.websocket_connect("/agent/v1/connect", headers={"Authorization": f"Bearer {KEY}"}) as ws:
+        ws.receive_json()  # welcome
+        ws.send_json({"type": "hello", "agent_version": "test", "node_name": "node-a", "executor": True})
+        ws.send_json({"type": "heartbeat"})
+        deadline = time.time() + 5
+        while not (state.db.get_node("node-a").agent_info or {}).get("executor"):
+            assert time.time() < deadline
+            time.sleep(0.02)
+        assert state.commands.can_send("node-a") is None
+
+
+# --- API -------------------------------------------------------------------
+
+
+def test_api_requires_login(web):
+    assert web.post("/api/v1/updates/preview", json={"keys": [CONTAINER]}).status_code == 401
+    assert web.get("/api/v1/updates/jobs").status_code == 401
+
+
+def test_api_rejects_unknown_containers_and_unconfirmed(state, admin):
+    _node(state)
+    r = admin.post("/api/v1/updates/apply", json={"keys": ["container:node-a/nope"], "confirm": True})
+    assert r.status_code == 404
+    r = admin.post("/api/v1/updates/apply", json={"keys": [CONTAINER]})
+    assert r.status_code == 422
+    r = admin.post("/api/v1/updates/apply", json={"keys": [], "confirm": True})
+    assert r.status_code == 422
+
+
+def test_api_apply_refuses_offline_node(state, admin):
+    _node(state)
+    r = admin.post("/api/v1/updates/apply", json={"keys": [CONTAINER], "confirm": True})
+    assert r.status_code == 409 and "offline" in r.json()["detail"]
+
+
+def test_api_jobs(state, admin):
+    state.db.save_job({"id": "abc", "kind": "update", "created_at": 1.0, "finished_at": 2.0,
+                       "status": "done", "items": []})
+    assert admin.get("/api/v1/updates/jobs").json()["jobs"][0]["id"] == "abc"
+    assert admin.get("/api/v1/updates/jobs/abc").json()["status"] == "done"
+    assert admin.get("/api/v1/updates/jobs/nope").status_code == 404
+
+
+def test_api_preview_and_apply(state, admin, monkeypatch):
+    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    _node(state)
+    state.connections["node-a"] = FakeAgent(state)
+    r = admin.post("/api/v1/updates/preview", json={"keys": [CONTAINER]})
+    assert r.status_code == 200, r.text
+    assert r.json()["items"][0]["ok"]
+    r = admin.post("/api/v1/updates/apply", json={"keys": [CONTAINER, CONTAINER], "confirm": True})
+    assert r.status_code == 202, r.text
+    job = r.json()
+    assert job["kind"] == "update" and len(job["items"]) == 1
+    deadline = time.time() + 5
+    while admin.get(f"/api/v1/updates/jobs/{job['id']}").json()["status"] == "running":
+        assert time.time() < deadline
+        time.sleep(0.02)
+    assert admin.get(f"/api/v1/updates/jobs/{job['id']}").json()["status"] == "done"
+
+
+def test_updates_list_says_why_blocked(state, admin):
+    _node(state)
+    items = admin.get("/api/v1/updates").json()["items"]
+    for i in items:
+        assert "offline" in (i["blocked"] or "")

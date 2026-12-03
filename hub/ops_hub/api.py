@@ -9,7 +9,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 
 from . import metrics as history
 from .dashboard import build_alerts, build_dashboard, build_nodes, hub_info, saved_layout, update_summary
-from .models import Layout, LoginBody, NodePatch, ThemeBody, WidgetConfigBody
+from .commands import MAX_ITEMS, split_key
+from .models import ApplyBody, KeysBody, Layout, LoginBody, NodePatch, RollbackBody, ThemeBody, WidgetConfigBody
 from .security import SESSION_COOKIE
 from .state import HubState
 from .themes import list_themes
@@ -170,6 +171,8 @@ def updates(state: HubState = Depends(get_state)) -> dict[str, Any]:
                     "service": (c.get("service") or {}).get("name"),
                     "icon": c.get("icon"),
                     "state": c.get("state"),
+                    # Why Ops can't update this container now, or None.
+                    "blocked": state.commands.can_send(n["name"]) if state.commands else "not available",
                     **u,
                 }
             )
@@ -187,6 +190,82 @@ def release_notes(key: str = Query(..., max_length=300), state: HubState = Depen
             if c["key"] == key:
                 return state.release_notes.for_container(c, c.get("update"))
     raise HTTPException(status.HTTP_404_NOT_FOUND, "No such container")
+
+
+def _known_keys(state: HubState, keys: list[str]) -> list[str]:
+    known = {c["key"] for n in build_nodes(state, with_widgets=False) for c in n["containers"]}
+    out: list[str] = []
+    for k in keys:
+        if k not in known or split_key(k) is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No such container: {k[:100]}")
+        if k not in out:
+            out.append(k)
+    if not out:
+        raise HTTPException(422, "Choose at least one container.")
+    if len(out) > MAX_ITEMS:
+        raise HTTPException(422, f"At most {MAX_ITEMS} containers at a time.")
+    return out
+
+
+@router.post(
+    "/updates/preview",
+    tags=["updates"],
+    dependencies=[Depends(require_admin), Depends(require_writable)],
+)
+async def preview_updates(body: KeysBody, state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """Ask each node's executor what an update would run, without running
+    it: the exact compose commands for the pull and the redeploy."""
+    keys = _known_keys(state, body.keys)
+    return {"items": await state.jobs.preview(keys)}
+
+
+@router.post(
+    "/updates/apply",
+    tags=["updates"],
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_admin), Depends(require_writable)],
+)
+async def apply_updates(body: ApplyBody, state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """Update the chosen containers: pull, redeploy just that service, then
+    wait for it to be healthy. Runs in the background; poll the job."""
+    if not body.confirm:
+        raise HTTPException(422, "Confirm the preview first.")
+    keys = _known_keys(state, body.keys)
+    blocked = {k: why for k in keys if (why := state.commands.can_send(split_key(k)[0]))}
+    if blocked:
+        raise HTTPException(status.HTTP_409_CONFLICT, next(iter(blocked.values())))
+    return state.jobs.start("update", keys)
+
+
+@router.post(
+    "/updates/rollback",
+    tags=["updates"],
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_admin), Depends(require_writable)],
+)
+async def rollback_update(body: RollbackBody, state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """Put a container back on the image it ran before its last update."""
+    if not body.confirm:
+        raise HTTPException(422, "Confirm the rollback first.")
+    keys = _known_keys(state, [body.key])
+    why = state.commands.can_send(split_key(keys[0])[0])
+    if why:
+        raise HTTPException(status.HTTP_409_CONFLICT, why)
+    return state.jobs.start("rollback", keys)
+
+
+@router.get("/updates/jobs", tags=["updates"], dependencies=[Depends(require_admin)])
+def update_jobs(limit: int = Query(20, ge=1, le=200), state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """Recent update and rollback jobs, newest first."""
+    return {"jobs": state.db.list_jobs(limit)}
+
+
+@router.get("/updates/jobs/{job_id}", tags=["updates"], dependencies=[Depends(require_admin)])
+def update_job(job_id: str, state: HubState = Depends(get_state)) -> dict[str, Any]:
+    job = state.db.get_job(job_id[:64])
+    if job is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such job")
+    return job
 
 
 @router.post(
