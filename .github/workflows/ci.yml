@@ -143,7 +143,7 @@ jobs:
       - name: Build static binaries
         run: |
           for arch in amd64 arm64; do
-            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -o /dev/null ./cmd/ops-agent
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -o /dev/null ./cmd/ops-agent ./cmd/ops-worker
           done
 
   web:
@@ -171,7 +171,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        image: [hub, agent]
+        image: [hub, agent, worker]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

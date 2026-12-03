@@ -53,6 +53,9 @@ class Settings:
     peer_interval: int = 60
     # Primary only: seconds between update checks; 0 = only on Check now.
     update_interval: int = 21600
+    # Hours (hub local time, start inclusive, end exclusive) when images are
+    # rescanned; images never scanned are scanned at any time. None: any time.
+    scan_window: tuple[int, int] | None = (1, 6)
 
     @property
     def secret_key_path(self) -> Path:
@@ -121,7 +124,18 @@ class Settings:
             peer_key_file=peer_key_file,
             peer_interval=int(interval),
             update_interval=_update_interval(env.get("OPS_UPDATE_INTERVAL", "21600")),
+            scan_window=_scan_window(env.get("OPS_SCAN_WINDOW", "01-06")),
         )
+
+
+def _scan_window(value: str) -> tuple[int, int] | None:
+    value = value.strip().lower()
+    if value in ("any", "always", ""):
+        return None
+    m = re.fullmatch(r"([0-9]{1,2})-([0-9]{1,2})", value)
+    if not m or not 0 <= int(m[1]) <= 23 or not 0 <= int(m[2]) <= 24 or int(m[1]) == int(m[2]) % 24:
+        raise ConfigError(f"OPS_SCAN_WINDOW must look like 01-06 (hours, hub local time) or any; got {value!r}")
+    return int(m[1]), int(m[2])
 
 
 def _update_interval(value: str) -> int:

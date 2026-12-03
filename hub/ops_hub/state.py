@@ -35,6 +35,8 @@ class HubState:
     # Signed commands to executors, and the update jobs built from them.
     commands: Any = None
     jobs: Any = None
+    # Image scans by the scanner worker.
+    scans: Any = None
 
     @classmethod
     def create(cls, settings: Settings, db: Database | None = None) -> "HubState":
@@ -66,6 +68,9 @@ class HubState:
         from .updates import UpdateChecker
 
         state.updates = UpdateChecker(state)
+        from .scans import Scans
+
+        state.scans = Scans(state)
         return state
 
     @property

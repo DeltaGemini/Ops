@@ -312,7 +312,8 @@ def put_update_policy(body: PolicyBody, state: HubState = Depends(get_state)) ->
 def security_findings(state: HubState = Depends(get_state)) -> dict[str, Any]:
     """Security findings, worst first, accepted ones last, with counts."""
     items = audit.findings(state)
-    return {"summary": audit.summary(items), "items": items}
+    scanner = state.scans.status() if state.scans is not None else None
+    return {"summary": audit.summary(items), "items": items, "scanner": scanner}
 
 
 @router.put(

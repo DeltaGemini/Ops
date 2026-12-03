@@ -1433,6 +1433,29 @@ select {
   gap: var(--ops-space-2);
 }
 
+.cve-table {
+  border-collapse: collapse;
+  margin: var(--ops-space-1) 0;
+  width: 100%;
+}
+
+.cve-table th,
+.cve-table td {
+  text-align: left;
+  padding: var(--ops-space-1) var(--ops-space-2);
+  border-bottom: var(--ops-border-width) solid var(--ops-color-border);
+  overflow-wrap: anywhere;
+}
+
+.cve-table .mono {
+  font-family: var(--ops-font-mono);
+}
+
+.cve-table th {
+  color: var(--ops-color-text-muted);
+  font-weight: normal;
+}
+
 .finding-actions {
   display: flex;
   gap: var(--ops-space-3);
