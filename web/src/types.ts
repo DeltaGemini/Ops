@@ -122,6 +122,8 @@ export interface PreviewItem {
   pull?: string | null;
   up?: string | null;
   error?: string | null;
+  no_rollback?: boolean;
+  note?: string | null;
 }
 
 export interface JobStep {
@@ -131,6 +133,8 @@ export interface JobStep {
   output?: string;
   image_before?: string | null;
   image_after?: string | null;
+  no_rollback?: boolean;
+  note?: string | null;
   at: number;
 }
 

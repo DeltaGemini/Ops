@@ -51,6 +51,10 @@ type Backend interface {
 	Pull(ctx context.Context, t Target) (string, error)
 	Up(ctx context.Context, t Target) (string, error)
 	ImageID(ctx context.Context, ref string) (string, error)
+	// HasImage says whether Docker still has the image with this ID. A
+	// running container can outlive its image (force-removed), and then
+	// there is nothing to keep for a rollback.
+	HasImage(ctx context.Context, imageID string) (bool, error)
 	Tag(ctx context.Context, imageID, ref string) error
 }
 
@@ -105,6 +109,20 @@ func dockerImageID(ctx context.Context, r Runner, ref string) (string, error) {
 		return "", errors.New("unexpected image id from docker")
 	}
 	return id, nil
+}
+
+func dockerHasImage(ctx context.Context, r Runner, id string) (bool, error) {
+	if !reImageID.MatchString(id) {
+		return false, refuse("bad image id")
+	}
+	_, errb, err := r.Run(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", "--", id)
+	if err == nil {
+		return true, nil
+	}
+	if strings.Contains(strings.ToLower(string(errb)), "no such image") {
+		return false, nil
+	}
+	return false, fmt.Errorf("docker image inspect: %s", short(errb, 200))
 }
 
 func dockerTag(ctx context.Context, r Runner, id, ref string) error {
@@ -317,6 +335,10 @@ func (o *OMV) Up(ctx context.Context, t Target) (string, error)   { return o.ser
 
 func (o *OMV) ImageID(ctx context.Context, ref string) (string, error) {
 	return dockerImageID(ctx, o.Run, ref)
+}
+
+func (o *OMV) HasImage(ctx context.Context, id string) (bool, error) {
+	return dockerHasImage(ctx, o.Run, id)
 }
 
 func (o *OMV) Tag(ctx context.Context, id, ref string) error { return dockerTag(ctx, o.Run, id, ref) }

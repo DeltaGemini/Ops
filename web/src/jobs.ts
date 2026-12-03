@@ -22,7 +22,10 @@ export function itemText(item: JobItem, kind: UpdateJob["kind"]): string {
     case "running":
       return last ? `${stepName(last)} finished; working on the next step…` : "Starting…";
     case "done":
-      return kind === "rollback" ? "Back on the previous image and running." : "Updated and running.";
+      if (kind === "rollback") return "Back on the previous image and running.";
+      return item.steps.some((s) => s.no_rollback)
+        ? "Updated and running. No rollback copy: Docker no longer had the previous image."
+        : "Updated and running.";
     case "unchanged":
       return "Already had the newest image; redeployed and running.";
     case "unhealthy":
@@ -61,7 +64,7 @@ export function jobStatusText(job: UpdateJob): string {
 export function canRollback(job: UpdateJob, item: JobItem): boolean {
   if (job.kind !== "update" || job.status === "running") return false;
   const pull = item.steps.find((s) => s.command === "pull_image" && s.status === "done");
-  return !!pull && !!pull.image_before && !!pull.image_after && pull.image_before !== pull.image_after;
+  return !!pull && !pull.no_rollback && !!pull.image_before && !!pull.image_after && pull.image_before !== pull.image_after;
 }
 
 /** Shortened image ID for display. */

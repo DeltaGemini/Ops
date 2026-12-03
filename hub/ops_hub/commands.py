@@ -141,6 +141,8 @@ def _step(command: str, result: dict[str, Any]) -> dict[str, Any]:
         "output": _short(result.get("output")),
         "image_before": result.get("image_before"),
         "image_after": result.get("image_after"),
+        "no_rollback": bool(result.get("no_rollback")),
+        "note": result.get("note"),
         "at": time.time(),
     }
 
@@ -175,6 +177,8 @@ class Jobs:
                         return out
                     out[action] = r.get("preview")
                     out["stack"], out["service"] = r.get("stack"), r.get("service")
+                    if r.get("no_rollback"):
+                        out["no_rollback"], out["note"] = True, r.get("note")
             except CommandError as exc:
                 out["error"] = str(exc)
                 return out

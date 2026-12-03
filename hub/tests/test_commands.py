@@ -304,3 +304,16 @@ def test_updates_list_says_why_blocked(state, admin):
     items = admin.get("/api/v1/updates").json()["items"]
     for i in items:
         assert "offline" in (i["blocked"] or "")
+
+
+def test_preview_and_steps_carry_the_no_rollback_note(state, monkeypatch):
+    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    _node(state)
+    note = "Rollback won't be possible: gone"
+    state.connections["node-a"] = FakeAgent(state, {"preview": {"no_rollback": True, "note": note},
+                                                     "pull_image": {"no_rollback": True, "note": note}})
+    [item] = asyncio.run(state.jobs.preview([CONTAINER]))
+    assert item["ok"] and item["no_rollback"] and item["note"] == note
+    job = asyncio.run(_start_and_wait(state, "update"))
+    pull = job["items"][0]["steps"][0]
+    assert job["items"][0]["status"] == "done" and pull["no_rollback"] and pull["note"] == note

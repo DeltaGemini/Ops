@@ -113,6 +113,18 @@ func (s *State) SetRollback(container string, rp RollbackPoint) error {
 	return s.save()
 }
 
+// ClearRollback forgets a container's rollback point (its image changed
+// without one being kept, so the old point would go back too far).
+func (s *State) ClearRollback(container string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.Rollback[container]; !ok {
+		return nil
+	}
+	delete(s.Rollback, container)
+	return s.save()
+}
+
 func (s *State) GetRollback(container string) (RollbackPoint, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -144,6 +156,7 @@ type Entry struct {
 	Before    string `json:"image_before,omitempty"`
 	After     string `json:"image_after,omitempty"`
 	Output    string `json:"output,omitempty"`
+	Note      string `json:"note,omitempty"`
 }
 
 func (a *Audit) Write(e Entry) error {

@@ -142,6 +142,7 @@ func (e *Executor) Handle(ctx context.Context, env Envelope) Result {
 		ID: p.ID, Hub: p.Hub, Term: p.Term, Command: p.Command, Container: p.Container,
 		Stack: res.Stack, Service: res.Service, Status: res.Status, Error: res.Error,
 		Preview: res.Preview, Before: res.ImageBefore, After: res.ImageAfter, Output: res.Output,
+		Note: res.Note,
 	})
 	return res
 }
@@ -206,6 +207,15 @@ func (e *Executor) dispatch(ctx context.Context, p *Payload) Result {
 	case CmdPreview:
 		cmd, err := b.Preview(ctx, t, p.Action)
 		res.Preview = cmd
+		if err == nil && p.Action == "pull" && !strings.Contains(t.ImageRef, "@") {
+			has, herr := b.HasImage(ctx, t.ImageID)
+			if herr != nil {
+				return outcome(res, "", herr)
+			}
+			if !has {
+				res.NoRollback, res.Note = true, noRollbackNote
+			}
+		}
 		return outcome(res, "", err)
 
 	case CmdPull:
@@ -222,6 +232,19 @@ func (e *Executor) dispatch(ctx context.Context, p *Payload) Result {
 		}
 		res.ImageAfter = after
 		if after != t.ImageID {
+			has, err := b.HasImage(ctx, t.ImageID)
+			if err != nil {
+				return outcome(res, out, fmt.Errorf("pulled, but couldn't check the previous image: %w", err))
+			}
+			if !has {
+				// Nothing left to keep (the preview said so). Forget any
+				// older point: it would go back further than the person thinks.
+				if err := e.State.ClearRollback(t.Container); err != nil {
+					return outcome(res, out, err)
+				}
+				res.NoRollback, res.Note = true, noRollbackNote
+				return outcome(res, out, nil)
+			}
 			// Keep the image the container runs now, for rollback.
 			tag := RollbackTag(t.Container)
 			if err := b.Tag(ctx, t.ImageID, tag); err != nil {
@@ -263,6 +286,8 @@ func (e *Executor) dispatch(ctx context.Context, p *Payload) Result {
 	}
 	return outcome(res, "", refuse("command %q is not allowed", p.Command))
 }
+
+const noRollbackNote = "Rollback won't be possible: the image this container runs has already been removed from Docker (the container kept running on its own copy)."
 
 // after records which image the container runs once it was recreated.
 func (e *Executor) after(ctx context.Context, res Result, out, container string) Result {

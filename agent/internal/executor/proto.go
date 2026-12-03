@@ -69,6 +69,10 @@ type Result struct {
 	ImageAfter  string `json:"image_after,omitempty"`
 	Stack       string `json:"stack,omitempty"`
 	Service     string `json:"service,omitempty"`
+	// NoRollback is set when the image the container ran can't be kept,
+	// because Docker no longer has it; Note says so in words.
+	NoRollback bool   `json:"no_rollback,omitempty"`
+	Note       string `json:"note,omitempty"`
 }
 
 const MaxOutput = 64 * 1024

@@ -38,6 +38,12 @@ describe("jobs", () => {
     expect(canRollback(job([item()], { kind: "rollback" }), item())).toBe(false);
   });
 
+  it("says when no rollback copy could be kept", () => {
+    const noCopy = item({ steps: [{ ...pull("sha256:aaa", "sha256:bbb"), no_rollback: true }] });
+    expect(canRollback(job([noCopy]), noCopy)).toBe(false);
+    expect(itemText(noCopy, "update")).toContain("No rollback copy");
+  });
+
   it("explains failures with the executor's reason", () => {
     const failed = item({
       status: "failed",

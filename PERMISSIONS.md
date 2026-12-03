@@ -93,6 +93,10 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   `ops-rollback/<container>:previous` so it isn't pruned; a rollback tags it
   back to the container's image reference and redeploys. These copies use
   disk space until you delete them (`docker image rm ops-rollback/...`).
+  If Docker no longer has the image a container runs (it was force-removed
+  while the container kept running), nothing can be kept: the preview says
+  so before you confirm, the update keeps no copy, and any older rollback
+  point for that container is forgotten.
 - **Files:**
   - `/etc/ops-executor/config.json` (read): node name, hub public keys,
     paths. No secrets.
