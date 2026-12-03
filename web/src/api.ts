@@ -11,6 +11,7 @@ import type {
   ReleaseNotes,
   Theme,
   UpdateJob,
+  UpdatePolicy,
   UpdatesResponse,
   WidgetType,
   WidgetView,
@@ -56,6 +57,11 @@ export const api = {
   applyUpdates: (keys: string[]) => request<UpdateJob>("POST", "/updates/apply", { keys, confirm: true }),
   rollback: (key: string) => request<UpdateJob>("POST", "/updates/rollback", { key, confirm: true }),
   updateJobs: () => request<{ jobs: UpdateJob[] }>("GET", "/updates/jobs"),
+  setPolicy: (key: string, policy: UpdatePolicy) =>
+    request<{ key: string; policy: UpdatePolicy; policy_note: string | null }>("PUT", "/updates/policy", {
+      key,
+      policy,
+    }),
   updateJob: (id: string) => request<UpdateJob>("GET", `/updates/jobs/${encodeURIComponent(id)}`),
   checkUpdates: () => request<{ started: boolean; running: boolean }>("POST", "/updates/check"),
   saveLayout: (layout: Layout) => request<Layout>("PUT", "/layout", layout),

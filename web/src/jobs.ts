@@ -1,6 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Wording for update and rollback jobs, kept apart from the UI so it can be tested.
-import type { JobItem, JobStep, UpdateJob } from "./types";
+import type { JobItem, JobStep, UpdateJob, UpdatePolicy } from "./types";
+
+export const POLICY_NAMES: Record<UpdatePolicy, string> = {
+  manual: "Manual",
+  "auto-patch": "Auto: patch",
+  "auto-all": "Auto: all",
+};
+
+export const POLICY_HELP: Record<UpdatePolicy, string> = {
+  manual: "Ops only lists updates; you choose when to run them.",
+  "auto-patch":
+    "Updated automatically after each check when its tag names a version (such as 10.11 or 16-alpine) and that tag has a new image.",
+  "auto-all": "Updated automatically after each check whenever its tag has a new image, including latest.",
+};
 
 const STEP_NAMES: Record<JobStep["command"], string> = {
   pull_image: "Pull",
@@ -34,6 +47,8 @@ export function itemText(item: JobItem, kind: UpdateJob["kind"]): string {
       return `The executor refused: ${last?.error ?? "no reason given"}.`;
     case "interrupted":
       return "Cut short when the hub restarted; check the container.";
+    case "skipped":
+      return item.note ?? "Skipped.";
     default:
       return `${last ? stepName(last) : "Update"} failed: ${last?.error ?? "no reason given"}.`;
   }
@@ -42,7 +57,8 @@ export function itemText(item: JobItem, kind: UpdateJob["kind"]): string {
 export function jobTitle(job: UpdateJob): string {
   const n = job.items.length;
   const what = n === 1 ? job.items[0].container : `${n} containers`;
-  return job.kind === "rollback" ? `Roll back ${what}` : `Update ${what}`;
+  if (job.kind === "rollback") return `Roll back ${what}`;
+  return job.automatic ? `Automatic update: ${what}` : `Update ${what}`;
 }
 
 export function jobStatusText(job: UpdateJob): string {
@@ -55,6 +71,8 @@ export function jobStatusText(job: UpdateJob): string {
       return "Needs attention";
     case "interrupted":
       return "Interrupted";
+    case "skipped":
+      return "Skipped";
     default:
       return "Failed";
   }

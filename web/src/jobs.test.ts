@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { canRollback, itemText, jobTitle, shortId } from "./jobs";
+import { canRollback, itemText, jobStatusText, jobTitle, shortId } from "./jobs";
 import type { JobItem, UpdateJob } from "./types";
 
 const pull = (before: string, after: string) => ({
@@ -52,6 +52,14 @@ describe("jobs", () => {
     expect(itemText(failed, "update")).toBe("Pull failed: registry unreachable.");
     const sick = item({ status: "unhealthy", steps: [{ command: "health", status: "failed", error: "app is exited", at: 1 }] });
     expect(itemText(sick, "update")).toContain("app is exited");
+  });
+
+  it("marks automatic updates and explains skipped ones", () => {
+    expect(jobTitle(job([item()], { automatic: true }))).toBe("Automatic update: app");
+    const skipped = item({ status: "skipped", steps: [], note: "Skipped: no rollback copy could be kept." });
+    expect(itemText(skipped, "update")).toBe("Skipped: no rollback copy could be kept.");
+    expect(jobStatusText(job([skipped], { status: "skipped" }))).toBe("Skipped");
+    expect(canRollback(job([skipped]), skipped)).toBe(false);
   });
 
   it("shortens image IDs", () => {

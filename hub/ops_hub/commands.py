@@ -219,16 +219,22 @@ class Jobs:
         flat = {r["key"]: r for group in results for r in group}
         return [flat[k] for k in keys]
 
-    def start(self, kind: str, keys: list[str]) -> dict[str, Any]:
+    def start(self, kind: str, keys: list[str], automatic: bool = False,
+              skipped: dict[str, str] | None = None) -> dict[str, Any]:
+        """Start a job in the background. `skipped` holds containers an
+        automatic job leaves alone, with the reason, so the history says so."""
+        skipped = skipped or {}
         job = {
             "id": uuid.uuid4().hex[:16],
             "kind": kind,  # update | rollback
+            "automatic": automatic,
             "created_at": time.time(),
             "finished_at": None,
             "status": "running",
             "items": [
                 {"key": k, "node": (split_key(k) or ("", ""))[0], "container": (split_key(k) or ("", ""))[1],
-                 "status": "waiting", "steps": []}
+                 "status": "skipped" if k in skipped else "waiting", "steps": [],
+                 **({"note": skipped[k]} if k in skipped else {})}
                 for k in keys
             ],
         }
@@ -245,6 +251,8 @@ class Jobs:
 
         async def node_run(items: list[dict[str, Any]]) -> None:
             for item in items:
+                if item["status"] == "skipped":
+                    continue
                 try:
                     await self._item(job, item)
                 except Exception:  # noqa: BLE001 - one item must not stop the rest
@@ -253,12 +261,22 @@ class Jobs:
                 self.state.db.save_job(job)
 
         await asyncio.gather(*(node_run(items) for items in by_node.values()))
-        statuses = {i["status"] for i in job["items"]}
-        job["status"] = "done" if statuses <= {"done", "unchanged"} else ("failed" if statuses <= {"failed", "refused"} else "partial")
+        statuses = {i["status"] for i in job["items"]} - {"skipped"}
+        if not statuses:
+            job["status"] = "skipped"
+        elif statuses <= {"done", "unchanged"}:
+            job["status"] = "done"
+        else:
+            job["status"] = "failed" if statuses <= {"failed", "refused"} else "partial"
         job["finished_at"] = time.time()
         self.state.db.save_job(job)
         log.info("%s job %s finished: %s", job["kind"], job["id"], job["status"])
-        bad = [i for i in job["items"] if i["status"] not in ("done", "unchanged")]
+        bad = [i for i in job["items"] if i["status"] not in ("done", "unchanged", "skipped")]
+        if job.get("automatic") and self.state.notifier.configured:
+            done = [i for i in job["items"] if i["status"] == "done"]
+            if done:
+                names = ", ".join(f"{i['container']} on {i['node']}" for i in done[:5])
+                await self.state.notifier.send("Updated automatically", f"{names}.", priority="low", tags=["package"])
         if bad and self.state.notifier.configured:
             names = ", ".join(f"{i['container']} on {i['node']}" for i in bad[:5])
             await self.state.notifier.send(

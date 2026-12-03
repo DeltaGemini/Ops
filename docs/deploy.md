@@ -449,6 +449,25 @@ versions. Each rollback copy is a tagged image
 (`ops-rollback/<container>:previous`) that uses disk space until you
 remove it.
 
+### Update policies
+
+Each container on the Updates page has a policy:
+
+| Policy | What the primary does after each update check |
+|---|---|
+| Manual (default) | Nothing: the update is listed and waits for you. |
+| Auto: patch | Updates it when its tag names a version (`10.11`, `16-alpine`, `v2`) and that tag has a new image. |
+| Auto: all | Updates it whenever its tag has a new image, including `latest` and `stable`. |
+
+An automatic update is the same pull, redeploy and health check as one you
+confirm, and appears under Recent updates marked automatic, with Roll back.
+It is skipped (and says so) when no rollback copy could be kept. Each new
+image is tried once, so a failed automatic update waits for you. Automatic
+updates follow the tag in the compose file and never change it: moving to a
+newer tag, such as a new major version, is still done in your deploy
+backend. Only the primary runs them; a standby keeps the policies for a
+takeover. Ops's own agent and hub always stay manual.
+
 ## Node management
 
 ```bash

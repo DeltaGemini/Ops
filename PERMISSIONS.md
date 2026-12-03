@@ -130,7 +130,8 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
     settings, last snapshot and metrics per node, metrics history (every
     sample for 48 hours, 5-minute averages for 30 days), outage history
     (one year), widget settings, registered standby hubs, term number,
-    the last 200 update and rollback jobs (steps, results, image IDs and
+    each container's update policy and which image an automatic update
+    last tried, the last 200 update and rollback jobs (steps, results, image IDs and
     up to 8 KB of output per step). On a
     standby, the setup part (see below) is replaced by the primary's copy;
     live data and history are its own, from what agents report to it.
@@ -162,7 +163,7 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
     version in; the primary's name, version, term and setup version out.
     The primary records when each standby last checked in.
   - `GET /peer/v1/setup`: the **setup**: settings (layout, links, theme,
-    the latest image update results),
+    the latest image update results, update policies),
     node registrations (name, key hash so the standby can accept agents,
     address, chart settings) and widget settings with their credentials
     still encrypted (the standby needs the same widget secrets key to use
@@ -223,6 +224,20 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   `ops-agent` or `ops-hub`): recreating them would cut the connection or
   process the update runs through, so those are updated in the deploy
   backend.
+- **Automatic updates (primary only, opt-in per container):** a container's
+  update policy is `manual` by default, which never changes anything. With
+  `auto-patch` (only tags that name a version, such as `10.11`) or
+  `auto-all` (any tag, including `latest`), the primary runs the same
+  commands as a confirmed update, without anyone confirming, right after
+  each update check when the registry has a new image for the tag the
+  container already uses. It first runs `preview` and skips the container
+  if the preview fails or no rollback copy could be kept. Each new image is
+  tried once. The job appears in the update history marked automatic and
+  can be rolled back; ntfy gets a low-priority note for each automatic
+  update and the usual alert when one fails. Automatic updates never change
+  a tag or a compose file, never touch Ops's own agent or hub, and never
+  run on a standby (the policies are copied to it with the setup and used
+  only after a takeover).
 - **Release notes (either hub, on request):** when you open a container's
   release notes on the Updates page, the hub you're using sends one
   anonymous `GET https://api.github.com/repos/<owner>/<repo>/releases` for
