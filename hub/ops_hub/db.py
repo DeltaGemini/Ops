@@ -8,10 +8,8 @@ light enough for a Raspberry Pi.
 
 from __future__ import annotations
 
-import gzip
 import hashlib
 import json
-import os
 import sqlite3
 import threading
 import time
@@ -121,15 +119,6 @@ class SchemaTooNew(RuntimeError):
     """The database was written by a newer version of Ops."""
 
 
-def schema_version_of(path: Path | str) -> int:
-    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-    try:
-        row = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
-        return int(row[0]) if row else 1
-    finally:
-        conn.close()
-
-
 class Database:
     def __init__(self, path: Path | str):
         self.path = str(path)
@@ -162,37 +151,73 @@ class Database:
         with self._lock:
             self._conn.close()
 
-    # --- replication -------------------------------------------------------
+    # --- setup shared with the standby ----------------------------------------
 
-    def snapshot(self) -> bytes:
-        """A consistent copy of the whole database, gzip-compressed.
-
-        Uses SQLite's online backup API into memory, so nothing is written
-        to disk (kind to SD cards) and writers wait only for the copy.
-        """
-        mem = sqlite3.connect(":memory:")
-        try:
-            with self._lock:
-                self._conn.backup(mem)
-            return gzip.compress(mem.serialize(), compresslevel=1)
-        finally:
-            mem.close()
-
-    def replace_with(self, new_file: Path | str) -> None:
-        """Swap in another database file (a prepared replica) atomically."""
-        if self.path == ":memory:":
-            raise ValueError("an in-memory database can't be replaced")
+    def export_setup(self) -> dict[str, Any]:
+        """What a standby copies: settings (layout, links, theme), node
+        registrations and their settings, and widget settings. Live state and
+        history stay with each hub, which hears from every agent itself."""
         with self._lock:
-            self._conn.close()
-            try:
-                os.replace(new_file, self.path)
-                for suffix in ("-wal", "-shm"):
-                    try:
-                        os.remove(self.path + suffix)
-                    except FileNotFoundError:
-                        pass
-            finally:
-                self._open()
+            settings = {r["key"]: r["value"] for r in self._conn.execute("SELECT key, value FROM settings ORDER BY key")}
+            nodes = [
+                dict(r)
+                for r in self._conn.execute(
+                    "SELECT name, key_hash, address, created_at, prefs FROM nodes ORDER BY name"
+                )
+            ]
+            widgets = [
+                dict(r)
+                for r in self._conn.execute(
+                    "SELECT item, url, secret, insecure_tls, updated_at FROM widget_config ORDER BY item"
+                )
+            ]
+        return {"schema": SCHEMA_VERSION, "settings": settings, "nodes": nodes, "widgets": widgets}
+
+    def setup_version(self) -> str:
+        """Changes whenever anything in export_setup() changes."""
+        setup = self.export_setup()
+        setup.pop("schema")
+        blob = json.dumps(setup, sort_keys=True, separators=(",", ":")).encode()
+        return hashlib.sha256(blob).hexdigest()[:16]
+
+    def import_setup(self, setup: dict[str, Any]) -> None:
+        """Make this hub's setup match the primary's, keeping its own live
+        state and history. Nodes the primary no longer has are removed."""
+        if int(setup.get("schema", 0)) > SCHEMA_VERSION:
+            raise SchemaTooNew(f"setup from schema {setup.get('schema')}, this Ops has {SCHEMA_VERSION}")
+        nodes = setup.get("nodes") or []
+        names = [n["name"] for n in nodes]
+        with self.transaction() as conn:
+            conn.execute("DELETE FROM settings")
+            conn.executemany(
+                "INSERT INTO settings (key, value) VALUES (?, ?)", list((setup.get("settings") or {}).items())
+            )
+            gone = [
+                r["name"]
+                for r in conn.execute("SELECT name FROM nodes")
+                if r["name"] not in names
+            ]
+            for name in gone:
+                conn.execute("DELETE FROM nodes WHERE name = ?", (name,))
+                for table in ("samples", "rollups", "outages"):
+                    conn.execute(f"DELETE FROM {table} WHERE node = ?", (name,))
+            # Keys must stay unique while they're rewritten (a key can move
+            # between nodes when one is removed and another added).
+            conn.execute("UPDATE nodes SET key_hash = 'pending:' || name")
+            conn.executemany(
+                "INSERT INTO nodes (name, key_hash, address, created_at, prefs) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(name) DO UPDATE SET key_hash = excluded.key_hash, address = excluded.address, "
+                "created_at = excluded.created_at, prefs = excluded.prefs",
+                [(n["name"], n["key_hash"], n.get("address"), n["created_at"], n.get("prefs")) for n in nodes],
+            )
+            conn.execute("DELETE FROM widget_config")
+            conn.executemany(
+                "INSERT INTO widget_config (item, url, secret, insecure_tls, updated_at) VALUES (?, ?, ?, ?, ?)",
+                [
+                    (w["item"], w.get("url"), w.get("secret"), int(bool(w.get("insecure_tls"))), w["updated_at"])
+                    for w in setup.get("widgets") or []
+                ],
+            )
 
     # --- peers ---------------------------------------------------------------
 
@@ -229,17 +254,6 @@ class Database:
         with self._lock:
             rows = self._conn.execute("SELECT name, created_at, last_seen, info FROM peers ORDER BY name").fetchall()
         return [{**dict(r), "info": json.loads(r["info"]) if r["info"] else {}} for r in rows]
-
-    # --- local overlay (standby) ---------------------------------------------
-
-    def ensure_node(self, name: str) -> None:
-        """Make sure a row exists for `name` (the standby's own record of
-        what agents told it directly; no key is kept there)."""
-        with self._lock:
-            self._conn.execute(
-                "INSERT OR IGNORE INTO nodes (name, key_hash, created_at) VALUES (?, ?, ?)",
-                (name, "local:" + name, time.time()),
-            )
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:

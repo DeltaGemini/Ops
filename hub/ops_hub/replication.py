@@ -1,46 +1,46 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Copying the primary hub's database to the standby.
+"""Keeping the standby hub's setup in step with the primary's.
 
-The primary serves a consistent copy (SQLite backup API, into memory,
-gzip-compressed) on its agent endpoint to registered peers. The standby
-fetches it about once a minute over TLS, pinning the primary's certificate
-fingerprint before it sends its key.
+Agents report to every hub at once, so each hub has the live state and
+keeps its own history; none of that is copied. Only the setup is: layout,
+links and theme, node registrations and settings, and widget settings (see
+Database.export_setup).
 
-The standby never writes to the primary. It keeps what agents tell it
-directly (when they fall back to it) in a separate local database, and
-rebuilds the database it serves from each fresh copy plus that local data.
+The standby checks in with the primary every `OPS_PEER_INTERVAL` seconds
+(60 by default) over TLS, pinning the primary's certificate before it sends
+its key. The check-in tells both hubs the other is alive, and carries a
+version of the primary's setup. The standby fetches the setup only when that
+version differs from its own, and at least once a day. It never writes to
+the primary.
 """
 
 from __future__ import annotations
 
 import asyncio
-import gzip
 import hashlib
 import http.client
-import io
+import json
 import logging
-import os
 import socket
-import sqlite3
 import ssl
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 from . import __version__
-from .db import SCHEMA_VERSION, schema_version_of
+from .db import SchemaTooNew
 
 log = logging.getLogger("ops.replication")
 
-REPLICA_PATH = "/peer/v1/replica"
-MAX_COMPRESSED = 256 * 1024 * 1024
-MAX_DATABASE = 1024 * 1024 * 1024
+CHECKIN_PATH = "/peer/v1/checkin"
+SETUP_PATH = "/peer/v1/setup"
+MAX_SETUP = 16 * 1024 * 1024
 TIMEOUT = 30.0
-# Serving the copy costs the primary some CPU, so a peer may not ask more
-# often than this.
-MIN_REQUEST_GAP = 10.0
+# A peer may not call the same endpoint more often than this.
+MIN_REQUEST_GAP = 5.0
+# Fetch the setup at least this often, even when the versions match.
+SETUP_MAX_AGE = 86400.0
 
 
 class ReplicaError(RuntimeError):
@@ -48,19 +48,19 @@ class ReplicaError(RuntimeError):
 
 
 def peer_timeout(interval: int, offline_after: float) -> float:
-    """How long a missing copy may take before the other hub counts as down."""
+    """How long missing check-ins may take before the other hub counts as down."""
     return max(offline_after, 2.5 * interval)
 
 
-# --- standby side: fetch ----------------------------------------------------
+# --- standby side: requests ---------------------------------------------------
 
 
 def _fingerprint(der: bytes) -> str:
     return "sha256:" + hashlib.sha256(der).hexdigest()
 
 
-def fetch_replica(url: str, fingerprint: str, key: str, interval: int, hub_name: str) -> tuple[bytes, dict[str, str]]:
-    """Download the primary's database copy. Returns (gzip bytes, headers)."""
+def peer_get(url: str, fingerprint: str, key: str, path: str, headers: dict[str, str]) -> tuple[bytes, dict[str, str]]:
+    """GET `path` from the primary's agent endpoint. Returns (body, headers)."""
     parts = urlsplit(url)
     if parts.scheme != "https" or not parts.hostname:
         raise ReplicaError(f"primary URL must be https://HOST:PORT, got {url!r}")
@@ -82,99 +82,31 @@ def fetch_replica(url: str, fingerprint: str, key: str, interval: int, hub_name:
             raise ReplicaError(f"primary certificate fingerprint {got} does not match the pinned {fingerprint}")
         conn.request(
             "GET",
-            REPLICA_PATH,
-            headers={
-                "Authorization": f"Bearer {key}",
-                "User-Agent": f"ops-hub/{__version__}",
-                "X-Ops-Hub-Name": hub_name,
-                "X-Ops-Replica-Interval": str(interval),
-            },
+            path,
+            headers={"Authorization": f"Bearer {key}", "User-Agent": f"ops-hub/{__version__}", **headers},
         )
         resp = conn.getresponse()
         if resp.status != 200:
             detail = resp.read(500).decode("utf-8", "replace")
             raise ReplicaError(f"primary answered {resp.status}: {detail}")
-        body = resp.read(MAX_COMPRESSED + 1)
-        if len(body) > MAX_COMPRESSED:
-            raise ReplicaError("copy from the primary is too large")
+        body = resp.read(MAX_SETUP + 1)
+        if len(body) > MAX_SETUP:
+            raise ReplicaError("answer from the primary is too large")
         return body, {k.lower(): v for k, v in resp.getheaders()}
     except (OSError, http.client.HTTPException) as exc:
-        raise ReplicaError(f"copy from the primary failed: {exc}") from None
+        raise ReplicaError(f"request to the primary failed: {exc}") from None
     finally:
         conn.close()
 
 
-def _gunzip(data: bytes, dest: Path) -> None:
-    written = 0
-    with gzip.GzipFile(fileobj=io.BytesIO(data)) as src, open(dest, "wb") as out:
-        while chunk := src.read(1024 * 1024):
-            written += len(chunk)
-            if written > MAX_DATABASE:
-                raise ReplicaError("copy from the primary is too large")
-            out.write(chunk)
-
-
-# --- standby side: merge ------------------------------------------------------
-
-_MERGE = [
-    # Live state agents reported to the standby while it was newer than what
-    # the primary had.
-    """UPDATE nodes SET agent_info = l.agent_info, snapshot = l.snapshot, snapshot_at = l.snapshot_at,
-           metrics = l.metrics, metrics_at = l.metrics_at, last_seen = l.last_seen
-       FROM l.nodes AS l
-       WHERE l.name = nodes.name AND l.last_seen IS NOT NULL AND l.last_seen > COALESCE(nodes.last_seen, 0)""",
-    "INSERT OR IGNORE INTO samples SELECT node, series, ts, value FROM l.samples",
-    "INSERT OR IGNORE INTO rollups SELECT node, series, ts, avg, min, max, n FROM l.rollups",
-    """INSERT INTO outages (node, source, started_at, ended_at, local_network)
-       SELECT o.node, o.source, o.started_at, o.ended_at, o.local_network FROM l.outages AS o
-       WHERE NOT EXISTS (SELECT 1 FROM outages m
-                         WHERE m.node = o.node AND m.source = o.source AND m.started_at = o.started_at)""",
-]
-
-
-def prepare_serving(gz: bytes, local_db: Path, dest: Path) -> dict[str, Any]:
-    """Unpack a copy into `dest`, check it, and merge the standby's local
-    data into it. Returns facts about the copy."""
-    tmp = dest.with_name(dest.name + ".part")
-    for leftover in (tmp, Path(str(tmp) + "-journal")):
-        leftover.unlink(missing_ok=True)
+def _json(body: bytes) -> dict[str, Any]:
     try:
-        _gunzip(gz, tmp)
-        try:
-            version = schema_version_of(tmp)
-        except sqlite3.DatabaseError as exc:
-            raise ReplicaError(f"copy from the primary is not a database: {exc}") from None
-        if version > SCHEMA_VERSION:
-            raise ReplicaError(
-                f"the primary runs a newer Ops (schema {version}, this hub has {SCHEMA_VERSION}); update the standby"
-            )
-        conn = sqlite3.connect(tmp, isolation_level=None)
-        try:
-            ok = conn.execute("PRAGMA quick_check").fetchone()[0]
-            if ok != "ok":
-                raise ReplicaError(f"copy from the primary failed its integrity check: {ok}")
-            conn.execute("PRAGMA journal_mode=DELETE")
-            if version < SCHEMA_VERSION:
-                conn.close()
-                from .db import Database
-
-                Database(tmp).close()  # bring an older primary's copy up to this schema
-                conn = sqlite3.connect(tmp, isolation_level=None)
-                conn.execute("PRAGMA journal_mode=DELETE")
-            nodes = conn.execute("SELECT COUNT(*) FROM nodes").fetchone()[0]
-            if local_db.exists():
-                conn.execute("ATTACH DATABASE ? AS l", (str(local_db),))
-                conn.execute("BEGIN")
-                for sql in _MERGE:
-                    conn.execute(sql)
-                conn.execute("COMMIT")
-                conn.execute("DETACH DATABASE l")
-        finally:
-            conn.close()
-        return {"schema": version, "nodes": nodes, "bytes": tmp.stat().st_size}
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
+        data = json.loads(body)
+    except ValueError:
+        raise ReplicaError("the primary sent something that isn't JSON") from None
+    if not isinstance(data, dict):
+        raise ReplicaError("the primary sent an unexpected answer")
+    return data
 
 
 # --- standby side: the loop -----------------------------------------------------
@@ -182,79 +114,106 @@ def prepare_serving(gz: bytes, local_db: Path, dest: Path) -> dict[str, Any]:
 
 @dataclass
 class Replicator:
-    """Runs on the standby: fetch, check, merge and swap, every interval."""
+    """Runs on the standby: check in, and copy the setup when it changed."""
 
     state: Any  # HubState
     started_at: float = field(default_factory=time.time)
-    last_ok: float | None = None
+    last_ok: float | None = None  # last successful check-in
     last_attempt: float | None = None
+    last_setup_at: float | None = None
     error: str | None = None
     primary_name: str | None = None
     primary_term: int | None = None
-    copy_bytes: int | None = None
+    primary_version: str | None = None
 
     def status(self) -> dict[str, Any]:
         s = self.state.settings
         return {
             "name": self.primary_name,
             "url": s.primary_url,
-            "last_copy_at": self.last_ok,
+            "last_checkin_at": self.last_ok,
             "last_attempt_at": self.last_attempt,
+            "last_setup_at": self.last_setup_at,
             "error": self.error,
-            "interval": s.replica_interval,
+            "interval": s.peer_interval,
             "reachable": self.reachable(),
         }
 
     def reachable(self, now: float | None = None) -> bool:
         now = time.time() if now is None else now
         s = self.state.settings
-        limit = peer_timeout(s.replica_interval, s.offline_after)
+        limit = peer_timeout(s.peer_interval, s.offline_after)
         if self.last_ok is None:
-            # Not copied yet: give it the same allowance from start-up.
+            # Not checked in yet: give it the same allowance from start-up.
             return now - self.started_at < limit
         return now - self.last_ok < limit
 
     def _key(self) -> str:
-        path: Path = self.state.settings.peer_key_file
+        path = self.state.settings.peer_key_file
         try:
             return path.read_text().strip()
         except OSError as exc:
             raise ReplicaError(f"can't read OPS_PEER_KEY_FILE: {exc.strerror}") from None
 
-    def sync_once(self) -> None:
+    def _get(self, path: str, headers: dict[str, str] | None = None) -> tuple[bytes, dict[str, str]]:
         s = self.state.settings
-        self.last_attempt = time.time()
-        gz, headers = fetch_replica(
-            s.primary_url, s.primary_fingerprint, self._key(), s.replica_interval, s.hub_name
+        return peer_get(s.primary_url, s.primary_fingerprint, self._key(), path, headers or {})
+
+    def sync_once(self, now: float | None = None) -> bool:
+        """One check-in, plus a setup copy if needed. Returns True if the
+        setup was copied."""
+        s, db = self.state.settings, self.state.db
+        self.last_attempt = time.time() if now is None else now
+        mine = db.setup_version()
+        body, _ = self._get(
+            CHECKIN_PATH,
+            {"X-Ops-Hub-Name": s.hub_name, "X-Ops-Peer-Interval": str(s.peer_interval), "X-Ops-Setup-Version": mine},
         )
-        info = prepare_serving(gz, s.local_db_path, s.db_path.with_name("serving.db"))
-        self.state.db.replace_with(s.db_path.with_name("serving.db.part"))
-        self.last_ok = time.time()
+        info = _json(body)
+        self.last_ok = time.time() if now is None else now
         self.error = None
-        self.primary_name = headers.get("x-ops-hub-name") or self.primary_name
-        term = headers.get("x-ops-term", "")
-        self.primary_term = int(term) if term.isdigit() else self.primary_term
-        self.copy_bytes = info["bytes"]
+        name = str(info.get("hub_name") or "")[:64] or self.primary_name
+        if name != self.primary_name:
+            self.primary_name = name
+            db.set_meta("primary_name", name or "")
+        term = info.get("term")
+        self.primary_term = term if isinstance(term, int) else self.primary_term
+        self.primary_version = str(info.get("version") or "")[:32] or None
+        theirs = info.get("setup_version")
+        stale = self.last_setup_at is None or self.last_ok - self.last_setup_at >= SETUP_MAX_AGE
+        if theirs == mine and not stale:
+            return False
+        body, _ = self._get(SETUP_PATH, {"X-Ops-Hub-Name": s.hub_name})
+        setup = _json(body)
+        try:
+            db.import_setup(setup)
+        except SchemaTooNew:
+            raise ReplicaError(
+                f"the primary runs a newer Ops ({self.primary_version or 'unknown version'}); update the standby"
+            ) from None
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ReplicaError(f"the setup from the primary couldn't be applied: {exc}") from None
+        self.last_setup_at = self.last_ok
+        db.set_meta("setup_copied_at", str(self.last_setup_at))
+        log.info("copied the setup from %s (version %s)", self.primary_name or "the primary", db.setup_version())
+        return True
 
     async def run(self) -> None:
-        interval = self.state.settings.replica_interval
+        self.primary_name = self.state.db.get_meta("primary_name") or None
+        copied = self.state.db.get_meta("setup_copied_at")
+        if copied:
+            try:
+                self.last_setup_at = float(copied)
+            except ValueError:
+                pass
         while True:
             try:
                 await asyncio.to_thread(self.sync_once)
-                log.debug("copied the primary's database (%d bytes)", self.copy_bytes or 0)
             except ReplicaError as exc:
                 if str(exc) != self.error:
                     log.warning("%s", exc)
                 self.error = str(exc)
             except Exception as exc:  # noqa: BLE001 - keep trying whatever happens
-                log.exception("copying the primary's database failed")
+                log.exception("checking in with the primary failed")
                 self.error = f"unexpected error: {exc}"
-            await asyncio.sleep(interval)
-
-
-def remove_stale_parts(data_dir: Path) -> None:
-    for name in ("serving.db.part", "serving.db.part-journal"):
-        try:
-            os.remove(data_dir / name)
-        except FileNotFoundError:
-            pass
+            await asyncio.sleep(self.state.settings.peer_interval)

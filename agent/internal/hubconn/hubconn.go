@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Package hubconn keeps the agent's outbound connection to a hub.
+// Package hubconn keeps the agent's outbound connections to its hubs.
 //
-// The agent always dials out; it never listens. Hubs are tried in order
-// (primary first). While connected to a later hub (the standby), the agent
-// checks the earlier ones every minute and moves back as soon as one
-// answers. Each hub's certificate is pinned by SHA-256 fingerprint, so no
+// The agent always dials out; it never listens. It connects to every listed
+// hub at the same time and sends each one the same reports, so every hub
+// has the live state on its own and a hub that is down affects no other.
+// Each hub's certificate is pinned by SHA-256 fingerprint, so no
 // certificate authority is needed.
 package hubconn
 
@@ -18,9 +18,8 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
-	"net"
 	"net/http"
-	"net/url"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -35,11 +34,7 @@ const (
 	path              = "/agent/v1/connect"
 	heartbeatInterval = 30 * time.Second
 	fullResendEvery   = 5 * time.Minute
-	returnCheckEvery  = 60 * time.Second
 )
-
-// errReturn ends a session on a later hub because an earlier one answers.
-var errReturn = errors.New("an earlier hub is reachable again")
 
 // MetricsSource produces host metrics on demand.
 type MetricsSource interface {
@@ -47,7 +42,7 @@ type MetricsSource interface {
 	Collect(ctx context.Context) metrics.Metrics
 }
 
-// Outage is a period when this agent could not reach any hub, as seen from
+// Outage is a period when this agent could not reach one hub, as seen from
 // the node. LocalNetwork is the worst state seen: "down" if the node had
 // lost its own link or default route at any check.
 type Outage struct {
@@ -75,16 +70,19 @@ type Agent struct {
 	// Metrics is optional; nil or disabled sends no metrics.
 	Metrics MetricsSource
 	// NetCheck reports the node's own network state ("up", "down" or
-	// "unknown") while no hub is reachable. Optional.
+	// "unknown") while a hub is unreachable. Optional.
 	NetCheck func() string
 
 	// Backoff limits; zero values use sensible defaults.
 	MinBackoff, MaxBackoff time.Duration
-	// How often to check earlier hubs while on a later one; zero means 60 s.
-	ReturnCheck time.Duration
 
-	// Outage tracking, touched only by Run's goroutine and the session it
-	// runs.
+	once  sync.Once
+	cache *shared
+}
+
+// link is the agent's record of one hub: when it became unreachable, and
+// the outages still to report to it.
+type link struct {
 	offlineSince time.Time
 	offlineNet   string
 	pending      []Outage
@@ -99,35 +97,84 @@ func worse(a, b string) string {
 }
 
 // markOffline starts or extends the current outage.
-func (a *Agent) markOffline(now time.Time) {
-	if a.offlineSince.IsZero() {
-		a.offlineSince = now
-		a.offlineNet = ""
+func (l *link) markOffline(now time.Time, netCheck func() string) {
+	if l.offlineSince.IsZero() {
+		l.offlineSince = now
+		l.offlineNet = ""
 	}
-	if a.NetCheck != nil {
-		a.offlineNet = worse(a.offlineNet, a.NetCheck())
+	if netCheck != nil {
+		l.offlineNet = worse(l.offlineNet, netCheck())
 	}
 }
 
 // markOnline closes the current outage, if any, and queues it for the hub.
-func (a *Agent) markOnline(now time.Time) {
-	if a.offlineSince.IsZero() {
+func (l *link) markOnline(now time.Time) {
+	if l.offlineSince.IsZero() {
 		return
 	}
-	if now.Sub(a.offlineSince) >= minOutage {
-		state := a.offlineNet
+	if now.Sub(l.offlineSince) >= minOutage {
+		state := l.offlineNet
 		if state == "" {
 			state = "unknown"
 		}
-		a.pending = append(a.pending, Outage{
-			Start: float64(a.offlineSince.UnixMilli()) / 1000,
+		l.pending = append(l.pending, Outage{
+			Start: float64(l.offlineSince.UnixMilli()) / 1000,
 			End:   float64(now.UnixMilli()) / 1000, LocalNetwork: state,
 		})
-		if len(a.pending) > maxOutages {
-			a.pending = a.pending[len(a.pending)-maxOutages:]
+		if len(l.pending) > maxOutages {
+			l.pending = l.pending[len(l.pending)-maxOutages:]
 		}
 	}
-	a.offlineSince = time.Time{}
+	l.offlineSince = time.Time{}
+}
+
+// shared reads Docker and the metrics sources once for all hubs: a reading
+// is reused for a short while, so two hubs asking at nearly the same time
+// cost one read.
+type shared struct {
+	source     Source
+	metrics    MetricsSource
+	snapTTL    time.Duration
+	metricsTTL time.Duration
+
+	mu        sync.Mutex
+	snap      snapshot.Snapshot
+	snapAt    time.Time
+	reading   metrics.Metrics
+	readingAt time.Time
+}
+
+func (s *shared) snapshot(ctx context.Context) snapshot.Snapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.snapAt.IsZero() || time.Since(s.snapAt) >= s.snapTTL {
+		s.snap, s.snapAt = s.source.Collect(ctx), time.Now()
+	}
+	return s.snap
+}
+
+func (s *shared) collectMetrics(ctx context.Context) metrics.Metrics {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.readingAt.IsZero() || time.Since(s.readingAt) >= s.metricsTTL {
+		s.reading, s.readingAt = s.metrics.Collect(ctx), time.Now()
+	}
+	return s.reading
+}
+
+func (a *Agent) shared() *shared {
+	a.once.Do(func() {
+		every := a.Config.MetricsInterval
+		if every <= 0 {
+			every = 30 * time.Second
+		}
+		a.cache = &shared{
+			source: a.Source, metrics: a.Metrics,
+			snapTTL:    min(a.Config.Interval/2, 5*time.Second),
+			metricsTTL: min(every/2, 10*time.Second),
+		}
+	})
+	return a.cache
 }
 
 type welcome struct {
@@ -168,8 +215,22 @@ func httpClient(h config.Hub) *http.Client {
 	return &http.Client{Transport: transport, Timeout: 0}
 }
 
-// Run connects to the hubs until ctx is cancelled.
+// Run keeps a connection to every hub until ctx is cancelled.
 func (a *Agent) Run(ctx context.Context) {
+	var wg sync.WaitGroup
+	for _, h := range a.Config.Hubs {
+		wg.Add(1)
+		go func(h config.Hub) {
+			defer wg.Done()
+			a.runHub(ctx, h)
+		}(h)
+	}
+	wg.Wait()
+}
+
+// runHub connects to one hub, reconnecting with backoff, independently of
+// the other hubs.
+func (a *Agent) runHub(ctx context.Context, h config.Hub) {
 	minB, maxB := a.MinBackoff, a.MaxBackoff
 	if minB == 0 {
 		minB = 2 * time.Second
@@ -177,32 +238,21 @@ func (a *Agent) Run(ctx context.Context) {
 	if maxB == 0 {
 		maxB = 60 * time.Second
 	}
+	l := &link{}
 	backoff := minB
 	for ctx.Err() == nil {
-		returning := false
-		for i, h := range a.Config.Hubs {
-			started := time.Now()
-			err := a.session(ctx, h, a.Config.Hubs[:i])
-			if ctx.Err() != nil {
-				return
-			}
-			if errors.Is(err, errReturn) {
-				a.Log.Info("moving back to an earlier hub", "from", h.URL)
-				returning = true
-				break
-			}
-			a.markOffline(time.Now())
-			a.Log.Warn("hub connection ended", "hub", h.URL, "error", err)
-			if time.Since(started) > time.Minute {
-				backoff = minB
-			}
+		started := time.Now()
+		err := a.session(ctx, h, l)
+		if ctx.Err() != nil {
+			return
 		}
-		if returning {
+		l.markOffline(time.Now(), a.NetCheck)
+		a.Log.Warn("hub connection ended", "hub", h.URL, "error", err)
+		if time.Since(started) > time.Minute {
 			backoff = minB
-			continue
 		}
 		wait := backoff/2 + rand.N(backoff/2+1)
-		a.Log.Info("retrying hubs", "in", wait.Round(time.Millisecond))
+		a.Log.Info("retrying hub", "hub", h.URL, "in", wait.Round(time.Millisecond))
 		select {
 		case <-ctx.Done():
 			return
@@ -212,63 +262,10 @@ func (a *Agent) Run(ctx context.Context) {
 	}
 }
 
-// reachable reports whether a hub completes a TLS handshake with its pinned
-// certificate. Nothing is sent, so the agent key stays with the agent.
-func reachable(ctx context.Context, h config.Hub) bool {
-	u, err := url.Parse(h.URL)
-	if err != nil || u.Host == "" {
-		return false
-	}
-	host := u.Host
-	if u.Port() == "" {
-		host = net.JoinHostPort(u.Hostname(), "443")
-	}
-	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
-	if h.Fingerprint != "" {
-		cfg.InsecureSkipVerify = true //nolint:gosec // replaced by the fingerprint pin
-		cfg.VerifyConnection = VerifyFingerprint(h.Fingerprint)
-	}
-	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 5 * time.Second}, Config: cfg}
-	dctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	conn, err := d.DialContext(dctx, "tcp", host)
-	if err != nil {
-		return false
-	}
-	conn.Close()
-	return true
-}
-
-// watchEarlier checks the earlier hubs until one answers, then reports it.
-func (a *Agent) watchEarlier(ctx context.Context, earlier []config.Hub, found chan<- struct{}) {
-	every := a.ReturnCheck
-	if every <= 0 {
-		every = returnCheckEvery
-	}
-	t := time.NewTicker(every)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			for _, h := range earlier {
-				if reachable(ctx, h) {
-					select {
-					case found <- struct{}{}:
-					default:
-					}
-					return
-				}
-			}
-		}
-	}
-}
-
-func (a *Agent) session(ctx context.Context, h config.Hub, earlier []config.Hub) error {
+func (a *Agent) session(ctx context.Context, h config.Hub, l *link) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-
+	data := a.shared()
 	dialCtx, dialCancel := context.WithTimeout(ctx, 15*time.Second)
 	conn, _, err := websocket.Dial(dialCtx, h.URL+path, &websocket.DialOptions{
 		HTTPClient: httpClient(h),
@@ -292,12 +289,7 @@ func (a *Agent) session(ctx context.Context, h config.Hub, earlier []config.Hub)
 		return fmt.Errorf("unexpected first message %q", w.Type)
 	}
 	a.Log.Info("connected to hub", "hub", h.URL, "name", w.HubName, "role", w.Role, "term", w.Term)
-	a.markOnline(time.Now())
-
-	backAgain := make(chan struct{}, 1)
-	if len(earlier) > 0 {
-		go a.watchEarlier(ctx, earlier, backAgain)
-	}
+	l.markOnline(time.Now())
 
 	interval := a.Config.Interval
 	if w.Interval >= 2 && w.Interval <= 3600 && a.Config.Interval == 10*time.Second {
@@ -330,11 +322,11 @@ func (a *Agent) session(ctx context.Context, h config.Hub, earlier []config.Hub)
 	}); err != nil {
 		return fmt.Errorf("hello: %w", err)
 	}
-	if len(a.pending) > 0 {
-		if err := send(map[string]any{"type": "outage_report", "outages": a.pending}); err != nil {
+	if len(l.pending) > 0 {
+		if err := send(map[string]any{"type": "outage_report", "outages": l.pending}); err != nil {
 			return fmt.Errorf("outage report: %w", err)
 		}
-		a.pending = nil
+		l.pending = nil
 	}
 
 	var metricsTick <-chan time.Time
@@ -348,7 +340,7 @@ func (a *Agent) session(ctx context.Context, h config.Hub, earlier []config.Hub)
 		defer mt.Stop()
 		metricsTick = mt.C
 		sendMetrics = func() error {
-			m := a.Metrics.Collect(ctx)
+			m := data.collectMetrics(ctx)
 			if err := send(m); err != nil {
 				return fmt.Errorf("metrics: %w", err)
 			}
@@ -364,7 +356,7 @@ func (a *Agent) session(ctx context.Context, h config.Hub, earlier []config.Hub)
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
 	for {
-		snap := a.Source.Collect(ctx)
+		snap := data.snapshot(ctx)
 		fp := snapshot.Fingerprint(snap)
 		now := time.Now()
 		switch {
@@ -379,7 +371,7 @@ func (a *Agent) session(ctx context.Context, h config.Hub, earlier []config.Hub)
 			}
 			lastSent = now
 		}
-		if err := a.wait(ctx, conn, readErr, backAgain, metricsTick, tick.C, sendMetrics); err != nil {
+		if err := a.wait(ctx, conn, readErr, metricsTick, tick.C, sendMetrics); err != nil {
 			return err
 		}
 	}
@@ -387,16 +379,13 @@ func (a *Agent) session(ctx context.Context, h config.Hub, earlier []config.Hub)
 
 // wait blocks until the next snapshot is due, sending metrics as they fall
 // due in the meantime.
-func (a *Agent) wait(ctx context.Context, conn *websocket.Conn, readErr <-chan error, backAgain <-chan struct{},
+func (a *Agent) wait(ctx context.Context, conn *websocket.Conn, readErr <-chan error,
 	metricsTick, snapshotTick <-chan time.Time, sendMetrics func() error) error {
 	for {
 		select {
 		case <-ctx.Done():
 			conn.Close(websocket.StatusGoingAway, "agent stopping")
 			return ctx.Err()
-		case <-backAgain:
-			conn.Close(websocket.StatusNormalClosure, "moving back to an earlier hub")
-			return errReturn
 		case err := <-readErr:
 			return fmt.Errorf("read: %w", err)
 		case <-metricsTick:

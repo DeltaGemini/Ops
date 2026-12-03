@@ -17,8 +17,8 @@ from .themes import DEFAULT_THEME
 
 
 def peer_status(state: HubState, now: float | None = None) -> list[dict[str, Any]]:
-    """Primary: the standby hubs allowed to copy the database, and whether
-    they still do."""
+    """Primary: the standby hubs allowed to check in, whether they still do,
+    and whether their copy of the setup is current."""
     now = time.time() if now is None else now
     out = []
     for p in state.db.list_peers():
@@ -28,7 +28,8 @@ def peer_status(state: HubState, now: float | None = None) -> list[dict[str, Any
             {
                 "name": p["info"].get("hub_name") or p["name"],
                 "peer": p["name"],
-                "last_copy_at": seen,
+                "last_checkin_at": seen,
+                "in_sync": bool(p["info"].get("in_sync")),
                 "interval": interval,
                 "online": seen is not None and now - seen < peer_timeout(interval, state.settings.offline_after),
             }
@@ -153,14 +154,14 @@ def build_alerts(nodes: list[dict[str, Any]], hub: dict[str, Any] | None = None)
                 "kind": "primary_unreachable",
                 "severity": "critical",
                 "node": primary.get("name") or "primary",
-                "since": primary.get("last_copy_at"),
+                "since": primary.get("last_checkin_at"),
                 "error": primary.get("error"),
             }
         )
     for p in hub.get("standbys") or []:
-        if p["last_copy_at"] is not None and not p["online"]:
+        if p["last_checkin_at"] is not None and not p["online"]:
             alerts.append(
-                {"kind": "standby_offline", "severity": "warning", "node": p["name"], "since": p["last_copy_at"]}
+                {"kind": "standby_offline", "severity": "warning", "node": p["name"], "since": p["last_checkin_at"]}
             )
     for n in nodes:
         if not n["online"]:

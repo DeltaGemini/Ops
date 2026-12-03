@@ -26,9 +26,8 @@ class HubState:
     # node name → live WebSocket of its agent
     connections: dict[str, Any] = field(default_factory=dict)
     widgets: Any = None  # WidgetPoller, set in create()
-    # Standby only: what agents told this hub directly, kept apart from the
-    # copy of the primary's database, and the task that makes that copy.
-    local: Database | None = None
+    # Standby only: the task that checks in with the primary and copies its
+    # setup.
     replicator: Any = None
 
     @classmethod
@@ -49,27 +48,14 @@ class HubState:
 
         state.widgets = WidgetPoller(state)
         if settings.role == "standby":
-            from .replication import Replicator, remove_stale_parts
+            from .replication import Replicator
 
-            remove_stale_parts(settings.data_dir)
-            state.local = Database(settings.local_db_path)
             state.replicator = Replicator(state)
         return state
-
-    def writers(self, node: str) -> list[Database]:
-        """Databases that record what a node's agent reports: the served one,
-        plus on a standby the local one, which survives each fresh copy."""
-        if self.local is None:
-            return [self.db]
-        self.local.ensure_node(node)
-        return [self.db, self.local]
 
     def is_online(self, name: str, last_seen: float | None, now: float | None = None) -> bool:
         if name in self.connections:
             return True
         now = time.time() if now is None else now
         limit = self.settings.offline_after
-        if self.replicator is not None:
-            # A standby's copy of last_seen can be one copy interval old.
-            limit += self.settings.replica_interval
         return last_seen is not None and now - last_seen < limit

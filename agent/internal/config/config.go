@@ -97,7 +97,7 @@ func Load(getenv func(string) string) (*Config, error) {
 	urls := split(getenv("OPS_HUB_URLS"))
 	fps := split(strings.ToLower(getenv("OPS_HUB_FINGERPRINTS")))
 	if len(urls) == 0 {
-		return nil, errors.New("OPS_HUB_URLS is required (comma-separated, primary first)")
+		return nil, errors.New("OPS_HUB_URLS is required (comma-separated; the agent reports to every hub listed)")
 	}
 	for i, raw := range urls {
 		u, err := url.Parse(raw)

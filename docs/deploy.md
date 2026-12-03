@@ -247,10 +247,17 @@ not. Credentials are stored encrypted and never shown again.
 ## 7. Standby hub (optional)
 
 A second hub on another node keeps the dashboard up when the primary's node
-is down. It copies the primary's database about once a minute, serves the
-same dashboard read-only, and accepts agents that fall back to it. It never
-takes over by itself (manual takeover arrives with the executor, in a later
-version).
+is down. Agents report to both hubs at once, so each has the live state and
+keeps its own history. The standby copies only the **setup** from the
+primary: layout, links and theme, node registrations and chart settings,
+and widget settings. Changes are made on the primary; the standby's
+dashboard is read-only. It never takes over by itself (manual takeover
+arrives with the executor, in a later version).
+
+Every `OPS_PEER_INTERVAL` seconds (60 by default) the standby checks in
+with the primary. The check-in tells each hub the other is alive and
+carries a version of the primary's setup; the standby fetches the setup
+when that version changes, and at least once a day.
 
 **On the primary**, register the standby. The key is printed once:
 
@@ -260,7 +267,7 @@ docker exec ops-hub ops-hub add-peer hub-b
 
 Store the **peer key** in a file on the standby node, readable only by uid
 10001, and give the standby the **same widget secrets key file** as the
-primary, so it can use the service credentials in the copy:
+primary, so it can use the service credentials in the copied setup:
 
 ```bash
 sudo install -d -m 0750 /srv/ops-secrets
@@ -276,7 +283,7 @@ way (same owner and mode).
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.2.0
+    image: ghcr.io/OWNER/ops-hub:0.3
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -287,6 +294,10 @@ services:
       OPS_PEER_KEY_FILE: /run/secrets/peer_key
       OPS_ADMIN_PASSWORD_FILE: /run/secrets/admin_password
       OPS_SECRET_KEY_FILE: /run/secrets/widget_secrets_key
+      # Optional: the same ntfy settings as the primary, so the standby can
+      # alert while the primary is unreachable.
+      # OPS_NTFY_URL: https://ntfy.example.internal
+      # OPS_NTFY_TOPIC: ops-alerts
     ports:
       - "8080:8080"
       - "8443:8443"
@@ -299,28 +310,30 @@ volumes:
   ops-hub-data:
 ```
 
-Check it copied: `docker logs ops-hub` shows the standby starting, and the
-standby's dashboard says "It mirrors hub-a … (last copy just now)".
+Check it: `docker logs ops-hub` shows "copied the setup from hub-a", and the
+standby's dashboard says it "copies its setup from hub-a (last copy just
+now)".
 
-**Agents:** list both hubs, primary first, with both fingerprints in the
-same order. Get the standby's with `docker exec ops-hub ops-hub fingerprint`
-on the standby.
+**Agents:** list both hubs, with both fingerprints in the same order. Get
+the standby's with `docker exec ops-hub ops-hub fingerprint` on the
+standby. The agent reports to every hub listed, each over its own
+connection.
 
 ```yaml
       OPS_HUB_URLS: wss://192.0.2.10:8443,wss://192.0.2.11:8443
       OPS_HUB_FINGERPRINTS: sha256:CHANGE_ME_PRIMARY,sha256:CHANGE_ME_STANDBY
 ```
 
-An agent that can't reach the primary connects to the standby within
-seconds, and moves back within about a minute of the primary answering
-again. While the primary is down, the standby shows a red banner, records
-the outage and, if ntfy is configured, sends one alert. The primary likewise
-alerts if the standby stops copying.
+**Alerts:** the primary sends them. The standby records outages too, but
+only sends alerts while it can't reach the primary: then it says so once,
+and covers node alerts until the primary is back. The primary likewise
+alerts if the standby stops checking in. If both hubs lose sight of each
+other but both still run, both send alerts for that time.
 
-**Cost:** each copy is the whole database, compressed: about 3 MB for three
-nodes with full history (around 4 GB a day of LAN traffic at the default
-interval), and well under a second of CPU on a Raspberry Pi 4. Raise
-`OPS_REPLICA_INTERVAL` to copy less often.
+**Cost:** a check-in is a few hundred bytes; the setup is a few kB and is
+fetched only when it changes or once a day. Each agent sends its reports
+twice, once per hub. Each hub keeps its own history, so on each node the
+database grows as it did with one hub.
 
 ## Node management
 
@@ -329,13 +342,13 @@ docker exec ops-hub ops-hub list-nodes
 docker exec ops-hub ops-hub rotate-key node-a   # issue a new key, old one stops working
 docker exec ops-hub ops-hub remove-node node-a
 docker exec ops-hub ops-hub fingerprint
-docker exec ops-hub ops-hub add-peer hub-b          # let a standby copy the database
+docker exec ops-hub ops-hub add-peer hub-b          # let a standby check in and copy the setup
 docker exec ops-hub ops-hub rotate-peer-key hub-b
 docker exec ops-hub ops-hub remove-peer hub-b
 ```
 
-Run these on the primary. On a standby they are refused: its database is a
-copy and would be replaced within a minute.
+Run these on the primary. On a standby they are refused: its setup is
+copied from the primary and would be replaced at the next copy.
 
 ## Configuration reference
 
@@ -360,13 +373,13 @@ Hub:
 | `OPS_PRIMARY_URL` | – | standby only: the primary's agent endpoint, `https://HOST:8443` |
 | `OPS_PRIMARY_FINGERPRINT` | – | standby only: the primary's `sha256:` fingerprint |
 | `OPS_PEER_KEY_FILE` | – | standby only: file holding the key from `ops-hub add-peer` |
-| `OPS_REPLICA_INTERVAL` | `60` | standby only: seconds between copies (15 to 3600) |
+| `OPS_PEER_INTERVAL` | `60` | standby only: seconds between check-ins with the primary (15 to 3600) |
 
 Agent:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OPS_HUB_URLS` | – | hubs to connect to, primary first, comma-separated; the agent moves back to an earlier hub as soon as it answers |
+| `OPS_HUB_URLS` | – | hubs to report to, comma-separated; the agent reports to every hub listed at once |
 | `OPS_HUB_FINGERPRINTS` | – | each hub's `sha256:` fingerprint, same order |
 | `OPS_AGENT_KEY_FILE` | – | file holding this node's key |
 | `OPS_NODE_NAME` | – | informational; the hub identifies nodes by key |

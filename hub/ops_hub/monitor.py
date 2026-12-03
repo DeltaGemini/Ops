@@ -2,11 +2,12 @@
 """Background checks: node and hub outages, temperature alerts and
 history upkeep.
 
-The primary records node outages and sends the alerts. The two hubs also
-watch each other: the primary notices when the standby stops copying its
-database, and the standby notices when it can no longer reach the primary.
-That last one is the only alert a standby sends, because the primary can't.
-Hub outages are recorded under the name "hub:NAME".
+Every hub hears from every agent, so each records node outages as it sees
+them. Alerts come from the primary. The two hubs also watch each other: the
+primary notices when the standby stops checking in, and the standby notices
+when it can no longer reach the primary. While the primary is unreachable,
+the standby sends the alerts instead, since nobody else can. Hub outages
+are recorded under the name "hub:NAME".
 """
 
 from __future__ import annotations
@@ -51,44 +52,47 @@ class Monitor:
     last_maintained: float = 0.0
     hot: set[str] = field(default_factory=set)
 
+    def sends_alerts(self, now: float | None = None) -> bool:
+        """The primary always; a standby only while the primary is unreachable."""
+        rep = self.state.replicator
+        return self.state.settings.writable or (rep is not None and not rep.reachable(now))
+
     async def alert(self, title: str, message: str, priority: str, tags: list[str], from_standby: bool = False) -> None:
-        if not self.state.settings.writable and not from_standby:
+        if not from_standby and not self.sends_alerts():
             return
         await self.state.notifier.send(title, message, priority, tags)
 
     async def tick(self, now: float | None = None) -> None:
         now = time.time() if now is None else now
         if self.state.settings.writable:
-            await self.check_outages(now)
             await self.check_peers(now)
-            await self.check_temperatures()
         else:
             await self.check_primary(now)
+        await self.check_outages(now)
+        await self.check_temperatures()
         if now - self.last_maintained >= MAINTAIN_EVERY:
             await asyncio.to_thread(maintain, self.state.db, now)
-            if self.state.local is not None:
-                await asyncio.to_thread(maintain, self.state.local, now)
             self.last_maintained = now
 
     async def check_peers(self, now: float) -> None:
-        """Primary: a standby that stops copying the database is down."""
+        """Primary: a standby that stops checking in is down."""
         db, settings = self.state.db, self.state.settings
         if now - self.started_at < settings.offline_after + RECONNECT_ALLOWANCE:
             return
         open_ = db.open_outages()
         for peer in db.list_peers():
             if peer["last_seen"] is None:
-                continue  # never copied yet: nothing to miss
+                continue  # never checked in yet: nothing to miss
             name = f"hub:{peer['name']}"
             interval = peer["info"].get("interval") or 60
             online = now - peer["last_seen"] < peer_timeout(interval, settings.offline_after)
             current = open_.get(name)
             if not online and current is None:
                 db.open_outage(name, peer["last_seen"])
-                log.warning("standby hub %s stopped copying (last %s ago)", peer["name"], duration(now - peer["last_seen"]))
+                log.warning("standby hub %s stopped checking in (last %s ago)", peer["name"], duration(now - peer["last_seen"]))
                 await self.alert(
                     f"Standby hub {peer['name']} is offline",
-                    f"No database copy for {duration(now - peer['last_seen'])}.",
+                    f"No check-in for {duration(now - peer['last_seen'])}.",
                     "default",
                     ["orange_circle"],
                 )
@@ -99,37 +103,27 @@ class Monitor:
                 await self.alert(f"Standby hub {peer['name']} is back", f"Offline for {lasted}.", "low", ["green_circle"])
 
     async def check_primary(self, now: float) -> None:
-        """Standby: record (and alert) when the primary can't be reached.
-
-        Kept in the local database, so it survives each fresh copy; the next
-        copy merges it into what the standby serves."""
-        rep, local = self.state.replicator, self.state.local
-        if rep is None or local is None:
+        """Standby: record (and alert) when the primary can't be reached."""
+        rep, db = self.state.replicator, self.state.db
+        if rep is None:
             return
         name = f"hub:{rep.primary_name or 'primary'}"
-        current = next(
-            (o for n, o in local.open_outages().items() if n.startswith("hub:")),
-            None,
-        )
+        current = next((o for n, o in db.open_outages().items() if n.startswith("hub:")), None)
         reachable = rep.reachable(now)
         if not reachable and current is None:
             since = rep.last_ok or rep.started_at
-            local.open_outage(name, since)
-            self.state.db.open_outage(name, since)  # show it now, before the next copy
+            db.open_outage(name, since)
             log.warning("primary hub unreachable for %s: %s", duration(now - since), rep.error)
             await self.alert(
                 f"Primary hub {rep.primary_name or ''} is unreachable".replace("  ", " "),
-                f"The standby has had no copy for {duration(now - since)}. Nothing can be changed until it's back."
-                + (f" Last error: {rep.error}" if rep.error else ""),
+                f"No contact for {duration(now - since)}. The standby still shows live data and sends alerts; "
+                "changes wait until the primary is back." + (f" Last error: {rep.error}" if rep.error else ""),
                 "high",
                 ["red_circle"],
                 from_standby=True,
             )
         elif reachable and current is not None and rep.last_ok and rep.last_ok > current["started_at"]:
-            local.close_outage(current["id"], now)
-            served = self.state.db.open_outages().get(current["node"])
-            if served is not None:
-                self.state.db.close_outage(served["id"], now)
+            db.close_outage(current["id"], now)
             lasted = duration(now - current["started_at"])
             log.info("primary hub reachable again after %s", lasted)
             await self.alert(

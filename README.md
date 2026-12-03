@@ -6,7 +6,7 @@ A self-hosted homelab dashboard, update manager and security audit in one tool.
 > the dashboard with drag-and-drop layout, node health (metrics from Glances
 > and custom sources, temperature and fan charts with history, outage
 > history), ntfy alerts, the first service widgets and a read-only standby
-> hub with agent fallback work. Update management, manual takeover and the
+> hub that agents report to alongside the primary work. Update management, manual takeover and the
 > security audit come in later phases. See [`docs/deploy.md`](docs/deploy.md)
 > to try it.
 
@@ -29,7 +29,7 @@ A self-hosted homelab dashboard, update manager and security audit in one tool.
 | Component | Runs on | Role |
 |---|---|---|
 | Primary hub | one node | Web UI, API, SQLite storage, update checks. The only hub that sends changes. |
-| Standby hub | another node | Read-only mirror of the primary, with manual takeover. Also runs the image scanner. |
+| Standby hub | another node | Gets live data from the agents too and copies its setup from the primary; read-only, with manual takeover. Also runs the image scanner. |
 | Agent | every node | Read-only. Reports containers, images, metrics and host findings. Connects out to the hub; opens no ports. |
 | Executor | nodes with containers | Runs a short allowlist of signed commands (pull, redeploy, roll back) through the deploy backend. |
 

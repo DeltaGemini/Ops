@@ -7,12 +7,12 @@
     ops-hub rotate-key NAME
     ops-hub remove-node NAME
     ops-hub fingerprint
-    ops-hub add-peer NAME        (on the primary: let a standby copy the database)
+    ops-hub add-peer NAME        (on the primary: let a standby check in and copy the setup)
     ops-hub rotate-peer-key NAME
     ops-hub remove-peer NAME
 
-Node and peer keys are printed once and stored only as a hash. On a standby,
-manage nodes on the primary: the standby's database is a copy.
+Node and peer keys are printed once and stored only as a hash. Manage nodes
+on the primary: the standby copies its setup (nodes included) from there.
 """
 
 from __future__ import annotations
@@ -45,8 +45,8 @@ def _primary_only(settings: Settings) -> bool:
     if settings.writable:
         return True
     print(
-        "This hub is the standby; its database is a copy of the primary's and is replaced every "
-        f"{settings.replica_interval} s. Run this on the primary hub.",
+        "This hub is the standby; it copies its setup, nodes included, from the primary. "
+        "Run this on the primary hub.",
         file=sys.stderr,
     )
     return False
@@ -98,7 +98,7 @@ def cmd_remove_peer(settings: Settings, args: argparse.Namespace) -> int:
     if not Database(settings.db_path).remove_peer(args.name):
         print(f"No peer called {args.name!r}.", file=sys.stderr)
         return 1
-    print(f"Removed peer {args.name!r}. It can no longer copy the database.")
+    print(f"Removed peer {args.name!r}. It can no longer check in or copy the setup.")
     return 0
 
 
@@ -164,7 +164,7 @@ def cmd_list_nodes(settings: Settings, args: argparse.Namespace) -> int:
         print(f"{row.name:<24} last seen {seen:<20} address {row.address or '-'}")
     for peer in db.list_peers():
         seen = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(peer["last_seen"])) if peer["last_seen"] else "never"
-        print(f"{'peer ' + peer['name']:<24} last copy {seen:<20}")
+        print(f"{'peer ' + peer['name']:<24} last check-in {seen:<20}")
     return 0
 
 
@@ -193,8 +193,8 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
         log.info("ntfy is not configured: alerts are shown on the dashboard only")
     if state.replicator is not None:
         log.info(
-            "standby: copying the primary's database from %s every %d s",
-            settings.primary_url, settings.replica_interval,
+            "standby: checking in with the primary at %s every %d s; the setup is copied when it changes",
+            settings.primary_url, settings.peer_interval,
         )
     log.info(
         "starting %s hub %r: web on %s:%d, agents on %s:%d (TLS, %s)",
@@ -248,11 +248,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("name")
     sub.add_parser("list-nodes", help="list nodes")
     sub.add_parser("fingerprint", help="print the agent endpoint's certificate fingerprint")
-    p = sub.add_parser("add-peer", help="let a standby hub copy this hub's database; prints its key")
+    p = sub.add_parser("add-peer", help="let a standby hub check in and copy this hub's setup; prints its key")
     p.add_argument("name")
     p = sub.add_parser("rotate-peer-key", help="issue a new key for a standby hub")
     p.add_argument("name")
-    p = sub.add_parser("remove-peer", help="stop a standby hub copying this hub's database")
+    p = sub.add_parser("remove-peer", help="stop a standby hub checking in and copying this hub's setup")
     p.add_argument("name")
     args = parser.parse_args(argv)
 

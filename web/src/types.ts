@@ -1,22 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Shapes returned by the hub API (/api/v1).
 
-/** On a standby: how copying the primary's database is going. */
+/** On a standby: check-ins with the primary, and copies of its setup. */
 export interface PrimaryStatus {
   name: string | null;
   url: string | null;
-  last_copy_at: number | null;
+  last_checkin_at: number | null;
   last_attempt_at: number | null;
+  last_setup_at: number | null;
   error: string | null;
   interval: number;
   reachable: boolean;
 }
 
-/** On a primary: a standby allowed to copy the database. */
+/** On a primary: a standby allowed to check in and copy the setup. */
 export interface StandbyStatus {
   name: string;
   peer: string;
-  last_copy_at: number | null;
+  last_checkin_at: number | null;
+  /** Its copy of the setup matched this hub's at its last check-in. */
+  in_sync: boolean;
   interval: number;
   online: boolean;
 }

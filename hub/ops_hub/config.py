@@ -49,7 +49,8 @@ class Settings:
     primary_url: str | None = None
     primary_fingerprint: str | None = None
     peer_key_file: Path | None = None
-    replica_interval: int = 60
+    # Standby: seconds between check-ins with the primary.
+    peer_interval: int = 60
 
     @property
     def secret_key_path(self) -> Path:
@@ -58,11 +59,6 @@ class Settings:
     @property
     def db_path(self) -> Path:
         return self.data_dir / "ops.db"
-
-    @property
-    def local_db_path(self) -> Path:
-        """Standby only: what agents told this hub directly."""
-        return self.data_dir / "local.db"
 
     @property
     def writable(self) -> bool:
@@ -82,9 +78,9 @@ class Settings:
         primary_url = env.get("OPS_PRIMARY_URL", "").strip().rstrip("/") or None
         primary_fp = env.get("OPS_PRIMARY_FINGERPRINT", "").strip().lower() or None
         peer_key_file = path("OPS_PEER_KEY_FILE")
-        interval = env.get("OPS_REPLICA_INTERVAL", "60").strip()
+        interval = env.get("OPS_PEER_INTERVAL", "60").strip()
         if not interval.isdigit() or not 15 <= int(interval) <= 3600:
-            raise ConfigError(f"OPS_REPLICA_INTERVAL must be whole seconds between 15 and 3600, got {interval!r}")
+            raise ConfigError(f"OPS_PEER_INTERVAL must be whole seconds between 15 and 3600, got {interval!r}")
         if role == "standby":
             missing = [
                 n
@@ -121,7 +117,7 @@ class Settings:
             primary_url=primary_url,
             primary_fingerprint=primary_fp,
             peer_key_file=peer_key_file,
-            replica_interval=int(interval),
+            peer_interval=int(interval),
         )
 
 

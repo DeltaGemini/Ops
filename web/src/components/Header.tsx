@@ -117,13 +117,20 @@ function hubTitle(hub: HubInfo): string {
   const parts = [`Term ${hub.term}`, `version ${hub.version}`];
   if (hub.primary) {
     parts.push(
-      hub.primary.last_copy_at
-        ? `last copy from ${hub.primary.name ?? "the primary"} ${ago(hub.primary.last_copy_at)}`
-        : "no copy from the primary yet",
+      hub.primary.last_setup_at
+        ? `setup copied from ${hub.primary.name ?? "the primary"} ${ago(hub.primary.last_setup_at)}`
+        : "setup not copied from the primary yet",
     );
   }
   for (const s of hub.standbys ?? []) {
-    parts.push(`standby ${s.name}: ${s.online ? "copying" : s.last_copy_at ? `no copy since ${ago(s.last_copy_at)}` : "never copied"}`);
+    const state = s.online
+      ? s.in_sync
+        ? "checking in, setup current"
+        : "checking in, copying the setup"
+      : s.last_checkin_at
+        ? `no check-in since ${ago(s.last_checkin_at)}`
+        : "never checked in";
+    parts.push(`standby ${s.name}: ${state}`);
   }
   return parts.join(" · ");
 }

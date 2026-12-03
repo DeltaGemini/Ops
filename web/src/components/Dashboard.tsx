@@ -541,8 +541,8 @@ function SortableTile({ item, layout, editing, hidden, writable, onToggleHidden,
   );
 }
 
-/** What the other hub is doing: on a standby, the primary it copies; on a
- * primary, any standby that has stopped copying. */
+/** What the other hub is doing: on a standby, the primary it takes its
+ * setup from; on a primary, any standby that has stopped checking in. */
 function HubBanners({ hub }: { hub: DashboardData["hub"] }) {
   const p = hub.primary;
   if (p) {
@@ -551,16 +551,16 @@ function HubBanners({ hub }: { hub: DashboardData["hub"] }) {
       return (
         <div className="banner" data-tone="critical" role="status">
           This standby can't reach {primaryName}
-          {p.last_copy_at ? ` (last copy ${ago(p.last_copy_at)})` : ""}. It shows what agents report to it directly. Nothing can
-          be changed until {primaryName} is back.
+          {p.last_checkin_at ? ` (last check-in ${ago(p.last_checkin_at)})` : ""}. It still shows live data from the agents and
+          sends alerts, if ntfy is set up. Changes wait until {primaryName} is back.
           {p.error && <span className="banner-detail">{p.error}</span>}
         </div>
       );
     }
     return (
       <div className="banner" data-tone="warning" role="status">
-        This is the standby hub. It mirrors {primaryName} and is read-only
-        {p.last_copy_at ? ` (last copy ${ago(p.last_copy_at)})` : " (waiting for the first copy)"}. Make changes on{" "}
+        This is the standby hub. It shows live data from the agents and copies its setup from {primaryName}
+        {p.last_setup_at ? ` (last copy ${ago(p.last_setup_at)})` : " (waiting for the first copy)"}. Make changes on{" "}
         {primaryName}.
       </div>
     );
@@ -568,18 +568,18 @@ function HubBanners({ hub }: { hub: DashboardData["hub"] }) {
   if (!hub.writable) {
     return (
       <div className="banner" data-tone="warning" role="status">
-        This is the standby hub. It mirrors the primary and is read-only.
+        This is the standby hub. It shows live data from the agents; make changes on the primary.
       </div>
     );
   }
   return (
     <>
       {(hub.standbys ?? [])
-        .filter((s) => s.last_copy_at !== null && !s.online)
+        .filter((s) => s.last_checkin_at !== null && !s.online)
         .map((s) => (
           <div key={s.peer} className="banner" data-tone="warning" role="status">
-            Standby hub {s.name} hasn't copied this hub's database since {ago(s.last_copy_at)}. If this hub fails, the
-            standby's view will be out of date.
+            Standby hub {s.name} hasn't checked in since {ago(s.last_checkin_at)}. If this hub fails, nothing takes
+            over its alerts.
           </div>
         ))}
     </>

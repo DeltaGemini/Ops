@@ -48,10 +48,11 @@ Runs on every node. **Read-only**: it never changes anything on the node.
 - **Host commands run:** none.
 - **Runs as:** a non-root user (uid 65532 in the image).
 - **Listening ports:** none. The agent only connects out to a hub.
-- **Hub fallback:** hubs are tried in the order listed in `OPS_HUB_URLS`.
-  While connected to a later one (the standby), the agent opens a TLS
-  connection to each earlier hub once a minute, checks its pinned
-  certificate, sends nothing and closes it; when one answers, it moves back.
+- **Several hubs:** the agent opens one outgoing connection to every hub
+  listed in `OPS_HUB_URLS` (with the matching fingerprint in
+  `OPS_HUB_FINGERPRINTS`) and sends each the same reports. It collects once
+  and shares the result, so a second hub does not double the reads of
+  Docker or the host.
 
 ## Executor
 
@@ -71,7 +72,8 @@ service.
     LAN or a VPN; put a TLS reverse proxy in front if you need HTTPS.
   - agent endpoint: `8443/tcp`, TLS with a self-signed certificate that
     agents pin by fingerprint (`OPS_AGENT_LISTEN`). It serves only
-    `/agent/v1/connect` and, on the primary, `/peer/v1/replica` (below).
+    `/agent/v1/connect` and, on the primary, `/peer/v1/checkin` and
+    `/peer/v1/setup` (below).
 - **Docker socket and root:** none. The hub never touches Docker and runs as a
   non-root user (uid 10001 in the image).
 - **Data directory** (`OPS_DATA_DIR`, `/data` in the image):
@@ -79,11 +81,8 @@ service.
     settings, last snapshot and metrics per node, metrics history (every
     sample for 48 hours, 5-minute averages for 30 days), outage history
     (one year), widget settings, registered standby hubs, term number. On a
-    standby this file is the latest copy of the primary's, replaced about
-    once a minute.
-  - `local.db` (standby only): what agents reported to the standby
-    directly, and when it couldn't reach the primary. Merged into each
-    fresh copy, so nothing agents say to the standby is lost.
+    standby, the setup part (see below) is replaced by the primary's copy;
+    live data and history are its own, from what agents report to it.
   - `widget-secrets.key`: the key that encrypts widget credentials (mode
     0600), created on first start unless `OPS_SECRET_KEY_FILE` names a file
     you provide.
@@ -101,22 +100,26 @@ service.
   access token if any (`OPS_NTFY_TOKEN_FILE`, read for each alert, never
   logged), the widget secrets key (`OPS_SECRET_KEY_FILE`) and, on a
   standby, its peer key (`OPS_PEER_KEY_FILE`).
-- **Database copies (primary → standby):** the primary serves
-  `GET /peer/v1/replica` on its agent endpoint to hubs registered with
-  `ops-hub add-peer`, each with its own key. The reply is the **whole
-  database**: everything listed under `ops.db` above, including node key
-  hashes (so the standby can accept agents) and widget credentials, still
-  encrypted (the standby needs the same widget secrets key to use them). It
-  never includes the admin password, the session key, the widget secrets key
-  or the TLS key, which are files outside the database. The copy is made
-  with SQLite's backup API in memory (nothing written to disk), compressed,
-  and at most one request per peer every 10 s is served. A standby never
-  serves copies.
-- **Standby → primary:** every `OPS_REPLICA_INTERVAL` seconds (default 60),
+- **Setup copies (primary → standby):** the primary serves two endpoints on
+  its agent endpoint to hubs registered with `ops-hub add-peer`, each with
+  its own key, at most one request per peer and endpoint every 5 s:
+  - `GET /peer/v1/checkin`: the standby's name, check-in interval and setup
+    version in; the primary's name, version, term and setup version out.
+    The primary records when each standby last checked in.
+  - `GET /peer/v1/setup`: the **setup**: settings (layout, links, theme),
+    node registrations (name, key hash so the standby can accept agents,
+    address, chart settings) and widget settings with their credentials
+    still encrypted (the standby needs the same widget secrets key to use
+    them). No live data, metrics history or outages. It never includes the
+    admin password, the session key, the widget secrets key or the TLS key,
+    which are files outside the database.
+  A standby answers neither.
+- **Standby → primary:** every `OPS_PEER_INTERVAL` seconds (default 60),
   the standby connects to `OPS_PRIMARY_URL`, checks the certificate against
-  `OPS_PRIMARY_FINGERPRINT` **before** sending its key, downloads the copy,
-  checks its integrity and schema, merges its local data in, and swaps it in
-  atomically. It sends nothing else to the primary and never writes to it.
+  `OPS_PRIMARY_FINGERPRINT` **before** sending its key, and checks in. It
+  fetches the setup when the primary's setup version differs from its own,
+  and at least once a day, then applies it in one transaction. It sends
+  nothing else to the primary and never writes to it.
 - **Service widgets:** every minute the hub sends `GET` requests to each
   running, discovered service on an online node, at its discovered address
   or the address set on its tile. Without credentials it only checks the
