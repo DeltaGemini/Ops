@@ -50,6 +50,33 @@ class Port(Strict):
     type: Literal["tcp", "udp", "sctp"] = "tcp"
 
 
+class Mount(Strict):
+    type: Short = ""
+    source: Annotated[str, StringConstraints(max_length=300)] = ""
+    destination: Annotated[str, StringConstraints(max_length=300)] = ""
+    rw: bool = False
+
+
+class ContainerConfig(Strict):
+    """The security-relevant part of a container's configuration (never
+    its environment)."""
+
+    privileged: bool = False
+    user: Short = ""
+    read_only_rootfs: bool = False
+    network_mode: Short = ""
+    pid_mode: Short = ""
+    ipc_mode: Short = ""
+    cap_add: list[Short] = Field(default_factory=list, max_length=64)
+    security_opt: list[Short] = Field(default_factory=list, max_length=32)
+    memory: int = 0
+    nano_cpus: int = 0
+    cpu_quota: int = 0
+    pids_limit: int = 0
+    devices: int = 0
+    mounts: list[Mount] = Field(default_factory=list, max_length=40)
+
+
 class Container(Strict):
     id: Annotated[str, StringConstraints(max_length=64)]
     name: Short
@@ -60,6 +87,7 @@ class Container(Strict):
     created: int = 0
     ports: list[Port] = Field(default_factory=list, max_length=64)
     labels: dict[str, str] = Field(default_factory=dict)
+    config: ContainerConfig | None = None
 
     @field_validator("labels", mode="before")
     @classmethod
@@ -297,6 +325,11 @@ class KeysBody(Strict):
 
 class ApplyBody(KeysBody):
     confirm: bool = False
+
+
+class AcceptBody(Strict):
+    id: Annotated[str, StringConstraints(min_length=1, max_length=700)]
+    accepted: bool = True
 
 
 class ConfirmBody(Strict):

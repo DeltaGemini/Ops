@@ -105,3 +105,42 @@ func (c *Client) Containers(ctx context.Context) ([]Container, error) {
 	err := c.get(ctx, "/containers/json?all=1", &out)
 	return out, err
 }
+
+// Mount is one of a container's mounts, from its inspect data.
+type Mount struct {
+	Type        string `json:"Type"`
+	Source      string `json:"Source"`
+	Destination string `json:"Destination"`
+	RW          bool   `json:"RW"`
+}
+
+// Inspect holds only the parts of a container's inspect data that the
+// security checks use. Everything else, notably the environment (which
+// often holds passwords), is never decoded.
+type Inspect struct {
+	Config struct {
+		User string `json:"User"`
+	} `json:"Config"`
+	HostConfig struct {
+		Privileged     bool     `json:"Privileged"`
+		ReadonlyRootfs bool     `json:"ReadonlyRootfs"`
+		NetworkMode    string   `json:"NetworkMode"`
+		PidMode        string   `json:"PidMode"`
+		IpcMode        string   `json:"IpcMode"`
+		CapAdd         []string `json:"CapAdd"`
+		SecurityOpt    []string `json:"SecurityOpt"`
+		Memory         int64    `json:"Memory"`
+		NanoCpus       int64    `json:"NanoCpus"`
+		CpuQuota       int64    `json:"CpuQuota"`
+		PidsLimit      *int64   `json:"PidsLimit"`
+		Devices        []any    `json:"Devices"`
+	} `json:"HostConfig"`
+	Mounts []Mount `json:"Mounts"`
+}
+
+// InspectContainer reads one container's configuration (GET only).
+func (c *Client) InspectContainer(ctx context.Context, id string) (Inspect, error) {
+	var out Inspect
+	err := c.get(ctx, "/containers/"+url.PathEscape(id)+"/json", &out)
+	return out, err
+}

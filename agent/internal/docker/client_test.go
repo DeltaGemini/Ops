@@ -4,6 +4,7 @@ package docker
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -87,5 +88,30 @@ func TestBadHost(t *testing.T) {
 		if _, err := New(h); err == nil {
 			t.Errorf("%q: expected error", h)
 		}
+	}
+}
+
+func TestInspectNeverDecodesTheEnvironment(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/containers/abc/json" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"Config":{"User":"0","Env":["DB_PASSWORD=hunter2"]},
+			"HostConfig":{"Privileged":true,"NetworkMode":"host"},"Mounts":[{"Type":"bind","Source":"/a","Destination":"/b","RW":true}]}`))
+	}))
+	defer srv.Close()
+	c, err := New("tcp://" + strings.TrimPrefix(srv.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := c.InspectContainer(context.Background(), "abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !in.HostConfig.Privileged || in.HostConfig.NetworkMode != "host" || in.Config.User != "0" || len(in.Mounts) != 1 {
+		t.Fatalf("inspect = %+v", in)
+	}
+	if b, _ := json.Marshal(in); strings.Contains(string(b), "hunter2") {
+		t.Fatal("the environment was decoded")
 	}
 }

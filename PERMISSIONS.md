@@ -15,6 +15,8 @@ Runs on every node. **Read-only**: it never changes anything on the node.
   method) to exactly these endpoints:
   - `GET /version`
   - `GET /containers/json?all=1`
+  - `GET /containers/{id}/json` (inspect), once per container and again
+    every 30 minutes, for the security checks
 
   Recommended socket proxy settings: `CONTAINERS=1`, `VERSION=1` (on by
   default), `POST=0`, everything else off. The socket proxy is the only
@@ -23,8 +25,13 @@ Runs on every node. **Read-only**: it never changes anything on the node.
   image id, state, status text, creation time, published ports, and only
   these labels: `com.docker.compose.project`, `com.docker.compose.service`,
   `org.opencontainers.image.source`, `org.opencontainers.image.version`,
-  `org.opencontainers.image.title` and `ops.*`. It never reads environment
-  variables, mounts, commands or logs.
+  `org.opencontainers.image.title` and `ops.*`. For the security checks it
+  also reports, from each container's inspect data: privileged, user,
+  read-only root filesystem, network, PID and IPC mode, added
+  capabilities, security options, memory and CPU limits, PID limit, the
+  number of devices, and its mounts (type, host path, container path,
+  writable). It never reads or sends environment variables (they are not
+  even decoded), commands or logs.
 - **Host metrics**, every 30 s (`OPS_METRICS_INTERVAL`), only with `GET`
   requests to addresses the node's owner configured:
   - **Glances** REST API at `OPS_GLANCES_URL` (default
@@ -277,9 +284,18 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   checked). Nothing is fetched until someone asks. The notes are shown as
   text: HTML in them is dropped, links must be `http(s)`, and images become
   links, so the browser loads nothing from GitHub unless you click a link.
+- **Security findings (container configuration):** worked out on each hub
+  from what the agents already report; nothing extra is fetched or sent.
+  Accepted findings are kept as a setting and copied to a standby with the
+  setup; when each finding was first seen is kept in each hub's database.
+  The hub in control sends one ntfy alert when new findings of medium
+  severity or worse appear (not for accepted ones, and not for what is
+  already there when a hub first runs the checks). Each finding links to
+  Docker's documentation; the browser opens that link only when you click
+  it.
 - **Alerts:** a primary hub posts to ntfy (`OPS_NTFY_URL`, `OPS_NTFY_TOPIC`)
   when a node goes offline for about a minute, comes back, or runs within
-  5 % of its temperature maximum, when its standby stops copying the
+  5 % of its temperature maximum, when new security findings appear, when its standby stops copying the
   database, and when you press "Send a test alert". A standby posts only
   when it can't reach the primary, and when the primary is back.
 - **Login:** one local admin. Sessions are signed, `HttpOnly`,

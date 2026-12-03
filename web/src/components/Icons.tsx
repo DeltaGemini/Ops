@@ -27,6 +27,13 @@ export const UpdatesIcon = () => (
   </Svg>
 );
 
+export const ShieldIcon = () => (
+  <Svg>
+    <path d="M12 3 4.5 6v5.5c0 4.5 3.2 8.2 7.5 9.5 4.3-1.3 7.5-5 7.5-9.5V6L12 3Z" />
+    <path d="m9 12 2 2 4-4" />
+  </Svg>
+);
+
 export const AlertsIcon = () => (
   <Svg>
     <path d="M12 3 2.5 20h19L12 3Z" />

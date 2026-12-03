@@ -1388,3 +1388,100 @@ select {
   padding-left: var(--ops-space-4);
   color: var(--ops-color-text);
 }
+
+/* Security findings (Alerts page) */
+.finding-list {
+  list-style: none;
+  margin: var(--ops-space-3) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--ops-space-2);
+}
+
+.finding {
+  border: var(--ops-border-width) solid var(--ops-color-border);
+  border-left-width: calc(var(--ops-border-width) * 4);
+  border-radius: var(--ops-radius-md);
+  padding: var(--ops-space-2) var(--ops-space-3);
+}
+
+.finding[data-severity="critical"],
+.finding[data-severity="high"] {
+  border-left-color: var(--ops-color-critical);
+}
+
+.finding[data-severity="medium"] {
+  border-left-color: var(--ops-color-warning);
+}
+
+.finding[data-severity="low"] {
+  border-left-color: var(--ops-color-text-muted);
+}
+
+.finding[data-accepted] {
+  opacity: 0.7;
+}
+
+.finding p {
+  margin: var(--ops-space-1) 0;
+}
+
+.finding-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ops-space-2);
+}
+
+.finding-actions {
+  display: flex;
+  gap: var(--ops-space-3);
+}
+
+.severity-badge {
+  font-size: var(--ops-text-xs);
+  border-radius: var(--ops-radius-pill);
+  padding: 0 var(--ops-space-2);
+  color: var(--ops-color-text-muted);
+  background: var(--ops-color-stopped-bg);
+}
+
+.severity-badge[data-severity="critical"],
+.severity-badge[data-severity="high"] {
+  color: var(--ops-color-critical);
+  background: var(--ops-color-critical-bg);
+}
+
+.severity-badge[data-severity="medium"] {
+  color: var(--ops-color-warning);
+  background: var(--ops-color-warning-bg);
+}
+
+.severity-bar {
+  display: flex;
+  gap: var(--ops-space-1);
+  border-radius: var(--ops-radius-sm);
+  overflow: hidden;
+  margin-bottom: var(--ops-space-2);
+  font-size: var(--ops-text-xs);
+}
+
+.severity-bar span {
+  flex-basis: 0;
+  min-width: 2rem;
+  text-align: center;
+  padding: var(--ops-space-1) 0;
+  color: var(--ops-color-text-muted);
+  background: var(--ops-color-stopped-bg);
+}
+
+.severity-bar [data-severity="critical"],
+.severity-bar [data-severity="high"] {
+  color: var(--ops-color-critical);
+  background: var(--ops-color-critical-bg);
+}
+
+.severity-bar [data-severity="medium"] {
+  color: var(--ops-color-warning);
+  background: var(--ops-color-warning-bg);
+}

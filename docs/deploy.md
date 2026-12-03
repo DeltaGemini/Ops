@@ -488,6 +488,25 @@ newer tag, such as a new major version, is still done in your deploy
 backend. Only the primary runs them; a standby keeps the policies for a
 takeover. Ops's own agent and hub always stay manual.
 
+## 10. Security findings
+
+The Alerts page lists security findings for every running container,
+worked out from what the agents report (agents 0.6.0 or later; older agents
+only give the published-ports check):
+
+| Severity | Examples |
+|---|---|
+| High | runs privileged; Docker socket mounted; shares the host's processes; the host's whole filesystem mounted writable; capabilities such as `SYS_ADMIN` |
+| Medium | uses the host's network; security profile off (`seccomp=unconfined`); system folders such as `/etc` mounted writable; `NET_ADMIN`; a socket proxy's socket |
+| Low | runs as root; no memory or CPU limit; ports published on every interface (Docker's own firewall rules skip the host firewall's INPUT chain; filter them in `DOCKER-USER` or bind to one address) |
+
+Each finding says why it matters and links to Docker's documentation.
+**Accept** a finding you've decided to live with: it stays listed, faded,
+and stops alerting. Medium and worse findings count towards the Alerts
+badge and send one ntfy alert when they first appear. The **Security**
+widget (Edit layout → Add Security widget) shows the counts and the worst
+findings on the dashboard.
+
 ## Node management
 
 ```bash

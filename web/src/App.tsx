@@ -103,8 +103,11 @@ export function App() {
         themes={themes}
         theme={data?.theme ?? "dark"}
         onTheme={status === "ready" ? chooseTheme : undefined}
-        alerts={alerts.length}
-        alertsCritical={alerts.some((a) => a.severity === "critical")}
+        alerts={alerts.length + (data?.security?.alerting ?? 0)}
+        alertsCritical={
+          alerts.some((a) => a.severity === "critical") ||
+          (data?.security?.by_severity.critical ?? 0) + (data?.security?.by_severity.high ?? 0) > 0
+        }
         onAlerts={data ? () => go(view === "alerts" ? "dashboard" : "alerts") : undefined}
         alertsOpen={view === "alerts"}
         updates={data?.updates?.waiting ?? 0}

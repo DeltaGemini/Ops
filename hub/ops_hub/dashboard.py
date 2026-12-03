@@ -8,6 +8,7 @@ import time
 from typing import Any
 
 from . import __version__
+from . import audit
 from .control import status as control_status
 from .discovery import container_url, image_repository, service_for
 from .icons import container_icon, node_icon
@@ -207,6 +208,7 @@ def build_dashboard(state: HubState) -> dict[str, Any]:
         "generated_at": time.time(),
         "nodes": nodes,
         "updates": update_summary(state, nodes),
+        "security": audit.dashboard_summary(audit.findings(state, nodes)),
         "alerts": build_alerts(nodes, hub),
         "layout": saved_layout(state),
         "theme": state.db.get_setting("theme") or DEFAULT_THEME,

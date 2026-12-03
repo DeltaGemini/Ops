@@ -11,6 +11,7 @@ from . import metrics as history
 from .dashboard import build_alerts, build_dashboard, build_nodes, hub_info, saved_layout, update_summary
 from .commands import MAX_ITEMS, SELF_REASON, is_self_image, split_key
 from .models import (
+    AcceptBody,
     ApplyBody,
     ConfirmBody,
     KeysBody,
@@ -22,7 +23,7 @@ from .models import (
     ThemeBody,
     WidgetConfigBody,
 )
-from . import control
+from . import audit, control
 from .policies import auto_note, get_policies, policy_for, set_policy
 from .security import SESSION_COOKIE
 from .state import HubState
@@ -305,6 +306,26 @@ def put_update_policy(body: PolicyBody, state: HubState = Depends(get_state)) ->
         raise HTTPException(status.HTTP_409_CONFLICT, SELF_REASON)
     set_policy(state.db, body.key, body.policy)
     return {"key": body.key, "policy": body.policy, "policy_note": auto_note(body.policy, c, c.get("update"))}
+
+
+@router.get("/security/findings", tags=["security"], dependencies=[Depends(require_admin)])
+def security_findings(state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """Security findings, worst first, accepted ones last, with counts."""
+    items = audit.findings(state)
+    return {"summary": audit.summary(items), "items": items}
+
+
+@router.put(
+    "/security/accept",
+    tags=["security"],
+    dependencies=[Depends(require_admin), Depends(require_writable)],
+)
+def accept_finding(body: AcceptBody, state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """Accept a finding (it stays listed but stops alerting), or undo that."""
+    if body.accepted and not any(f["id"] == body.id for f in audit.findings(state)):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such finding")
+    audit.set_accepted(state.db, body.id, body.accepted)
+    return {"id": body.id, "accepted": body.accepted}
 
 
 @router.get("/control", tags=["control"], dependencies=[Depends(require_admin)])

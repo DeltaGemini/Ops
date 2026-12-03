@@ -397,6 +397,7 @@ export interface Dashboard {
   updates?: UpdateSummary;
   layout: Layout;
   theme: string;
+  security?: SecuritySummary;
 }
 
 export interface Theme {
@@ -406,4 +407,33 @@ export interface Theme {
   base?: "light" | "dark";
   swatches: string[];
   tokens?: Record<string, string>;
+}
+
+export type Severity = "critical" | "high" | "medium" | "low";
+
+export interface Finding {
+  id: string;
+  rule: string;
+  severity: Severity;
+  title: string;
+  detail: string;
+  /** Docker documentation on how to fix it. */
+  fix: string | null;
+  node: string;
+  container: string;
+  key: string;
+  accepted: boolean;
+  accepted_at: number | null;
+  first_seen: number | null;
+  node_online: boolean;
+}
+
+export interface SecuritySummary {
+  open: number;
+  accepted: number;
+  by_severity: Record<Severity, number>;
+  /** Open findings of medium severity or worse: what the Alerts badge counts. */
+  alerting: number;
+  /** On the dashboard: the worst open findings, for the Security widget. */
+  top?: Pick<Finding, "id" | "severity" | "title" | "node" | "container">[];
 }
