@@ -219,6 +219,10 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   `redeploy_stack`, and a wait of up to 2 minutes for the agent to report
   the container running and not unhealthy. One command at a time per node.
   A failure or unhealthy result sends an ntfy alert if ntfy is set up.
+  Ops never updates its own agent or hub containers (images named
+  `ops-agent` or `ops-hub`): recreating them would cut the connection or
+  process the update runs through, so those are updated in the deploy
+  backend.
 - **Release notes (either hub, on request):** when you open a container's
   release notes on the Updates page, the hub you're using sends one
   anonymous `GET https://api.github.com/repos/<owner>/<repo>/releases` for
