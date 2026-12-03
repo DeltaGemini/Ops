@@ -157,6 +157,15 @@ service.
   kept in the database too. Nothing is pulled or changed. A container with
   the label `ops.updates=off` is skipped. A standby never contacts
   registries.
+- **Release notes (either hub, on request):** when you open a container's
+  release notes on the Updates page, the hub you're using sends one
+  anonymous `GET https://api.github.com/repos/<owner>/<repo>/releases` for
+  the project named in the image's `org.opencontainers.image.source` label
+  (GitHub projects only), and keeps the answer in memory for an hour. Same
+  limits as the registry checks (15 s timeout, 4 MB cap, certificates
+  checked). Nothing is fetched until someone asks. The notes are shown as
+  text: HTML in them is dropped, links must be `http(s)`, and images become
+  links, so the browser loads nothing from GitHub unless you click a link.
 - **Alerts:** a primary hub posts to ntfy (`OPS_NTFY_URL`, `OPS_NTFY_TOPIC`)
   when a node goes offline for about a minute, comes back, or runs within
   5 % of its temperature maximum, when its standby stops copying the
@@ -188,6 +197,7 @@ _Not built yet (phase 6)._
 | Hub | each discovered service's address on your network | service widgets (reachability, and stats once credentials are set) |
 | Hub | your ntfy server (`OPS_NTFY_URL`), if configured | alerts |
 | Primary hub | the registry of each image in use (for example `registry-1.docker.io` and `auth.docker.io`, `ghcr.io`, `lscr.io`, `quay.io`) and the CDN hosts they redirect to | image update checks: anonymous, read-only, every 6 hours by default and on Check now |
+| Either hub | `api.github.com` | release notes, only when you open them on the Updates page; anonymous, cached for an hour |
 | Standby hub | the primary's agent endpoint (`OPS_PRIMARY_URL`) | copy the database (TLS, pinned) |
 | Web UI | the hub it was loaded from | API calls |
 | Web UI (your browser) | the icon CDN, `https://cdn.jsdelivr.net` by default (`OPS_ICON_CDN`; `off` switches it off) | tile icons, and the icon lists the icon picker searches. Requests carry no cookies and no referrer, but the CDN can see your browser's IP address and which icons it asks for. Nothing else is loaded from outside: no third-party scripts or fonts (the console theme's font is bundled), and the page's Content-Security-Policy allows only this one origin for images and fetches |
@@ -199,7 +209,8 @@ _Not built yet (phase 6)._
   of it off in code, ignores the `OTEL_*` / `FASTAPI_OTEL_*` environment
   variables, and installs no exporter.
 - No phoning home. The only update checks are the image registry checks
-  listed above; Ops never checks for updates to itself on any other server.
+  and the on-request release notes listed above; Ops never checks for
+  updates to itself on any other server.
 - No data leaves your network except the outbound calls listed in the table above.
   The hub itself never contacts the icon CDN; only browsers showing the
   dashboard do, as with other homelab dashboards.

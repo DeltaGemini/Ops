@@ -31,6 +31,7 @@ class HubState:
     replicator: Any = None
     # Primary only: the image update checker.
     updates: Any = None
+    release_notes: Any = None
 
     @classmethod
     def create(cls, settings: Settings, db: Database | None = None) -> "HubState":
@@ -49,6 +50,9 @@ class HubState:
         from .widgets import WidgetPoller
 
         state.widgets = WidgetPoller(state)
+        from .releases import ReleaseNotes
+
+        state.release_notes = ReleaseNotes()
         if settings.role == "standby":
             from .replication import Replicator
 

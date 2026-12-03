@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { Alert, ChartData, Dashboard, HubInfo, Layout, NodePrefs, Outage, Theme, UpdatesResponse, WidgetType, WidgetView } from "./types";
+import type { Alert, ChartData, Dashboard, HubInfo, Layout, NodePrefs, Outage, ReleaseNotes, Theme, UpdatesResponse, WidgetType, WidgetView } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -36,6 +36,7 @@ export const api = {
   logout: () => request<{ ok: boolean }>("POST", "/auth/logout"),
   dashboard: () => request<Dashboard>("GET", "/dashboard"),
   updates: () => request<UpdatesResponse>("GET", "/updates"),
+  releaseNotes: (key: string) => request<ReleaseNotes>("GET", `/updates/notes?key=${encodeURIComponent(key)}`),
   checkUpdates: () => request<{ started: boolean; running: boolean }>("POST", "/updates/check"),
   saveLayout: (layout: Layout) => request<Layout>("PUT", "/layout", layout),
   themes: () => request<Theme[]>("GET", "/themes"),

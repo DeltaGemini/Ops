@@ -25,7 +25,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from .registry import Client, ImageRef, RegistryError, is_version, newer_tags, parse_ref
+from .registry import Client, ImageRef, RegistryError, is_version, newer_versions, parse_ref
 
 log = logging.getLogger("ops.updates")
 
@@ -71,6 +71,7 @@ def check_image(client: Client, ref: ImageRef, arch: str, cache: dict[str, Any],
         "checked_at": time.time(),
         "ids": None,
         "newer": [],
+        "major": [],
         "error": None,
     }
     try:
@@ -85,7 +86,7 @@ def check_image(client: Client, ref: ImageRef, arch: str, cache: dict[str, Any],
         if is_version(ref.tag):
             if repo not in tags:
                 tags[repo] = client.tags(ref)
-            entry["newer"] = newer_tags(ref.tag, tags[repo])
+            entry["newer"], entry["major"] = newer_versions(ref.tag, tags[repo])
     except RegistryError as exc:
         entry["error"] = str(exc)
     return entry
@@ -105,21 +106,32 @@ def container_update(container: dict[str, Any], arch: str, results: dict[str, An
             # Docker shows the ID when the tag was moved to another image after
             # the container was created: usually a newer image was pulled but
             # the container not recreated.
-            return {"status": "untagged", "newer": [], "source": source, "checked_at": None, "error": None}
+            return {"status": "untagged", "newer": [], "major": [], "source": source, "checked_at": None, "error": None}
         return None
     entry = (results.get("images") or {}).get(image_key(ref, arch))
     base = {"image": ref.name, "tag": ref.tag, "source": source}
     if not entry:
-        return {**base, "status": "unchecked", "newer": [], "checked_at": None, "error": None}
+        return {**base, "status": "unchecked", "newer": [], "major": [], "checked_at": None, "error": None}
     if entry.get("error") or not entry.get("ids"):
-        return {**base, "status": "unknown", "newer": [], "checked_at": entry.get("checked_at"), "error": entry.get("error")}
+        return {**base, "status": "unknown", "newer": [], "major": [], "checked_at": entry.get("checked_at"), "error": entry.get("error")}
     ids = {v for v in entry["ids"].values() if v}
     local = container.get("image_id") or ref.digest or ""
     status = "current" if local in ids else "update"
     newer = entry.get("newer") or []
+    major = entry.get("major") or []
     if status == "current" and newer:
         status = "newer"
-    return {**base, "status": status, "newer": newer, "checked_at": entry.get("checked_at"), "error": None}
+    elif status == "current" and major:
+        # Shown, but not counted as waiting: a major upgrade is a decision.
+        status = "major"
+    return {
+        **base,
+        "status": status,
+        "newer": newer,
+        "major": major,
+        "checked_at": entry.get("checked_at"),
+        "error": None,
+    }
 
 
 WAITING = ("update", "newer", "untagged")

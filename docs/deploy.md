@@ -43,7 +43,7 @@ writing files by hand.
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.4.0
+    image: ghcr.io/OWNER/ops-hub:0.4.1
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -253,15 +253,17 @@ not. Credentials are stored encrypted and never shown again.
 The primary hub checks every image your containers use against its
 registry: every 6 hours, and when you press **Check now** on the Updates
 page (the download arrow in the header; its badge counts what's waiting).
-It only looks: nothing is pulled or recreated. Updating containers from
+It only looks: nothing is pulled or recreated. Version tags such as
+`1.27` or `11.4.5` are also compared with higher versions of the same shape. Updating containers from
 Ops comes in a later version.
 
 | Status | Meaning |
 |---|---|
 | Update: new image for this tag | the tag (for example `latest` or `0.3`) now points to a newer image than the one the container runs |
 | Update: `1.29` available | the container runs the newest `1.27`, and a higher version tag of the same shape exists (`1.29`, not `1.29-alpine` or `latest`) |
+| Major: `17` available | only a higher **major** version exists (the first number changed, for example a database from 14 to 17). Listed separately and not counted as waiting: major upgrades often need steps of their own, such as a data migration |
 | Update: pulled, not recreated | a newer image was pulled but the container still runs the old one: recreate it (in OpenMediaVault, **Up** on the stack) |
-| Couldn't check | private image, image built locally, registry unreachable or rate limit reached; the reason is shown |
+| Couldn't check | image built locally or private (registries answer both the same way), registry unreachable or rate limit reached; the reason is shown |
 | Up to date | the container runs the newest image for its tag |
 
 Checks are anonymous and light: one `HEAD` request per image and node
@@ -274,8 +276,13 @@ primary's results, copied with the setup, and never contacts registries.
 - Skip a container with the label `ops.updates=off`.
 - Show a summary on the dashboard: **Edit layout**, then **Add Updates
   widget**. Container tiles show an **Update** badge either way.
-- The **Release notes** link appears when the image says where its source
-  lives (the `org.opencontainers.image.source` label).
+- **Release notes** appear when the image says where its source lives (the
+  `org.opencontainers.image.source` label). For GitHub projects they open
+  in a dialog: the releases newer than the version the container runs when
+  the image reports it (`org.opencontainers.image.version`, as linuxserver
+  images do), otherwise the latest few. The hub fetches them from GitHub
+  only when you open them (anonymous; GitHub allows 60 requests an hour)
+  and keeps them for an hour. Other projects get a plain link.
 
 ## 8. Standby hub (optional)
 
