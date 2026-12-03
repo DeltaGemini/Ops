@@ -57,6 +57,21 @@ def public_key_b64(key: Ed25519PrivateKey) -> str:
     return base64.b64encode(raw).decode("ascii")
 
 
+# Ops's own images. Recreating them from Ops would cut the very connection
+# (agent) or process (hub) the update runs through, so they are updated in
+# the deploy backend instead.
+SELF_IMAGES = ("ops-agent", "ops-hub")
+SELF_REASON = "Ops can't update its own agent or hub; update it in your deploy backend"
+
+
+def is_self_image(image: str | None) -> bool:
+    if not image or image.startswith("sha256:"):
+        return False
+    repo = image.split("@", 1)[0]
+    name = repo.rsplit("/", 1)[-1].split(":", 1)[0]
+    return name in SELF_IMAGES
+
+
 def split_key(key: str) -> tuple[str, str] | None:
     """'container:node/name' → (node, name)."""
     if not key.startswith("container:") or "/" not in key:
@@ -91,6 +106,12 @@ class CommandBus:
             "sig": base64.b64encode(self.signer.sign(raw)).decode("ascii"),
             "hub": payload["hub"],
         }
+
+    def why_not(self, node: str, container: dict[str, Any] | None) -> str | None:
+        """Why this container can't be updated from Ops now, or None."""
+        if container is not None and is_self_image(container.get("image")):
+            return SELF_REASON
+        return self.can_send(node)
 
     def can_send(self, node: str) -> str | None:
         """Why a command can't go to this node now, or None."""

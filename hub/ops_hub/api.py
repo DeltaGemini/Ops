@@ -172,7 +172,7 @@ def updates(state: HubState = Depends(get_state)) -> dict[str, Any]:
                     "icon": c.get("icon"),
                     "state": c.get("state"),
                     # Why Ops can't update this container now, or None.
-                    "blocked": state.commands.can_send(n["name"]) if state.commands else "not available",
+                    "blocked": state.commands.why_not(n["name"], c) if state.commands else "not available",
                     **u,
                 }
             )
@@ -192,8 +192,21 @@ def release_notes(key: str = Query(..., max_length=300), state: HubState = Depen
     raise HTTPException(status.HTTP_404_NOT_FOUND, "No such container")
 
 
+def _containers(state: HubState) -> dict[str, dict[str, Any]]:
+    return {c["key"]: c for n in build_nodes(state, with_widgets=False) for c in n["containers"]}
+
+
+def _blocked(state: HubState, keys: list[str]) -> str | None:
+    known = _containers(state)
+    for k in keys:
+        why = state.commands.why_not(split_key(k)[0], known.get(k))
+        if why:
+            return f"{known.get(k, {}).get('name') or k}: {why}"
+    return None
+
+
 def _known_keys(state: HubState, keys: list[str]) -> list[str]:
-    known = {c["key"] for n in build_nodes(state, with_widgets=False) for c in n["containers"]}
+    known = _containers(state)
     out: list[str] = []
     for k in keys:
         if k not in known or split_key(k) is None:
@@ -216,6 +229,9 @@ async def preview_updates(body: KeysBody, state: HubState = Depends(get_state)) 
     """Ask each node's executor what an update would run, without running
     it: the exact compose commands for the pull and the redeploy."""
     keys = _known_keys(state, body.keys)
+    why = _blocked(state, keys)
+    if why:
+        raise HTTPException(status.HTTP_409_CONFLICT, why)
     return {"items": await state.jobs.preview(keys)}
 
 
@@ -231,9 +247,9 @@ async def apply_updates(body: ApplyBody, state: HubState = Depends(get_state)) -
     if not body.confirm:
         raise HTTPException(422, "Confirm the preview first.")
     keys = _known_keys(state, body.keys)
-    blocked = {k: why for k in keys if (why := state.commands.can_send(split_key(k)[0]))}
-    if blocked:
-        raise HTTPException(status.HTTP_409_CONFLICT, next(iter(blocked.values())))
+    why = _blocked(state, keys)
+    if why:
+        raise HTTPException(status.HTTP_409_CONFLICT, why)
     return state.jobs.start("update", keys)
 
 
@@ -248,7 +264,7 @@ async def rollback_update(body: RollbackBody, state: HubState = Depends(get_stat
     if not body.confirm:
         raise HTTPException(422, "Confirm the rollback first.")
     keys = _known_keys(state, [body.key])
-    why = state.commands.can_send(split_key(keys[0])[0])
+    why = _blocked(state, keys)
     if why:
         raise HTTPException(status.HTTP_409_CONFLICT, why)
     return state.jobs.start("rollback", keys)
