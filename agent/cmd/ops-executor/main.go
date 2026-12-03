@@ -157,6 +157,9 @@ func preview(path, container string) int {
 		return 1
 	}
 	fmt.Printf("container %s: stack %q, service %s, image %s (%s)\n", t.Container, t.Stack, t.Service, t.ImageRef, t.ImageID)
+	if has, err := b.HasImage(ctx, t.ImageID); err == nil && !has {
+		fmt.Println("note: Docker no longer has the image this container runs, so an update would keep no rollback copy")
+	}
 	for _, action := range []string{"pull", "up"} {
 		cmd, err := b.Preview(ctx, t, action)
 		if err != nil {

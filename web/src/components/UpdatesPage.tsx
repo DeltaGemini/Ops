@@ -503,6 +503,11 @@ function PreviewDialog({
                   Stack <strong>{i.stack}</strong>, service <strong>{i.service}</strong>
                 </p>
                 <pre className="job-output">{`${i.pull}\n${i.up}`}</pre>
+                {i.no_rollback && (
+                  <p className="banner" data-tone="warning">
+                    {i.note ?? "Rollback won't be possible for this container."}
+                  </p>
+                )}
               </>
             ) : (
               <p className="banner" data-tone="warning">

@@ -70,6 +70,7 @@ type fakeBackend struct {
 	failUp  bool
 	tagged  map[string]string
 	resolve error
+	gone    bool // the container's image no longer exists
 }
 
 func (f *fakeBackend) log(s string) { f.mu.Lock(); f.calls = append(f.calls, s); f.mu.Unlock() }
@@ -107,6 +108,10 @@ func (f *fakeBackend) ImageID(context.Context, string) (string, error) {
 		return f.pullTo, nil
 	}
 	return f.target.ImageID, nil
+}
+func (f *fakeBackend) HasImage(_ context.Context, id string) (bool, error) {
+	f.log("hasimage")
+	return !(f.gone && id == f.target.ImageID), nil
 }
 func (f *fakeBackend) Tag(_ context.Context, id, ref string) error {
 	f.log("tag " + ref)
@@ -492,5 +497,63 @@ func TestOMVErrorsKeepOnlyTheMessage(t *testing.T) {
 	}
 	if got := omvMessage([]byte("plain text error\n")); got != "plain text error" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestImageAlreadyRemovedMeansNoRollback(t *testing.T) {
+	hub := newHub(t, "hub-a")
+	ex, fb, auditPath := setup(t, hub)
+	ctx := context.Background()
+	// An older rollback point must not survive an update that kept nothing.
+	if err := ex.State.SetRollback("app", RollbackPoint{ImageRef: "example/app:latest", ImageID: idNew}); err != nil {
+		t.Fatal(err)
+	}
+	fb.gone = true
+
+	res := ex.Handle(ctx, seal(hub, payload(hub, CmdPreview, "app")))
+	if res.Status != "done" || !res.NoRollback || !strings.Contains(res.Note, "Rollback won't be possible") {
+		t.Fatalf("preview should warn: %+v", res)
+	}
+
+	fb.pullTo = idNew
+	res = ex.Handle(ctx, seal(hub, payload(hub, CmdPull, "app")))
+	if res.Status != "done" || !res.NoRollback || res.ImageAfter != idNew {
+		t.Fatalf("pull: %+v", res)
+	}
+	if len(fb.tagged) != 0 {
+		t.Fatalf("nothing should be tagged: %v", fb.tagged)
+	}
+	if _, ok := ex.State.GetRollback("app"); ok {
+		t.Fatal("the older rollback point should be forgotten")
+	}
+	if res := ex.Handle(ctx, seal(hub, payload(hub, CmdRollback, "app"))); res.Status != "refused" {
+		t.Fatalf("rollback must be refused: %+v", res)
+	}
+	b, _ := os.ReadFile(auditPath)
+	if !strings.Contains(string(b), "Rollback won") {
+		t.Error("audit log lacks the note")
+	}
+}
+
+func TestDockerHasImage(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		errb string
+		err  error
+		want bool
+		bad  bool
+	}{
+		{"", nil, true, false},
+		{"Error response from daemon: No such image: sha256:1111", fmt.Errorf("exit 1"), false, false},
+		{"Cannot connect to the Docker daemon", fmt.Errorf("exit 1"), false, true},
+	} {
+		r := &fakeRunner{answers: func([]string) (string, string, error) { return idOld, c.errb, c.err }}
+		got, err := dockerHasImage(ctx, r, idOld)
+		if got != c.want || (err != nil) != c.bad {
+			t.Errorf("%q: got %v %v", c.errb, got, err)
+		}
+	}
+	if _, err := dockerHasImage(ctx, &fakeRunner{}, "not-an-id"); err == nil {
+		t.Error("a bad id must be refused")
 	}
 }
