@@ -17,9 +17,10 @@ from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
 from pydantic import Field, TypeAdapter, ValidationError
 
 from . import __version__
+from . import control
 from . import metrics as history
 from .models import ExecResult, Heartbeat, Hello, Metrics, OutageReport, Snapshot
-from .replication import CHECKIN_PATH, MIN_REQUEST_GAP, SETUP_PATH
+from .replication import CHECKIN_PATH, COPY_PATH, MAX_SETUP, MIN_REQUEST_GAP, SETUP_PATH
 from .state import HubState
 
 log = logging.getLogger("ops.agents")
@@ -90,7 +91,7 @@ def create_agent_app(state: HubState) -> FastAPI:
                 "type": "welcome",
                 "hub_name": state.settings.hub_name,
                 "hub_version": __version__,
-                "role": state.settings.role,
+                "role": state.role,
                 "term": state.db.term,
                 "interval": state.settings.agent_interval,
             }
@@ -150,7 +151,7 @@ def create_agent_app(state: HubState) -> FastAPI:
         if peer is None:
             log.warning("peer request refused: unknown key from %s", request.client.host if request.client else "?")
             return Response("Unknown peer key", status_code=401)
-        if not state.settings.writable:
+        if state.settings.role != "primary":
             return Response("This hub is a standby; ask the primary.", status_code=409)
         now = time.monotonic()
         if now - last_call.get((peer, endpoint), -MIN_REQUEST_GAP) < MIN_REQUEST_GAP:
@@ -172,6 +173,18 @@ def create_agent_app(state: HubState) -> FastAPI:
         if isinstance(peer, Response):
             return peer
         interval = request.headers.get("x-ops-peer-interval", "")
+        their_role = request.headers.get("x-ops-role", "standby")
+        their_term = request.headers.get("x-ops-term", "")
+        their_term = int(their_term) if their_term.isdigit() else None
+        if control.should_step_down(state, their_role, their_term):
+            took = request.headers.get("x-ops-took-over-at", "")
+            try:
+                took_at = float(took) if took else None
+            except ValueError:
+                took_at = None
+            control.step_down(state, request.headers.get("x-ops-hub-name", "")[:64] or peer, their_term, took_at)
+        elif their_term is not None:
+            control.note_peer_term(state.db, their_term)
         version = await asyncio.to_thread(state.db.setup_version)
         state.db.touch_peer(
             peer,
@@ -184,7 +197,16 @@ def create_agent_app(state: HubState) -> FastAPI:
             },
         )
         return answer(
-            {"hub_name": state.settings.hub_name, "version": __version__, "term": state.db.term, "setup_version": version}
+            {
+                "hub_name": state.settings.hub_name,
+                "version": __version__,
+                "term": state.db.term,
+                "role": state.role,
+                "setup_version": version,
+                # While the standby is in control: the version of the copy
+                # this hub last took from it.
+                "copy_version": control.control(state.db).get("copy_version"),
+            }
         )
 
     @app.get(SETUP_PATH, include_in_schema=False)
@@ -193,6 +215,30 @@ def create_agent_app(state: HubState) -> FastAPI:
         peer = peer_of(request, "setup")
         if isinstance(peer, Response):
             return peer
+        if not state.writable:
+            return Response("The standby is in control; this hub doesn't hand out its setup.", status_code=409)
         return answer(await asyncio.to_thread(state.db.export_setup))
+
+    @app.post(COPY_PATH, include_in_schema=False)
+    async def takeover_copy(request: Request) -> Response:
+        """While the standby is in control, it sends its setup and update
+        history here, so they're in place when control is handed back."""
+        peer = peer_of(request, "copy")
+        if isinstance(peer, Response):
+            return peer
+        body = await request.body()
+        if len(body) > MAX_SETUP:
+            return Response("Too large", status_code=413)
+        try:
+            copy = json.loads(body)
+            if not isinstance(copy, dict):
+                raise ValueError("not an object")
+            await asyncio.to_thread(control.accept_copy, state, copy)
+        except control.ControlError as exc:
+            return Response(str(exc), status_code=409)
+        except (ValueError, KeyError, TypeError) as exc:
+            return Response(f"Bad copy: {str(exc)[:200]}", status_code=400)
+        log.info("took in the setup and update history from %s, which is in control", peer)
+        return answer({"ok": True, "copy_version": copy.get("version")})
 
     return app

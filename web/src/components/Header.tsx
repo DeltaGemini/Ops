@@ -47,7 +47,7 @@ export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, on
       {hub && (
         <span className="hub-chip" data-role={hub.role} title={hubTitle(hub)}>
           <span className="hub-name">{hub.name}</span>
-          <strong>{hub.role === "primary" ? "Primary" : "Standby · read-only"}</strong>
+          <strong>{roleText(hub)}</strong>
         </span>
       )}
       <span className="spacer" />
@@ -126,6 +126,13 @@ export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, on
       )}
     </header>
   );
+}
+
+function roleText(hub: HubInfo): string {
+  const c = hub.control;
+  if (c?.event === "took_over" && hub.role === "primary") return "In control · took over";
+  if (c?.event === "superseded") return "Read-only · taken over";
+  return hub.role === "primary" ? "Primary" : "Standby · read-only";
 }
 
 function hubTitle(hub: HubInfo): string {

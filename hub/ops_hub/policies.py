@@ -145,7 +145,7 @@ def _remember(db: Any, tried: dict[str, str]) -> None:
 async def run_automatic(state: Any) -> dict[str, Any] | None:
     """Start an automatic update job for whatever the policies allow.
     Returns the job, or None when there is nothing to do."""
-    if not state.settings.writable or state.jobs is None:
+    if not state.writable or state.jobs is None:
         return None
     if any(j.get("status") == "running" for j in state.db.list_jobs(20)):
         log.info("an update job is running; automatic updates wait for the next check")

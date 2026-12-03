@@ -17,6 +17,7 @@ import { rectSortingStrategy, SortableContext, sortableKeyboardCoordinates, useS
 import { CSS } from "@dnd-kit/utilities";
 import { api, ApiError } from "../api";
 import { ago } from "../format";
+import { TakeOverButton, TakeoverBanner } from "./ControlBanners";
 import {
   collectItems,
   displayName,
@@ -651,6 +652,8 @@ function SortableTile({ item, layout, editing, hidden, writable, onToggleHidden,
  * setup from; on a primary, any standby that has stopped checking in. */
 function HubBanners({ hub }: { hub: DashboardData["hub"] }) {
   const p = hub.primary;
+  const event = hub.control?.event;
+  if (event === "superseded" || (event === "took_over" && hub.writable)) return <TakeoverBanner hub={hub} />;
   if (p) {
     const primaryName = p.name ?? "the primary";
     if (!p.reachable) {
@@ -658,7 +661,8 @@ function HubBanners({ hub }: { hub: DashboardData["hub"] }) {
         <div className="banner" data-tone="critical" role="status">
           This standby can't reach {primaryName}
           {p.last_checkin_at ? ` (last check-in ${ago(p.last_checkin_at)})` : ""}. It still shows live data from the agents and
-          sends alerts, if ntfy is set up. Changes wait until {primaryName} is back.
+          sends alerts, if ntfy is set up. Changes wait until {primaryName} is back, or until you take over here.{" "}
+          <TakeOverButton hub={hub} />
           {p.error && <span className="banner-detail">{p.error}</span>}
         </div>
       );
@@ -667,7 +671,7 @@ function HubBanners({ hub }: { hub: DashboardData["hub"] }) {
       <div className="banner" data-tone="warning" role="status">
         This is the standby hub. It shows live data from the agents and copies its setup from {primaryName}
         {p.last_setup_at ? ` (last copy ${ago(p.last_setup_at)})` : " (waiting for the first copy)"}. Make changes on{" "}
-        {primaryName}.
+        {primaryName}. <TakeOverButton hub={hub} />
       </div>
     );
   }

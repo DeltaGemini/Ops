@@ -55,7 +55,7 @@ class Monitor:
     def sends_alerts(self, now: float | None = None) -> bool:
         """The primary always; a standby only while the primary is unreachable."""
         rep = self.state.replicator
-        return self.state.settings.writable or (rep is not None and not rep.reachable(now))
+        return self.state.writable or (rep is not None and not rep.reachable(now))
 
     async def alert(self, title: str, message: str, priority: str, tags: list[str], from_standby: bool = False) -> None:
         if not from_standby and not self.sends_alerts():
@@ -64,7 +64,10 @@ class Monitor:
 
     async def tick(self, now: float | None = None) -> None:
         now = time.time() if now is None else now
-        if self.state.settings.writable:
+        # The configured primary watches its standbys' check-ins; the
+        # standby watches whether it can reach the primary (also while it is
+        # in control after a takeover).
+        if self.state.replicator is None:
             await self.check_peers(now)
         else:
             await self.check_primary(now)
@@ -116,8 +119,11 @@ class Monitor:
             log.warning("primary hub unreachable for %s: %s", duration(now - since), rep.error)
             await self.alert(
                 f"Primary hub {rep.primary_name or ''} is unreachable".replace("  ", " "),
-                f"No contact for {duration(now - since)}. The standby still shows live data and sends alerts; "
-                "changes wait until the primary is back." + (f" Last error: {rep.error}" if rep.error else ""),
+                f"No contact for {duration(now - since)}. "
+                + ("This hub is in control after a takeover." if self.state.writable else
+                   "The standby still shows live data and sends alerts; changes wait until the primary is back, "
+                   "or until you take over on the standby.")
+                + (f" Last error: {rep.error}" if rep.error else ""),
                 "high",
                 ["red_circle"],
                 from_standby=True,

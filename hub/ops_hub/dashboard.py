@@ -8,6 +8,7 @@ import time
 from typing import Any
 
 from . import __version__
+from .control import status as control_status
 from .discovery import container_url, image_repository, service_for
 from .icons import container_icon, node_icon
 from .metrics import primary_temp, temp_max
@@ -44,14 +45,15 @@ def hub_info(state: HubState, detail: bool = True) -> dict[str, Any]:
     other hub is doing, which includes addresses and error messages."""
     info: dict[str, Any] = {
         "name": state.settings.hub_name,
-        "role": state.settings.role,
+        "role": state.role,
         "term": state.db.term,
-        "writable": state.settings.writable,
+        "writable": state.writable,
         "version": __version__,
     }
     if not detail:
         return info
     info["icon_cdn"] = state.settings.icon_cdn
+    info["control"] = control_status(state)
     if state.replicator is not None:
         info["primary"] = state.replicator.status()
     else:

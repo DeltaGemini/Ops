@@ -46,7 +46,8 @@ def test_primary_answers_check_ins_and_serves_the_setup(state):
         },
     )
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
-    assert r.json() == {"hub_name": "hub", "version": r.json()["version"], "term": 1, "setup_version": version}
+    assert r.json() == {"hub_name": "hub", "version": r.json()["version"], "term": 1, "role": "primary",
+                        "setup_version": version, "copy_version": None}
     peer = state.db.list_peers()[0]
     assert peer["last_seen"] and peer["info"]["hub_name"] == "hub-b" and peer["info"]["in_sync"] is True
 
@@ -108,7 +109,7 @@ def test_import_refuses_a_newer_setup(tmp_path):
 
 
 def _fake_primary(primary: Database, calls: list[str]):
-    def fake_get(url, fp, key, path, headers):
+    def fake_get(url, fp, key, path, headers, method="GET", body=None):
         calls.append(path)
         if path == CHECKIN_PATH:
             body = {"hub_name": "hub-a", "version": "0.3.0", "term": 1, "setup_version": primary.setup_version()}

@@ -9,8 +9,9 @@ A self-hosted homelab dashboard, update manager and security audit in one tool.
 > hub that agents report to alongside the primary work, and the primary checks which
 > images have updates (every 6 hours or on Check now). Containers can be updated
 > and rolled back from Ops through a separate executor on each node, by hand or
-> automatically with a per-container update policy. Manual
-> takeover and the security audit come next. See [`docs/deploy.md`](docs/deploy.md)
+> automatically with a per-container update policy. The standby can take over
+> when the primary is down, and control is handed back by hand. The security
+> audit comes next. See [`docs/deploy.md`](docs/deploy.md)
 > to try it.
 
 ## What it will do

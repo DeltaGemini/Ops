@@ -29,7 +29,7 @@ class HubState:
     # Standby only: the task that checks in with the primary and copies its
     # setup.
     replicator: Any = None
-    # Primary only: the image update checker.
+    # The image update checker; it checks only while this hub is in control.
     updates: Any = None
     release_notes: Any = None
     # Signed commands to executors, and the update jobs built from them.
@@ -63,11 +63,23 @@ class HubState:
             from .replication import Replicator
 
             state.replicator = Replicator(state)
-        else:
-            from .updates import UpdateChecker
+        from .updates import UpdateChecker
 
-            state.updates = UpdateChecker(state)
+        state.updates = UpdateChecker(state)
         return state
+
+    @property
+    def role(self) -> str:
+        """The role this hub acts in now: its configured role, unless a
+        takeover changed it (see control.py)."""
+        from .control import acting_role
+
+        return acting_role(self.settings.role, self.db)
+
+    @property
+    def writable(self) -> bool:
+        """Whether this hub is in control: it makes changes and sends commands."""
+        return self.role == "primary"
 
     def is_online(self, name: str, last_seen: float | None, now: float | None = None) -> bool:
         if name in self.connections:

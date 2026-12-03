@@ -43,11 +43,13 @@ def new_peer_key() -> str:
 
 
 def _primary_only(settings: Settings) -> bool:
-    if settings.writable:
+    from .control import acting_role
+
+    if acting_role(settings.role, Database(settings.db_path)) == "primary":
         return True
     print(
-        "This hub is the standby; it copies its setup, nodes included, from the primary. "
-        "Run this on the primary hub.",
+        "This hub isn't in control; it copies its setup, nodes included, from the hub that is. "
+        "Run this on the hub in control (normally the primary).",
         file=sys.stderr,
     )
     return False

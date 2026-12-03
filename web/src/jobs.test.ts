@@ -62,6 +62,10 @@ describe("jobs", () => {
     expect(canRollback(job([skipped]), skipped)).toBe(false);
   });
 
+  it("marks jobs run during a takeover", () => {
+    expect(jobTitle(job([item()], { takeover: true, hub: "hub-b" }))).toBe("Update app (during takeover, on hub-b)");
+  });
+
   it("shortens image IDs", () => {
     expect(shortId("sha256:0123456789abcdef")).toBe("0123456789ab");
     expect(shortId(null)).toBe("");
