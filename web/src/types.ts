@@ -134,6 +134,9 @@ export interface NodePrefs {
   temp_max?: number;
   temp_sensor?: string;
   fan_max?: Record<string, number>;
+  /** Switched off: not shown, charted or used for alerts. */
+  hidden_temps?: string[];
+  hidden_fans?: string[];
 }
 
 export type MaxSource = "set" | "sensor" | "source" | "default" | "highest_seen";
@@ -160,7 +163,9 @@ export interface ChartData {
   fans: { label: string; unit: string; current: number; max: number | null; max_source: MaxSource; points: Point[] }[];
   cpu: Point[];
   mem: Point[];
+  /** Every temperature sensor and fan the node reports, on or off. */
   sensors: string[];
+  all_fans: { label: string; unit: string }[];
 }
 
 export interface HostInfo {

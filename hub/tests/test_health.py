@@ -90,6 +90,43 @@ def test_node_prefs_patch(state, admin):
     assert admin.patch("/api/v1/nodes/missing", json={"temp_max": 80}).status_code == 404
 
 
+def test_switched_off_sensors_and_fans(state, admin, ntfy_server):
+    from ops_hub.ntfy import Notifier
+
+    state.notifier = Notifier(ntfy_server, "ops-alerts", None)
+    state.db.add_node("node-a", KEY)
+    history.record(state.db, "node-a", _metrics(temp=99))
+    r = admin.patch(
+        "/api/v1/nodes/node-a",
+        json={"hidden_temps": ["cpu_thermal 0", "cpu_thermal 0"], "hidden_fans": ["fan1"]},
+    )
+    assert r.status_code == 200, r.text
+    assert state.db.get_node("node-a").prefs == {"hidden_temps": ["cpu_thermal 0"], "hidden_fans": ["fan1"]}
+
+    chart = admin.get("/api/v1/nodes/node-a/metrics").json()
+    assert chart["temp"]["label"] == "nvme"  # the hot CPU sensor is off: next one is used
+    assert [f["label"] for f in chart["fans"]] == ["Case fan"]
+    # Chart settings still list everything, so a sensor can be switched back on.
+    assert chart["sensors"] == ["nvme", "cpu_thermal 0"]
+    assert [f["label"] for f in chart["all_fans"]] == ["fan1", "Case fan"]
+    node = next(n for n in admin.get("/api/v1/dashboard").json()["nodes"] if n["name"] == "node-a")
+    assert node["temp"]["label"] == "nvme"
+
+    # A switched-off sensor raises no alert.
+    asyncio.run(Monitor(state, started_at=time.time()).check_temperatures())
+    assert _FakeNtfy.received == []
+
+    # All temperatures off: no temperature at all.
+    admin.patch("/api/v1/nodes/node-a", json={"hidden_temps": ["nvme", "cpu_thermal 0"]})
+    assert admin.get("/api/v1/nodes/node-a/metrics").json()["temp"] is None
+
+    # [] switches everything back on.
+    admin.patch("/api/v1/nodes/node-a", json={"hidden_temps": [], "hidden_fans": None})
+    assert state.db.get_node("node-a").prefs == {}
+    assert admin.get("/api/v1/nodes/node-a/metrics").json()["temp"]["label"] == "cpu_thermal 0"
+    assert admin.patch("/api/v1/nodes/node-a", json={"hidden_fans": ["x" * 65]}).status_code == 422
+
+
 def test_metrics_window_validated(state, admin):
     state.db.add_node("node-a", KEY)
     assert admin.get("/api/v1/nodes/node-a/metrics?window=1y").status_code == 422

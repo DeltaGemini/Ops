@@ -1097,3 +1097,18 @@ select {
   outline: none;
   box-shadow: var(--ops-focus-ring);
 }
+
+.form fieldset.switches {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ops-space-2);
+  margin: 0;
+  padding: var(--ops-space-3);
+  border: 1px solid var(--ops-color-border);
+  border-radius: var(--ops-radius-md);
+}
+
+.form fieldset.switches legend {
+  padding: 0 var(--ops-space-1);
+  font-size: var(--ops-text-sm);
+}

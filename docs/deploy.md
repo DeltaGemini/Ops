@@ -225,6 +225,10 @@ for the last 2 hours, 24 hours or 7 days. Temperature is scaled to the
 sensor's critical point, or 85 °C on ARM and 100 °C otherwise until you set
 it. Linux doesn't report rated fan speeds, so each fan is scaled to the
 highest speed seen until you set its maximum under **Chart settings**.
+There you can also switch off temperature sensors and fans you don't care
+about (for example a disconnected fan header reading 0 rpm): they are then
+not shown on the tile, charted or used for temperature alerts. Their
+history is still recorded, so switching one back on brings its chart back.
 
 **Outages.** When the hub hears nothing from a node for about a minute it
 records an outage. When the agent reconnects it adds its own account: how
