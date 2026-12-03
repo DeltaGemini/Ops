@@ -2,13 +2,15 @@
 
 A self-hosted homelab dashboard, update manager and security audit in one tool.
 
-> **Status: early development (phase 4 started: image update checks).** The hub, the read-only agent,
+> **Status: early development (phase 5: updating containers).** The hub, the read-only agent,
 > the dashboard with drag-and-drop layout, node health (metrics from Glances
 > and custom sources, temperature and fan charts with history, outage
 > history), ntfy alerts, the first service widgets and a read-only standby
 > hub that agents report to alongside the primary work, and the primary checks which
-> images have updates (every 6 hours or on Check now). Updating containers, manual
-> takeover and the security audit come in later phases. See [`docs/deploy.md`](docs/deploy.md)
+> images have updates (every 6 hours or on Check now). Containers can be updated
+> and rolled back from Ops through a separate executor on each node, by hand or
+> automatically with a per-container update policy. Manual
+> takeover and the security audit come next. See [`docs/deploy.md`](docs/deploy.md)
 > to try it.
 
 ## What it will do

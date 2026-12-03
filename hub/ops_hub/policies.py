@@ -1,0 +1,168 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Update policies: which containers the primary hub updates by itself.
+
+Each container has one policy:
+
+- `manual` (the default): Ops only lists the update.
+- `auto-patch`: update automatically when the image behind the container's
+  tag changed and the tag names a version (`10.11`, `16-alpine`, `v2`), so
+  the tag itself keeps the update within that version.
+- `auto-all`: also follow tags that don't name a version (`latest`,
+  `stable`), where a moved tag can mean a new major version.
+
+Ops never edits compose files, so an automatic update only ever pulls the
+tag the container already uses and recreates it, exactly like a manual one.
+A newer tag (10.11 → 10.12) stays a manual change in the deploy backend.
+
+Automatic updates run on the primary only, right after each update check,
+and only where a rollback copy can be kept. Each runs as an ordinary update
+job marked automatic, so it is in the history and can be rolled back. A
+container is tried once per new image: a failed automatic update is not
+retried until the registry has another new image for it.
+
+Policies are a setting, so a standby gets them with the setup copy (and
+uses them only after a takeover).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any
+
+from .commands import is_self_image
+from .dashboard import build_nodes
+from .registry import is_version, parse_ref
+from .updates import SETTING as RESULTS_SETTING
+from .updates import image_key, node_arch
+
+log = logging.getLogger("ops.policies")
+
+SETTING = "update_policies"
+ATTEMPTS_META = "auto_update_attempts"
+POLICIES = ("manual", "auto-patch", "auto-all")
+DEFAULT = "manual"
+
+NO_ROLLBACK_NOTE = "Skipped: no rollback copy could be kept (Docker no longer has the image it runs)."
+
+
+def get_policies(db: Any) -> dict[str, str]:
+    raw = db.get_setting(SETTING) or {}
+    return {k: v for k, v in raw.items() if v in POLICIES and v != DEFAULT}
+
+
+def policy_for(policies: dict[str, str], key: str) -> str:
+    return policies.get(key, DEFAULT)
+
+
+def set_policy(db: Any, key: str, policy: str) -> None:
+    if policy not in POLICIES:
+        raise ValueError(f"unknown policy {policy!r}")
+    policies = get_policies(db)
+    if policy == DEFAULT:
+        policies.pop(key, None)
+    else:
+        policies[key] = policy
+    db.set_setting(SETTING, dict(sorted(policies.items())))
+
+
+def auto_note(policy: str, container: dict[str, Any], update: dict[str, Any] | None) -> str | None:
+    """Why this policy won't update the container by itself, or None when
+    it will (or would, once the registry has a new image for its tag)."""
+    if policy == DEFAULT:
+        return None
+    if is_self_image(container.get("image")):
+        return "Ops never updates its own agent or hub."
+    if update is None:
+        return "Not checked for updates (label ops.updates=off)."
+    status = update.get("status")
+    tag = update.get("tag")
+    if status == "untagged" and policy == "auto-patch":
+        return "Its tag points to a newer image, but Ops can't tell which tag; update it by hand."
+    if policy == "auto-patch" and tag and not is_version(tag):
+        return f"The tag {tag} doesn't name a version, so auto-patch leaves it alone; choose auto-all to follow it."
+    if status in ("newer", "major"):
+        return "A newer tag needs a change in your deploy backend; automatic updates only follow the tag it uses."
+    return None
+
+
+def target(container: dict[str, Any], arch: str, update: dict[str, Any], results: dict[str, Any]) -> str | None:
+    """What an automatic update would move the container to, used to try
+    each new image only once."""
+    status = update.get("status")
+    if status == "untagged":
+        return f"untagged:{container.get('image_id') or container.get('image')}"
+    if status != "update":
+        return None
+    ref = parse_ref(container.get("image", ""))
+    entry = (results.get("images") or {}).get(image_key(ref, arch)) if ref else None
+    ids = (entry or {}).get("ids") or {}
+    top = ids.get("index") or ids.get("manifest")
+    return f"update:{top}" if top else None
+
+
+def candidates(state: Any) -> list[tuple[str, str]]:
+    """(container key, target) for every container its policy says to
+    update now and that hasn't been tried for that image yet."""
+    db = state.db
+    policies = get_policies(db)
+    if not policies:
+        return []
+    results = db.get_setting(RESULTS_SETTING) or {}
+    attempts = _attempts(db)
+    snapshots = {n.name: n.snapshot for n in db.list_nodes()}
+    out: list[tuple[str, str]] = []
+    for n in build_nodes(state, with_widgets=False):
+        arch = node_arch(snapshots.get(n["name"]))
+        for c in n["containers"]:
+            policy = policy_for(policies, c["key"])
+            update = c.get("update")
+            if policy == DEFAULT or update is None or auto_note(policy, c, update):
+                continue
+            goal = target(c, arch, update, results)
+            if goal is None or attempts.get(c["key"]) == goal:
+                continue
+            if state.commands.why_not(n["name"], c):
+                continue  # offline or no executor: try again after the next check
+            out.append((c["key"], goal))
+    return out
+
+
+def _attempts(db: Any) -> dict[str, str]:
+    try:
+        return json.loads(db.get_meta(ATTEMPTS_META) or "{}")
+    except ValueError:
+        return {}
+
+
+def _remember(db: Any, tried: dict[str, str]) -> None:
+    attempts = _attempts(db)
+    attempts.update(tried)
+    keep = set(get_policies(db))
+    db.set_meta(ATTEMPTS_META, json.dumps({k: v for k, v in attempts.items() if k in keep}, separators=(",", ":")))
+
+
+async def run_automatic(state: Any) -> dict[str, Any] | None:
+    """Start an automatic update job for whatever the policies allow.
+    Returns the job, or None when there is nothing to do."""
+    if not state.settings.writable or state.jobs is None:
+        return None
+    if any(j.get("status") == "running" for j in state.db.list_jobs(20)):
+        log.info("an update job is running; automatic updates wait for the next check")
+        return None
+    found = candidates(state)
+    if not found:
+        return None
+    keys = [k for k, _ in found]
+    previews = {p["key"]: p for p in await state.jobs.preview(keys)}
+    skipped: dict[str, str] = {}
+    for k in keys:
+        p = previews.get(k) or {}
+        if not p.get("ok"):
+            skipped[k] = f"Skipped: the preview failed ({p.get('error') or 'no reason given'})."
+        elif p.get("no_rollback"):
+            skipped[k] = NO_ROLLBACK_NOTE
+    _remember(state.db, dict(found))
+    job = state.jobs.start("update", keys, automatic=True, skipped=skipped)
+    log.info("automatic update job %s: %d container(s), %d skipped", job["id"], len(keys), len(skipped))
+    return job

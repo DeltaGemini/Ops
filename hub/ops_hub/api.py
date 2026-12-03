@@ -9,8 +9,19 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 
 from . import metrics as history
 from .dashboard import build_alerts, build_dashboard, build_nodes, hub_info, saved_layout, update_summary
-from .commands import MAX_ITEMS, split_key
-from .models import ApplyBody, KeysBody, Layout, LoginBody, NodePatch, RollbackBody, ThemeBody, WidgetConfigBody
+from .commands import MAX_ITEMS, SELF_REASON, is_self_image, split_key
+from .models import (
+    ApplyBody,
+    KeysBody,
+    Layout,
+    LoginBody,
+    NodePatch,
+    PolicyBody,
+    RollbackBody,
+    ThemeBody,
+    WidgetConfigBody,
+)
+from .policies import auto_note, get_policies, policy_for, set_policy
 from .security import SESSION_COOKIE
 from .state import HubState
 from .themes import list_themes
@@ -157,12 +168,14 @@ def updates(state: HubState = Depends(get_state)) -> dict[str, Any]:
     """Every checked container with how its image compares with its
     registry, newest problems first, and the state of the checker."""
     nodes = build_nodes(state, with_widgets=False)
+    policies = get_policies(state.db)
     items = []
     for n in nodes:
         for c in n["containers"]:
             u = c.get("update")
             if u is None:
                 continue
+            policy = policy_for(policies, c["key"])
             items.append(
                 {
                     "key": c["key"],
@@ -173,6 +186,10 @@ def updates(state: HubState = Depends(get_state)) -> dict[str, Any]:
                     "state": c.get("state"),
                     # Why Ops can't update this container now, or None.
                     "blocked": state.commands.why_not(n["name"], c) if state.commands else "not available",
+                    "policy": policy,
+                    "policy_fixed": is_self_image(c.get("image")),
+                    # Why the policy won't update it by itself, or None.
+                    "policy_note": auto_note(policy, c, u),
                     **u,
                 }
             )
@@ -268,6 +285,24 @@ async def rollback_update(body: RollbackBody, state: HubState = Depends(get_stat
     if why:
         raise HTTPException(status.HTTP_409_CONFLICT, why)
     return state.jobs.start("rollback", keys)
+
+
+@router.put(
+    "/updates/policy",
+    tags=["updates"],
+    dependencies=[Depends(require_admin), Depends(require_writable)],
+)
+def put_update_policy(body: PolicyBody, state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """Set a container's update policy: manual (the default), auto-patch or
+    auto-all. Automatic updates run on the primary after each update check."""
+    known = _containers(state)
+    c = known.get(body.key)
+    if c is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No such container: {body.key[:100]}")
+    if body.policy != "manual" and is_self_image(c.get("image")):
+        raise HTTPException(status.HTTP_409_CONFLICT, SELF_REASON)
+    set_policy(state.db, body.key, body.policy)
+    return {"key": body.key, "policy": body.policy, "policy_note": auto_note(body.policy, c, c.get("update"))}
 
 
 @router.get("/updates/jobs", tags=["updates"], dependencies=[Depends(require_admin)])

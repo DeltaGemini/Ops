@@ -101,6 +101,9 @@ export interface UpdateSummary {
   errors?: number;
 }
 
+/** Whether the primary hub updates a container by itself. */
+export type UpdatePolicy = "manual" | "auto-patch" | "auto-all";
+
 export interface UpdateItem extends ContainerUpdate {
   key: string;
   node: string;
@@ -110,6 +113,11 @@ export interface UpdateItem extends ContainerUpdate {
   state: string;
   /** Why Ops can't update this container now (offline, no executor, standby), or null. */
   blocked?: string | null;
+  policy?: UpdatePolicy;
+  /** Why the policy won't update it by itself, or null. */
+  policy_note?: string | null;
+  /** Ops's own agent and hub stay manual. */
+  policy_fixed?: boolean;
 }
 
 export interface PreviewItem {
@@ -138,7 +146,16 @@ export interface JobStep {
   at: number;
 }
 
-export type JobItemStatus = "waiting" | "running" | "done" | "unchanged" | "unhealthy" | "failed" | "refused" | "interrupted";
+export type JobItemStatus =
+  | "waiting"
+  | "running"
+  | "done"
+  | "unchanged"
+  | "unhealthy"
+  | "failed"
+  | "refused"
+  | "interrupted"
+  | "skipped";
 
 export interface JobItem {
   key: string;
@@ -146,14 +163,18 @@ export interface JobItem {
   container: string;
   status: JobItemStatus;
   steps: JobStep[];
+  /** Why an automatic update left it alone. */
+  note?: string | null;
 }
 
 export interface UpdateJob {
   id: string;
   kind: "update" | "rollback";
+  /** Started by an update policy rather than by someone. */
+  automatic?: boolean;
   created_at: number;
   finished_at: number | null;
-  status: "running" | "done" | "partial" | "failed" | "interrupted";
+  status: "running" | "done" | "partial" | "failed" | "interrupted" | "skipped";
   items: JobItem[];
 }
 

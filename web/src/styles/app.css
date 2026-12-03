@@ -1308,6 +1308,11 @@ select {
   color: var(--ops-color-text-muted);
 }
 
+.updates-policy select {
+  width: auto;
+  min-width: 9rem;
+}
+
 .modal:has(.preview) {
   width: min(48rem, calc(100vw - 2rem));
 }

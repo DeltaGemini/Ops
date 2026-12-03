@@ -13,7 +13,8 @@ architecture in use it asks the image's registry, anonymously:
 
 Results are stored as the `image_updates` setting, so a standby gets them
 with the setup copy and never contacts registries itself. Nothing is
-pulled or changed: updating containers is a later phase.
+pulled or changed here; after each check, containers whose update policy
+allows it are updated automatically (see policies.py).
 """
 
 from __future__ import annotations
@@ -214,8 +215,15 @@ class UpdateChecker:
             await asyncio.to_thread(self.check_once)
         except Exception:  # noqa: BLE001 - keep the schedule going
             log.exception("update check failed")
+            return
         finally:
             self.running = False
+        try:
+            from .policies import run_automatic  # policies imports this module
+
+            await run_automatic(self.state)
+        except Exception:  # noqa: BLE001 - keep the schedule going
+            log.exception("automatic updates failed")
 
     async def run(self) -> None:
         try:

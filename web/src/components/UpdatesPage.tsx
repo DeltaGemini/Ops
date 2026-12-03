@@ -2,9 +2,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import { ago, clock, duration } from "../format";
-import { canRollback, itemText, jobStatusText, jobTitle, shortId, stepName } from "../jobs";
+import { canRollback, itemText, jobStatusText, jobTitle, POLICY_HELP, POLICY_NAMES, shortId, stepName } from "../jobs";
 import { Markdown } from "../markdown";
-import type { Dashboard, JobItem, PreviewItem, ReleaseNotes, UpdateItem, UpdateJob, UpdatesResponse } from "../types";
+import type {
+  Dashboard,
+  JobItem,
+  PreviewItem,
+  ReleaseNotes,
+  UpdateItem,
+  UpdateJob,
+  UpdatePolicy,
+  UpdatesResponse,
+} from "../types";
 import { AppIcon } from "./AppIcon";
 import { Modal } from "./Modal";
 import { updateBadge, updateText } from "./Tiles";
@@ -51,7 +60,50 @@ interface Selection {
   toggle: (key: string) => void;
 }
 
-function Row({ u, onNotes, selection }: { u: UpdateItem; onNotes: (u: UpdateItem) => void; selection?: Selection }) {
+/** Changes a container's update policy; absent on a standby. */
+type PolicyChange = (u: UpdateItem, policy: UpdatePolicy) => void;
+
+const POLICIES: UpdatePolicy[] = ["manual", "auto-patch", "auto-all"];
+
+function PolicyCell({ u, onPolicy }: { u: UpdateItem; onPolicy?: PolicyChange }) {
+  const policy = u.policy ?? "manual";
+  if (u.policy_fixed) return <span className="muted small">Manual (Ops itself)</span>;
+  return (
+    <span className="updates-policy">
+      {onPolicy ? (
+        <select
+          aria-label={`Update policy for ${u.container} on ${u.node}`}
+          title={POLICY_HELP[policy]}
+          value={policy}
+          onChange={(e) => onPolicy(u, e.target.value as UpdatePolicy)}
+        >
+          {POLICIES.map((p) => (
+            <option key={p} value={p}>
+              {POLICY_NAMES[p]}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <span className="small" title={POLICY_HELP[policy]}>
+          {POLICY_NAMES[policy]}
+        </span>
+      )}
+      {u.policy_note && <span className="updates-blocked small">{u.policy_note}</span>}
+    </span>
+  );
+}
+
+function Row({
+  u,
+  onNotes,
+  selection,
+  onPolicy,
+}: {
+  u: UpdateItem;
+  onNotes: (u: UpdateItem) => void;
+  selection?: Selection;
+  onPolicy?: PolicyChange;
+}) {
   const notes = u.status === "current" ? null : releaseNotes(u.source);
   const badge = updateBadge(u);
   return (
@@ -102,6 +154,9 @@ function Row({ u, onNotes, selection }: { u: UpdateItem; onNotes: (u: UpdateItem
           </>
         )}
       </td>
+      <td>
+        <PolicyCell u={u} onPolicy={onPolicy} />
+      </td>
     </tr>
   );
 }
@@ -112,12 +167,14 @@ function Section({
   empty,
   onNotes,
   selection,
+  onPolicy,
 }: {
   title: string;
   items: UpdateItem[];
   empty?: string;
   onNotes: (u: UpdateItem) => void;
   selection?: Selection;
+  onPolicy?: PolicyChange;
 }) {
   if (!items.length && !empty) return null;
   return (
@@ -137,11 +194,12 @@ function Section({
                 <th>Container</th>
                 <th>Image</th>
                 <th>Status</th>
+                <th>Policy</th>
               </tr>
             </thead>
             <tbody>
               {items.map((u) => (
-                <Row key={u.key} u={u} onNotes={onNotes} selection={selection} />
+                <Row key={u.key} u={u} onNotes={onNotes} selection={selection} onPolicy={onPolicy} />
               ))}
             </tbody>
           </table>
@@ -186,6 +244,27 @@ export function UpdatesPage({ data }: Props) {
             else next.add(key);
             return next;
           }),
+      }
+    : undefined;
+
+  const onPolicy: PolicyChange | undefined = canUpdate
+    ? (u, policy) => {
+        setMessage(null);
+        api
+          .setPolicy(u.key, policy)
+          .then((r) =>
+            setResult((res) =>
+              res
+                ? {
+                    ...res,
+                    items: res.items.map((i) =>
+                      i.key === u.key ? { ...i, policy: r.policy, policy_note: r.policy_note } : i,
+                    ),
+                  }
+                : res,
+            ),
+          )
+          .catch((err) => setMessage(err instanceof ApiError ? err.message : "Could not save the policy."));
       }
     : undefined;
 
@@ -258,8 +337,15 @@ export function UpdatesPage({ data }: Props) {
               </p>
               <p className="muted small">
                 Checks only look: Ops asks each image's registry what its tag points to, anonymously. Nothing is pulled
-                or changed until you tick containers, review the preview and confirm. Add the label{" "}
-                <code>ops.updates=off</code> to a container to skip it.
+                or changed until you tick containers, review the preview and confirm, unless a container's policy says
+                otherwise. Add the label <code>ops.updates=off</code> to a container to skip it.
+              </p>
+              <p className="muted small">
+                Policies: <strong>Manual</strong> (the default) only lists updates. <strong>Auto: patch</strong> updates
+                by itself when the container's tag names a version (such as 10.11) and that tag has a new image.{" "}
+                <strong>Auto: all</strong> also follows tags such as <code>latest</code>. Automatic updates run on the
+                primary hub after each check, only when a rollback copy can be kept, and appear in Recent updates. They
+                never change a container's tag: moving to a newer tag is done in your deploy backend.
               </p>
               {canUpdate && selected.size === 0 && (
                 <p className="small">Tick containers below to update them from Ops.</p>
@@ -297,10 +383,17 @@ export function UpdatesPage({ data }: Props) {
             empty="Every checked container runs the newest image for its tag."
             onNotes={setNotesFor}
             selection={selection}
+            onPolicy={onPolicy}
           />
-          <Section title="Major versions available" items={major} onNotes={setNotesFor} selection={selection} />
-          <Section title="Couldn't check" items={failed} onNotes={setNotesFor} />
-          <Section title="Up to date" items={current} onNotes={setNotesFor} />
+          <Section
+            title="Major versions available"
+            items={major}
+            onNotes={setNotesFor}
+            selection={selection}
+            onPolicy={onPolicy}
+          />
+          <Section title="Couldn't check" items={failed} onNotes={setNotesFor} onPolicy={onPolicy} />
+          <Section title="Up to date" items={current} onNotes={setNotesFor} onPolicy={onPolicy} />
         </>
       )}
       {notesFor && <NotesDialog item={notesFor} onClose={() => setNotesFor(null)} />}
