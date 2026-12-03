@@ -73,6 +73,7 @@ function Row({ u, onNotes, selection }: { u: UpdateItem; onNotes: (u: UpdateItem
           <span>
             <strong>{u.container}</strong>
             <span className="muted small"> on {u.node}</span>
+            {selection && u.blocked && <span className="updates-blocked small">{u.blocked}</span>}
           </span>
         </span>
       </td>

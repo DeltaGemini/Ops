@@ -341,12 +341,14 @@ func omvAnswers(files string, jobFails bool) func([]string) (string, string, err
 			if polls == 1 {
 				return `{"filename":"/tmp/bgstatusABC","pos":12,"output":"Pulling app\n","pendingOutput":false,"running":true}`, "", nil
 			}
-			return `{"filename":"/tmp/bgstatusABC","pos":20,"output":"Pulled\n","pendingOutput":false,"running":false}`, "", nil
-		case a[0] == "omv-rpc" && a[4] == "isRunning":
+			// Like OpenMediaVault: getOutput raises a failed job's error
+			// itself, and the status file is gone once it reported the end.
 			if jobFails {
 				return "", "ERROR: docker compose exited with 1", fmt.Errorf("exit status 1")
 			}
-			return `{"filename":"/tmp/bgstatusABC","running":false}`, "", nil
+			return `{"filename":"/tmp/bgstatusABC","pos":20,"output":"Pulled\n","pendingOutput":false,"running":false}`, "", nil
+		case a[0] == "omv-rpc" && a[4] == "isRunning":
+			return "", `Failed to open file (filename=/tmp/bgstatusABC, mode=r).`, fmt.Errorf("exit status 1")
 		case a[0] == "omv-compose-run":
 			return "docker compose --file '/srv/c/My App/My App.yml' " + strings.Join(a[3:], " "), "", nil
 		}
@@ -480,5 +482,15 @@ func TestSocket(t *testing.T) {
 	raw, err = Send(sctx, sock, json.RawMessage(`"nope"`))
 	if err != nil || !strings.Contains(string(raw), "refused") {
 		t.Fatalf("%s %v", raw, err)
+	}
+}
+
+func TestOMVErrorsKeepOnlyTheMessage(t *testing.T) {
+	raw := `{"response":null,"error":{"code":0,"message":"Failed to open file (filename=\/tmp\/bgstatusX, mode=r).","trace":"OMV\\Exception: Failed ... #0 {main}"}}`
+	if got := omvMessage([]byte(raw)); got != "Failed to open file (filename=/tmp/bgstatusX, mode=r)." {
+		t.Fatalf("got %q", got)
+	}
+	if got := omvMessage([]byte("plain text error\n")); got != "plain text error" {
+		t.Fatalf("got %q", got)
 	}
 }

@@ -17,6 +17,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -113,6 +114,18 @@ func check(path string) int {
 		if err != nil {
 			ok = false
 			fmt.Printf("%s: FAIL: %v %s\n", t[0], err, firstLine(errb))
+			continue
+		}
+		if t[0] == "omv-rpc" {
+			var list struct {
+				Total int `json:"total"`
+			}
+			if json.Unmarshal(out, &list) != nil {
+				ok = false
+				fmt.Println("omv-rpc: FAIL: unexpected answer from Compose.getFileList")
+				continue
+			}
+			fmt.Printf("omv-rpc: ok (%d compose files)\n", list.Total)
 			continue
 		}
 		fmt.Printf("%s: ok %s\n", t[0], firstLine(out))

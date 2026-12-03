@@ -95,12 +95,12 @@ class CommandBus:
     def can_send(self, node: str) -> str | None:
         """Why a command can't go to this node now, or None."""
         if not self.state.settings.writable:
-            return "This hub is a read-only standby; updates run from the primary."
+            return "This hub is a standby; updates run from the primary."
         if node not in self.state.connections:
-            return f"{node} is offline."
+            return f"{node} is offline"
         info = next((n.agent_info for n in self.state.db.list_nodes() if n.name == node), None) or {}
         if not info.get("executor"):
-            return f"{node} has no executor, so Ops can't update its containers."
+            return f"No executor on {node}"
         return None
 
     async def send(self, node: str, command: str, container: str, action: str | None = None,
