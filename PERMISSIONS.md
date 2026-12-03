@@ -59,9 +59,18 @@ Runs on every node. **Read-only**: it never changes anything on the node.
 _Not built yet (phase 5)._ Runs on nodes that host containers, as a systemd
 service.
 
-- **Runs as:** _not yet decided_
-- **Command allowlist:** _none yet_
-- **Deploy backend calls:** _none yet_
+- **Runs as:** root, as a systemd service on the host (OpenMediaVault only
+  lets an administrator run compose commands; this way no OpenMediaVault
+  password is stored anywhere).
+- **Command allowlist (planned):** `preview` (read-only: the backend's dry
+  run of the exact compose command), `pull_image`, `redeploy_stack` and
+  `rollback`, each for one stack and service. Anything else is refused.
+- **Deploy backend calls (planned, OpenMediaVault):** `omv-rpc` `Compose`
+  `doServiceCommand` with the fixed commands `pull` and `up -d`, and
+  `omv-compose-run --dry-run` for previews. OpenMediaVault doesn't
+  restrict which compose command is sent, so the executor builds these
+  values itself and never takes them from a request. Containers whose
+  compose file isn't an OpenMediaVault stack are refused.
 - **Audit log location:** _not yet decided_
 - **Listening ports:** none. Commands arrive through the local agent.
 
