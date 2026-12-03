@@ -11,6 +11,8 @@ from . import __version__
 from .discovery import container_url, image_repository, service_for
 from .icons import container_icon, node_icon
 from .metrics import primary_temp, temp_max
+from .updates import SETTING as UPDATES_SETTING
+from .updates import WAITING, container_update, node_arch
 from .replication import peer_timeout
 from .state import HubState
 from .themes import DEFAULT_THEME
@@ -67,6 +69,7 @@ def node_key(node: str) -> str:
 
 def build_nodes(state: HubState, now: float | None = None, with_widgets: bool = True) -> list[dict[str, Any]]:
     now = time.time() if now is None else now
+    update_results = state.db.get_setting(UPDATES_SETTING) or {}
     configs = state.db.widget_configs() if with_widgets else {}
     cache = state.widgets.cache if with_widgets and state.widgets else {}
     nodes = []
@@ -75,6 +78,7 @@ def build_nodes(state: HubState, now: float | None = None, with_widgets: bool = 
         agent = row.agent_info or {}
         address = row.address or agent.get("address") or None
         containers = []
+        arch = node_arch(snapshot)
         for c in snapshot.get("containers", []):
             service = service_for(c.get("image", ""), c.get("labels"))
             containers.append(
@@ -88,6 +92,7 @@ def build_nodes(state: HubState, now: float | None = None, with_widgets: bool = 
                     ),
                     "url": container_url(c, address, service),
                     "icon": container_icon(c, service.icon if service else None, image_repository(c.get("image", ""))),
+                    "update": container_update(c, arch, update_results),
                 }
             )
             if with_widgets:
@@ -180,6 +185,18 @@ def saved_layout(state: HubState) -> dict[str, Any]:
     return {"version": 1, "groups": [], "hidden": [], "overrides": {}, "links": {}, **layout}
 
 
+def update_summary(state: HubState, nodes: list[dict[str, Any]]) -> dict[str, Any]:
+    """For the header badge and the Updates widget. On a standby the
+    results are the primary's, copied with the setup."""
+    waiting = sum(1 for n in nodes for c in n["containers"] if (c.get("update") or {}).get("status") in WAITING)
+    if state.updates is not None:
+        status = state.updates.status()
+    else:
+        results = state.db.get_setting(UPDATES_SETTING) or {}
+        status = {"checked_at": results.get("checked_at"), "running": False, "interval": None, "next_at": None}
+    return {"waiting": waiting, **status}
+
+
 def build_dashboard(state: HubState) -> dict[str, Any]:
     nodes = build_nodes(state)
     hub = hub_info(state)
@@ -187,6 +204,7 @@ def build_dashboard(state: HubState) -> dict[str, Any]:
         "hub": hub,
         "generated_at": time.time(),
         "nodes": nodes,
+        "updates": update_summary(state, nodes),
         "alerts": build_alerts(nodes, hub),
         "layout": saved_layout(state),
         "theme": state.db.get_setting("theme") or DEFAULT_THEME,

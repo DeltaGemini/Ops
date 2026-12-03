@@ -13,11 +13,14 @@ interface Props {
   alertsCritical: boolean;
   onAlerts?: () => void;
   alertsOpen?: boolean;
+  updates: number;
+  onUpdates?: () => void;
+  updatesOpen?: boolean;
   onHome: () => void;
   onLogout?: () => void;
 }
 
-export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, onAlerts, alertsOpen, onHome, onLogout }: Props) {
+export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, onAlerts, alertsOpen, updates, onUpdates, updatesOpen, onHome, onLogout }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const anchor = useRef<HTMLDivElement>(null);
 
@@ -48,8 +51,20 @@ export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, on
         </span>
       )}
       <span className="spacer" />
-      <button className="icon-button" disabled title="Update checks arrive in a later version" aria-label="Updates">
+      <button
+        className="icon-button"
+        title={updates ? `${updates} image update${updates === 1 ? "" : "s"} waiting` : "Image updates"}
+        aria-label={`Updates: ${updates}`}
+        aria-pressed={updatesOpen}
+        disabled={!onUpdates}
+        onClick={onUpdates}
+      >
         <UpdatesIcon />
+        {updates > 0 && (
+          <span className="badge" data-severity="warning">
+            {updates}
+          </span>
+        )}
       </button>
       <button
         className="icon-button"

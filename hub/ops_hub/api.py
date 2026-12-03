@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
 from . import metrics as history
-from .dashboard import build_alerts, build_dashboard, build_nodes, hub_info, saved_layout
+from .dashboard import build_alerts, build_dashboard, build_nodes, hub_info, saved_layout, update_summary
 from .models import Layout, LoginBody, NodePatch, ThemeBody, WidgetConfigBody
 from .security import SESSION_COOKIE
 from .state import HubState
@@ -149,6 +149,47 @@ def patch_node(name: str, body: NodePatch, state: HubState = Depends(get_state))
                 prefs.pop(field, None)
     state.db.set_node_prefs(name, prefs)
     return {"ok": True, "prefs": prefs}
+
+
+@router.get("/updates", tags=["updates"], dependencies=[Depends(require_admin)])
+def updates(state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """Every checked container with how its image compares with its
+    registry, newest problems first, and the state of the checker."""
+    nodes = build_nodes(state, with_widgets=False)
+    items = []
+    for n in nodes:
+        for c in n["containers"]:
+            u = c.get("update")
+            if u is None:
+                continue
+            items.append(
+                {
+                    "key": c["key"],
+                    "node": n["name"],
+                    "container": c.get("name"),
+                    "service": (c.get("service") or {}).get("name"),
+                    "icon": c.get("icon"),
+                    "state": c.get("state"),
+                    **u,
+                }
+            )
+    order = {"update": 0, "untagged": 1, "newer": 2, "unknown": 3, "unchecked": 4, "current": 5}
+    items.sort(key=lambda i: (order.get(i["status"], 9), i["node"], i["container"] or ""))
+    return {"summary": update_summary(state, nodes), "items": items}
+
+
+@router.post(
+    "/updates/check",
+    tags=["updates"],
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_admin), Depends(require_writable)],
+)
+def check_updates(state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """Check now. Only the primary checks; a standby shows its results."""
+    outcome = state.updates.request_check()
+    if outcome == "too_soon":
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "A check was started less than a minute ago.")
+    return {"started": outcome == "started", "running": True}
 
 
 @router.get("/nodes/{name}/metrics", tags=["nodes"], dependencies=[Depends(require_admin)])

@@ -43,7 +43,7 @@ writing files by hand.
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.3.0
+    image: ghcr.io/OWNER/ops-hub:0.4.0
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -248,7 +248,36 @@ an API key (AdGuard Home: its username and password). The hub must be able
 to reach each service at the address shown; set another one on the tile if
 not. Credentials are stored encrypted and never shown again.
 
-## 7. Standby hub (optional)
+## 7. Image updates
+
+The primary hub checks every image your containers use against its
+registry: every 6 hours, and when you press **Check now** on the Updates
+page (the download arrow in the header; its badge counts what's waiting).
+It only looks: nothing is pulled or recreated. Updating containers from
+Ops comes in a later version.
+
+| Status | Meaning |
+|---|---|
+| Update: new image for this tag | the tag (for example `latest` or `0.3`) now points to a newer image than the one the container runs |
+| Update: `1.29` available | the container runs the newest `1.27`, and a higher version tag of the same shape exists (`1.29`, not `1.29-alpine` or `latest`) |
+| Update: pulled, not recreated | a newer image was pulled but the container still runs the old one: recreate it (in OpenMediaVault, **Up** on the stack) |
+| Couldn't check | private image, image built locally, registry unreachable or rate limit reached; the reason is shown |
+| Up to date | the container runs the newest image for its tag |
+
+Checks are anonymous and light: one `HEAD` request per image and node
+architecture, which Docker Hub doesn't count against its pull limit;
+manifests are fetched only when a tag moved. The standby shows the
+primary's results, copied with the setup, and never contacts registries.
+
+- Change the schedule with `OPS_UPDATE_INTERVAL` (seconds; `0` for Check
+  now only).
+- Skip a container with the label `ops.updates=off`.
+- Show a summary on the dashboard: **Edit layout**, then **Add Updates
+  widget**. Container tiles show an **Update** badge either way.
+- The **Release notes** link appears when the image says where its source
+  lives (the `org.opencontainers.image.source` label).
+
+## 8. Standby hub (optional)
 
 A second hub on another node keeps the dashboard up when the primary's node
 is down. Agents report to both hubs at once, so each has the live state and
@@ -287,7 +316,7 @@ way (same owner and mode).
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.3
+    image: ghcr.io/OWNER/ops-hub:0.4
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -378,6 +407,7 @@ Hub:
 | `OPS_PRIMARY_FINGERPRINT` | – | standby only: the primary's `sha256:` fingerprint |
 | `OPS_PEER_KEY_FILE` | – | standby only: file holding the key from `ops-hub add-peer` |
 | `OPS_PEER_INTERVAL` | `60` | standby only: seconds between check-ins with the primary (15 to 3600) |
+| `OPS_UPDATE_INTERVAL` | `21600` | primary only: seconds between image update checks (3600 to 604800), or `0` for Check now only |
 
 Agent:
 
@@ -397,7 +427,7 @@ Agent:
 
 Container labels Ops reads: `ops.name` (tile title), `ops.url` (link),
 `ops.icon` (icon name), `ops.widget` (service type, for images it does not
-recognise).
+recognise), `ops.updates=off` (skip image update checks).
 
 ### Icons and links
 

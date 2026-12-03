@@ -196,6 +196,11 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
             "standby: checking in with the primary at %s every %d s; the setup is copied when it changes",
             settings.primary_url, settings.peer_interval,
         )
+    if state.updates is not None:
+        if settings.update_interval:
+            log.info("update checks: every %d h and on Check now", settings.update_interval // 3600)
+        else:
+            log.info("update checks: only on Check now (OPS_UPDATE_INTERVAL=0)")
     log.info(
         "starting %s hub %r: web on %s:%d, agents on %s:%d (TLS, %s)",
         settings.role, settings.hub_name, *settings.web_listen, *settings.agent_listen, fingerprint(cert),
@@ -225,6 +230,8 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
         background = [asyncio.create_task(Monitor(state).run()), asyncio.create_task(state.widgets.run())]
         if state.replicator is not None:
             background.append(asyncio.create_task(state.replicator.run()))
+        if state.updates is not None:
+            background.append(asyncio.create_task(state.updates.run()))
         try:
             await asyncio.gather(web.serve(), agents.serve())
         finally:

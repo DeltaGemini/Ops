@@ -51,6 +51,8 @@ class Settings:
     peer_key_file: Path | None = None
     # Standby: seconds between check-ins with the primary.
     peer_interval: int = 60
+    # Primary only: seconds between update checks; 0 = only on Check now.
+    update_interval: int = 21600
 
     @property
     def secret_key_path(self) -> Path:
@@ -118,7 +120,21 @@ class Settings:
             primary_fingerprint=primary_fp,
             peer_key_file=peer_key_file,
             peer_interval=int(interval),
+            update_interval=_update_interval(env.get("OPS_UPDATE_INTERVAL", "21600")),
         )
+
+
+def _update_interval(value: str) -> int:
+    value = value.strip().lower()
+    if value in ("0", "off"):
+        return 0
+    try:
+        seconds = int(value)
+    except ValueError:
+        seconds = -1
+    if not 3600 <= seconds <= 7 * 86400:
+        raise ConfigError(f"OPS_UPDATE_INTERVAL must be 0 (off) or seconds between 3600 and 604800, got {value!r}")
+    return seconds
 
 
 def _ntfy_url(value: str) -> str | None:
