@@ -2,7 +2,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../api";
 import { ago, clock, duration } from "../format";
-import type { Alert, Dashboard, Finding, Outage, SecuritySummary } from "../types";
+import { scannerText } from "../security";
+import type { Alert, Dashboard, Finding, Outage, ScannerStatus, SecuritySummary } from "../types";
 
 interface Props {
   data: Dashboard;
@@ -191,6 +192,7 @@ function FindingRow({ f, canAccept, onAccept }: { f: Finding; canAccept: boolean
         </span>
       </div>
       <p className="small">{f.detail}</p>
+      {f.cves && f.cves.length > 0 && <CveList f={f} />}
       <div className="finding-actions small">
         {f.fix && (
           <a href={f.fix} target="_blank" rel="noreferrer noopener">
@@ -204,6 +206,60 @@ function FindingRow({ f, canAccept, onAccept }: { f: Finding; canAccept: boolean
         )}
       </div>
     </li>
+  );
+}
+
+function CveList({ f }: { f: Finding }) {
+  const [open, setOpen] = useState(false);
+  const cves = f.cves ?? [];
+  const more = (f.cve_total ?? cves.length) - cves.length;
+  return (
+    <div className="small">
+      <button className="link-button" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+        {open ? "Hide" : "Show"} vulnerabilities
+      </button>
+      {open && (
+        <table className="cve-table">
+          <thead>
+            <tr>
+              <th scope="col">Vulnerability</th>
+              <th scope="col">Severity</th>
+              <th scope="col">Package</th>
+              <th scope="col">Installed</th>
+              <th scope="col">Fixed in</th>
+            </tr>
+          </thead>
+          <tbody>
+            {cves.map((v) => (
+              <tr key={`${v.id}|${v.package}`}>
+                <td>
+                  {v.url ? (
+                    <a href={v.url} target="_blank" rel="noreferrer noopener" title={v.title || undefined}>
+                      {v.id}
+                    </a>
+                  ) : (
+                    <span title={v.title || undefined}>{v.id}</span>
+                  )}
+                </td>
+                <td>
+                  <span className="severity-badge" data-severity={v.severity}>
+                    {SEVERITY_NAMES[v.severity as Finding["severity"]] ?? v.severity}
+                  </span>
+                </td>
+                <td>{v.package}</td>
+                <td className="mono">{v.installed}</td>
+                <td className="mono">{v.fixed || <span className="muted">no fix yet</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {open && more > 0 && (
+        <p className="muted">
+          and {more} more critical or high (the worst {cves.length} are listed, fixable ones first).
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -228,7 +284,11 @@ function SeverityBar({ s }: { s: SecuritySummary }) {
 }
 
 function FindingsSection({ data }: { data: Dashboard }) {
-  const [result, setResult] = useState<{ summary: SecuritySummary; items: Finding[] } | null>(null);
+  const [result, setResult] = useState<{
+    summary: SecuritySummary;
+    items: Finding[];
+    scanner: ScannerStatus | null;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showAccepted, setShowAccepted] = useState(false);
   const [showLow, setShowLow] = useState(false);
@@ -268,10 +328,11 @@ function FindingsSection({ data }: { data: Dashboard }) {
         {result && result.summary.open > 0 && <SeverityBar s={result.summary} />}
         <p className="muted small">
           Ops checks each running container's settings as its agent reports them (privileges, mounts, capabilities,
-          published ports, user, limits). Accept a finding you've decided to live with: it stays listed but stops
-          alerting. Low findings don't count towards the Alerts badge.
+          published ports, user, limits), and its image for known vulnerabilities. Accept a finding you've decided
+          to live with: it stays listed but stops alerting. Low findings don't count towards the Alerts badge.
           {!canAccept && " Accept findings on the hub in control."}
         </p>
+        {result && <p className="muted small">{scannerText(result.scanner)}</p>}
         {error && (
           <p className="banner" data-tone="warning" role="status">
             {error}

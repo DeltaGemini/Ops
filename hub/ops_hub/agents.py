@@ -19,7 +19,8 @@ from pydantic import Field, TypeAdapter, ValidationError
 from . import __version__
 from . import control
 from . import metrics as history
-from .models import ExecResult, Heartbeat, Hello, Metrics, OutageReport, Snapshot
+from . import scans as scanning
+from .models import ExecResult, Heartbeat, Hello, Metrics, OutageReport, ScanResult, Snapshot, WorkerPoll
 from .replication import CHECKIN_PATH, COPY_PATH, MAX_SETUP, MIN_REQUEST_GAP, SETUP_PATH
 from .state import HubState
 
@@ -240,5 +241,67 @@ def create_agent_app(state: HubState) -> FastAPI:
             return Response(f"Bad copy: {str(exc)[:200]}", status_code=400)
         log.info("took in the setup and update history from %s, which is in control", peer)
         return answer({"ok": True, "copy_version": copy.get("version")})
+
+    # --- scanner worker ------------------------------------------------------
+
+    MAX_RESULT = 2 * 1024 * 1024
+
+    def worker_of(request: Request, endpoint: str, gap: float = 2.0) -> str | Response:
+        key = _bearer(request)
+        worker = scanning.worker_for_key(state.db, key) if key else None
+        if worker is None:
+            log.warning("worker request refused: unknown key from %s", request.client.host if request.client else "?")
+            return Response("Unknown worker key", status_code=401)
+        if not state.writable or state.scans is None:
+            return Response("This hub isn't in control; ask the other hub.", status_code=409)
+        now = time.monotonic()
+        if now - last_call.get((f"worker:{worker}", endpoint), -gap) < gap:
+            return Response("Too many requests", status_code=429)
+        last_call[(f"worker:{worker}", endpoint)] = now
+        return worker
+
+    async def body_of(request: Request, model: type, limit: int):
+        body = await request.body()
+        if len(body) > limit:
+            return Response("Too large", status_code=413)
+        try:
+            return model.model_validate_json(body or b"{}")
+        except ValidationError as exc:
+            return Response(f"Bad request: {str(exc)[:300]}", status_code=400)
+
+    @app.post("/worker/v1/hello", include_in_schema=False)
+    async def worker_hello(request: Request) -> Response:
+        """The worker checks its key (ops-worker check). Hands out nothing."""
+        worker = worker_of(request, "hello")
+        if isinstance(worker, Response):
+            return worker
+        return answer({"ok": True, "hub_name": state.settings.hub_name, "worker": worker})
+
+    @app.post("/worker/v1/poll", include_in_schema=False)
+    async def worker_poll(request: Request) -> Response:
+        """The worker asks for an image to scan."""
+        worker = worker_of(request, "poll")
+        if isinstance(worker, Response):
+            return worker
+        info = await body_of(request, WorkerPoll, 16 * 1024)
+        if isinstance(info, Response):
+            return info
+        return answer(await asyncio.to_thread(state.scans.poll, worker, info))
+
+    @app.post("/worker/v1/results", include_in_schema=False)
+    async def worker_results(request: Request) -> Response:
+        """The worker reports one scan."""
+        worker = worker_of(request, "results", gap=0)
+        if isinstance(worker, Response):
+            return worker
+        result = await body_of(request, ScanResult, MAX_RESULT)
+        if isinstance(result, Response):
+            return result
+        kept = await asyncio.to_thread(state.scans.record, worker, result)
+        if not kept:
+            return Response("That image wasn't asked for and isn't in use", status_code=409)
+        log.info("worker %s scanned %s: %s", worker, result.digest[:19],
+                 "ok" if result.ok else (result.error or "failed")[:200])
+        return answer({"ok": True})
 
     return app

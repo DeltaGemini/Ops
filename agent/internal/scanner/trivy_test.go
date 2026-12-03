@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package scanner
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+const digest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+type fakeRunner struct {
+	version string
+	report  string
+	fail    bool
+	calls   [][]string
+	env     []string
+}
+
+func (f *fakeRunner) Run(_ context.Context, env []string, name string, args ...string) ([]byte, []byte, error) {
+	f.calls = append(f.calls, append([]string{name}, args...))
+	f.env = env
+	if args[0] == "version" {
+		return []byte(`{"Version":"` + f.version + `","VulnerabilityDB":{"UpdatedAt":"2026-12-03T00:00:00Z"}}`), nil, nil
+	}
+	if f.fail {
+		return nil, []byte("2026-12-03T01:00:00Z\tINFO\tstarting\n2026-12-03T01:00:01Z\tFATAL\tunable to find the image\n"), errors.New("exit status 1")
+	}
+	return []byte(f.report), nil, nil
+}
+
+const report = `{"Metadata":{"OS":{"Family":"debian","Name":"12.8"}},"Results":[
+ {"Target":"debian","Vulnerabilities":[
+  {"VulnerabilityID":"CVE-2026-0002","PkgName":"zlib","InstalledVersion":"1.2","Severity":"HIGH","Title":"t"},
+  {"VulnerabilityID":"CVE-2026-0001","PkgName":"openssl","InstalledVersion":"3.0.1","FixedVersion":"3.0.2","Severity":"CRITICAL","PrimaryURL":"https://example.com/1"},
+  {"VulnerabilityID":"CVE-2026-0003","PkgName":"zlib","InstalledVersion":"1.2","FixedVersion":"1.3","Severity":"HIGH","PrimaryURL":"http://insecure"},
+  {"VulnerabilityID":"CVE-2026-0003","PkgName":"zlib","InstalledVersion":"1.2","FixedVersion":"1.3","Severity":"HIGH"},
+  {"VulnerabilityID":"CVE-2026-0004","PkgName":"x","Severity":"MEDIUM"},
+  {"VulnerabilityID":"CVE-2026-0005","PkgName":"y","Severity":"UNKNOWN"}]},
+ {"Target":"app","Vulnerabilities":null}]}`
+
+func trivy(r Runner) *Trivy {
+	return &Trivy{Binary: "/usr/local/bin/trivy", CacheDir: "/cache", TempDir: "/cache/tmp", Timeout: 10 * time.Minute, Run: r}
+}
+
+var job = Job{Digest: digest, Ref: "docker.io/library/nginx@" + digest, Platform: "linux/arm64", Image: "nginx:1.27"}
+
+func TestScanParsesAndSummarises(t *testing.T) {
+	r := &fakeRunner{version: "0.76.2", report: report}
+	res := trivy(r).Scan(context.Background(), job)
+	if !res.OK || res.Error != "" {
+		t.Fatalf("scan failed: %+v", res)
+	}
+	if res.Counts != (Counts{Critical: 1, High: 2, Medium: 1, Unknown: 1}) || res.Fixable != (Counts{Critical: 1, High: 1}) {
+		t.Fatalf("counts %+v fixable %+v", res.Counts, res.Fixable)
+	}
+	var ids []string
+	for _, v := range res.Vulns {
+		ids = append(ids, v.ID)
+	}
+	if !slices.Equal(ids, []string{"CVE-2026-0001", "CVE-2026-0003", "CVE-2026-0002"}) {
+		t.Fatalf("listed %v", ids)
+	}
+	if res.Vulns[1].URL != "" || res.Vulns[0].URL != "https://example.com/1" {
+		t.Fatal("only https links are kept")
+	}
+	if res.OS != "debian 12.8" || res.Scanner.Version != "0.76.2" || res.Scanner.DBUpdatedAt == "" {
+		t.Fatalf("metadata %+v", res)
+	}
+	scan := r.calls[1]
+	want := []string{"/usr/local/bin/trivy", "image", "--quiet", "--format", "json", "--scanners", "vuln",
+		"--image-src", "remote", "--platform", "linux/arm64", "--cache-dir", "/cache", "--timeout", "10m0s",
+		"--", job.Ref}
+	if !slices.Equal(scan, want) {
+		t.Fatalf("command\n got %v\nwant %v", scan, want)
+	}
+	env := strings.Join(r.env, " ")
+	if !strings.Contains(env, "TRIVY_DISABLE_TELEMETRY=true") || !strings.Contains(env, "TRIVY_SKIP_VERSION_CHECK=true") {
+		t.Fatalf("telemetry and version checks must be off: %v", r.env)
+	}
+}
+
+func TestScanRefusesOddReferences(t *testing.T) {
+	for _, j := range []Job{
+		{Digest: digest, Ref: "nginx:latest", Platform: "linux/amd64"},
+		{Digest: digest, Ref: "--config=/etc/passwd@" + digest, Platform: "linux/amd64"},
+		{Digest: digest, Ref: "docker.io/library/nginx@sha256:" + strings.Repeat("b", 64), Platform: "linux/amd64"},
+		{Digest: digest, Ref: job.Ref, Platform: "windows/amd64"},
+	} {
+		r := &fakeRunner{version: "0.76.2", report: report}
+		res := trivy(r).Scan(context.Background(), j)
+		if res.OK || len(r.calls) != 1 {
+			t.Fatalf("%+v should have been refused without running a scan", j)
+		}
+	}
+}
+
+func TestBannedReleasesNeverScan(t *testing.T) {
+	for _, v := range []string{"0.69.4", "v0.69.5", "0.69.6"} {
+		r := &fakeRunner{version: v, report: report}
+		res := trivy(r).Scan(context.Background(), job)
+		if res.OK || !strings.Contains(res.Error, "compromised") || len(r.calls) != 1 {
+			t.Fatalf("%s: %+v", v, res)
+		}
+	}
+	if Banned("trivy", "0.76.2") || !Banned("Trivy", "0.69.4") {
+		t.Fatal("Banned")
+	}
+}
+
+func TestNoVulnerabilitiesIsAnEmptyList(t *testing.T) {
+	res := trivy(&fakeRunner{version: "0.76.2", report: `{"Results":[]}`}).Scan(context.Background(), job)
+	b, _ := json.Marshal(res)
+	if !res.OK || !strings.Contains(string(b), `"vulns":[]`) {
+		t.Fatalf("%s", b)
+	}
+	failed := trivy(&fakeRunner{version: "0.76.2", fail: true}).Scan(context.Background(), job)
+	if b, _ := json.Marshal(failed); !strings.Contains(string(b), `"vulns":[]`) {
+		t.Fatalf("%s", b)
+	}
+}
+
+func TestScanErrorsKeepTheReason(t *testing.T) {
+	res := trivy(&fakeRunner{version: "0.76.2", fail: true}).Scan(context.Background(), job)
+	if res.OK || !strings.Contains(res.Error, "unable to find the image") {
+		t.Fatalf("%+v", res)
+	}
+}
+
+func TestClipKeepsUTF8Whole(t *testing.T) {
+	if got := clip("aé", 2); got != "a" {
+		t.Fatalf("got %q", got)
+	}
+}

@@ -11,6 +11,7 @@ import type {
   Outage,
   PreviewItem,
   ReleaseNotes,
+  ScannerStatus,
   SecuritySummary,
   Theme,
   UpdateJob,
@@ -65,7 +66,11 @@ export const api = {
       key,
       policy,
     }),
-  findings: () => request<{ summary: SecuritySummary; items: Finding[] }>("GET", "/security/findings"),
+  findings: () =>
+    request<{ summary: SecuritySummary; items: Finding[]; scanner: ScannerStatus | null }>(
+      "GET",
+      "/security/findings",
+    ),
   acceptFinding: (id: string, accepted: boolean) =>
     request<{ id: string; accepted: boolean }>("PUT", "/security/accept", { id, accepted }),
   takeOver: () => request<ControlStatus>("POST", "/control/take-over", { confirm: true }),

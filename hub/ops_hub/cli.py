@@ -10,6 +10,9 @@
     ops-hub add-peer NAME        (on the primary: let a standby check in and copy the setup)
     ops-hub rotate-peer-key NAME
     ops-hub remove-peer NAME
+    ops-hub add-worker NAME      (let a scanner worker ask for images to scan)
+    ops-hub rotate-worker-key NAME
+    ops-hub remove-worker NAME
 
 Node and peer keys are printed once and stored only as a hash. Manage nodes
 on the primary: the standby copies its setup (nodes included) from there.
@@ -171,6 +174,59 @@ def cmd_list_nodes(settings: Settings, args: argparse.Namespace) -> int:
     return 0
 
 
+def _print_worker(settings: Settings, name: str, key: str) -> None:
+    cert, _ = ensure_certificate(settings.data_dir)
+    print(f"Worker:           {name}")
+    print(f"Worker key:       {key}")
+    print(f"Hub fingerprint:  {fingerprint(cert)}")
+    print(f"Agent port:       {settings.agent_listen[1]}")
+    print()
+    print("Store the worker key as a secret file next to the worker (OPS_WORKER_KEY_FILE).")
+    print("The standby gets the registration with the setup, so the same key works there.")
+    print("It is shown only once; use 'ops-hub rotate-worker-key' to issue a new one.")
+
+
+def cmd_add_worker(settings: Settings, args: argparse.Namespace) -> int:
+    from . import scans
+
+    if not _primary_only(settings):
+        return 1
+    if not NODE_NAME.match(args.name):
+        print("Worker names use letters, digits, '.', '_' and '-' (max 64).", file=sys.stderr)
+        return 2
+    key = scans.new_worker_key()
+    if not scans.add_worker(Database(settings.db_path), args.name, key):
+        print(f"A worker called {args.name!r} already exists.", file=sys.stderr)
+        return 1
+    _print_worker(settings, args.name, key)
+    return 0
+
+
+def cmd_rotate_worker_key(settings: Settings, args: argparse.Namespace) -> int:
+    from . import scans
+
+    if not _primary_only(settings):
+        return 1
+    key = scans.new_worker_key()
+    if not scans.set_worker_key(Database(settings.db_path), args.name, key):
+        print(f"No worker called {args.name!r}.", file=sys.stderr)
+        return 1
+    _print_worker(settings, args.name, key)
+    return 0
+
+
+def cmd_remove_worker(settings: Settings, args: argparse.Namespace) -> int:
+    from . import scans
+
+    if not _primary_only(settings):
+        return 1
+    if not scans.remove_worker(Database(settings.db_path), args.name):
+        print(f"No worker called {args.name!r}.", file=sys.stderr)
+        return 1
+    print(f"Removed worker {args.name!r}. It can no longer ask for images to scan.")
+    return 0
+
+
 def cmd_fingerprint(settings: Settings, args: argparse.Namespace) -> int:
     cert, _ = ensure_certificate(settings.data_dir)
     print(fingerprint(cert))
@@ -204,6 +260,8 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
             log.info("update checks: every %d h and on Check now", settings.update_interval // 3600)
         else:
             log.info("update checks: only on Check now (OPS_UPDATE_INTERVAL=0)")
+    window = settings.scan_window
+    log.info("image rescans: daily, %s", f"between {window[0]:02d}:00 and {window[1]:02d}:00" if window else "at any time")
     log.info(
         "starting %s hub %r: web on %s:%d, agents on %s:%d (TLS, %s)",
         settings.role, settings.hub_name, *settings.web_listen, *settings.agent_listen, fingerprint(cert),
@@ -276,6 +334,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("name")
     p = sub.add_parser("remove-peer", help="stop a standby hub checking in and copying this hub's setup")
     p.add_argument("name")
+    p = sub.add_parser("add-worker", help="let a scanner worker ask for images to scan; prints its key")
+    p.add_argument("name")
+    p = sub.add_parser("rotate-worker-key", help="issue a new key for a scanner worker")
+    p.add_argument("name")
+    p = sub.add_parser("remove-worker", help="stop a scanner worker asking for images to scan")
+    p.add_argument("name")
     args = parser.parse_args(argv)
 
     try:
@@ -296,5 +360,8 @@ def main(argv: list[str] | None = None) -> int:
         "add-peer": cmd_add_peer,
         "rotate-peer-key": cmd_rotate_peer_key,
         "remove-peer": cmd_remove_peer,
+        "add-worker": cmd_add_worker,
+        "rotate-worker-key": cmd_rotate_worker_key,
+        "remove-worker": cmd_remove_worker,
     }
     return handlers[args.command](settings, args)

@@ -507,6 +507,70 @@ badge and send one ntfy alert when they first appear. The **Security**
 widget (Edit layout → Add Security widget) shows the counts and the worst
 findings on the dashboard.
 
+### Image vulnerabilities (scanner worker, optional)
+
+The scanner worker checks the images your containers use for known
+vulnerabilities. It runs the Trivy scanner, pinned by digest in the worker
+image and never updated automatically, and reads images straight from their
+registries: it needs no Docker access and opens no port. Scans take memory
+and a few minutes each, so run it on the node with the most to spare, not on
+a Raspberry Pi hub.
+
+Register it on the hub in control and save its key next to the worker:
+
+```bash
+docker exec ops-hub ops-hub add-worker scanner
+sudo sh -c 'umask 077; printf "%s" "opsw_PASTE_THE_KEY" > /srv/ops-secrets/worker_key'
+sudo chown 65532:65532 /srv/ops-secrets/worker_key
+```
+
+```yaml
+services:
+  ops-worker:
+    image: ghcr.io/OWNER/ops-worker:0.6
+    container_name: ops-worker
+    restart: unless-stopped
+    environment:
+      OPS_WORKER_NAME: scanner
+      # The same hub addresses and fingerprints as the agents use.
+      OPS_HUB_URLS: wss://hub-a.example.internal:8443,wss://hub-b.example.internal:8443
+      OPS_HUB_FINGERPRINTS: sha256:PASTE_HUB_A,sha256:PASTE_HUB_B
+      OPS_WORKER_KEY_FILE: /run/secrets/worker_key
+    volumes:
+      - /srv/ops-secrets/worker_key:/run/secrets/worker_key:ro
+      - ops-worker-cache:/cache
+    mem_limit: 2g
+    cpus: 2
+
+volumes:
+  ops-worker-cache:
+```
+
+Check it with `docker exec ops-worker /ops-worker check`: it runs the
+scanner and confirms each hub accepts the key (the hub that isn't in control
+says so). The first scan downloads Trivy's vulnerability database (several
+hundred MB) into the `ops-worker-cache` volume.
+
+What gets scanned: for each image in use, the image its tag points to now,
+as found by the image update check (so private images, and containers with
+`ops.updates=off`, aren't scanned). An image is scanned once whichever
+containers use it; new images are scanned straight away, and each is
+rescanned daily inside `OPS_SCAN_WINDOW` (01:00 to 06:00 hub time by
+default), because new vulnerabilities are published every day.
+
+Only critical and high vulnerabilities make a finding, one per container:
+
+| Finding | When |
+|---|---|
+| Critical | a critical vulnerability with a fixed version available |
+| High | a critical vulnerability with no fix yet, or a high one with a fix |
+| Medium | only high vulnerabilities with no fix yet |
+
+Show vulnerabilities lists them, fixable ones first, with the version that
+fixes each. A fix usually arrives as a newer image from the maintainer, so
+the remedy is an update. When a container runs an older image than its tag
+points to, the finding says so: update it first.
+
 ## Node management
 
 ```bash
@@ -517,6 +581,9 @@ docker exec ops-hub ops-hub fingerprint
 docker exec ops-hub ops-hub add-peer hub-b          # let a standby check in and copy the setup
 docker exec ops-hub ops-hub rotate-peer-key hub-b
 docker exec ops-hub ops-hub remove-peer hub-b
+docker exec ops-hub ops-hub add-worker scanner       # let a scanner worker ask for images
+docker exec ops-hub ops-hub rotate-worker-key scanner
+docker exec ops-hub ops-hub remove-worker scanner
 ```
 
 Run these on the primary. On a standby they are refused: its setup is
@@ -547,6 +614,7 @@ Hub:
 | `OPS_PEER_KEY_FILE` | – | standby only: file holding the key from `ops-hub add-peer` |
 | `OPS_PEER_INTERVAL` | `60` | standby only: seconds between check-ins with the primary (15 to 3600) |
 | `OPS_UPDATE_INTERVAL` | `21600` | primary only: seconds between image update checks (3600 to 604800), or `0` for Check now only |
+| `OPS_SCAN_WINDOW` | `01-06` | hours (hub local time) when images are rescanned, for example `22-05`; `any` for any time. Images never scanned are scanned at once |
 
 Agent:
 
@@ -563,6 +631,17 @@ Agent:
 | `OPS_GLANCES_URL` | `http://127.0.0.1:61208` | Glances web server, or `off` |
 | `OPS_METRIC_SOURCES` | – | JSON list of custom sensor sources (section 6) |
 | `OPS_METRICS_INTERVAL` | `30` | seconds between metrics (10 to 60) |
+
+Scanner worker:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `OPS_HUB_URLS` | – | the hubs' agent endpoints, as for agents (`wss://` or `https://`); the worker asks each in turn and works for the one in control |
+| `OPS_HUB_FINGERPRINTS` | – | each hub's `sha256:` fingerprint, same order |
+| `OPS_WORKER_KEY_FILE` | – | file holding the key from `ops-hub add-worker` |
+| `OPS_WORKER_NAME` | – | informational; the hub identifies the worker by key |
+| `OPS_SCAN_TIMEOUT` | `15` | minutes one scan may take (1 to 120) |
+| `OPS_CACHE_DIR` | `/cache` | Trivy's database and cache |
 
 Container labels Ops reads: `ops.name` (tile title), `ops.url` (link),
 `ops.icon` (icon name), `ops.widget` (service type, for images it does not

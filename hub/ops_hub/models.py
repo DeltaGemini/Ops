@@ -344,3 +344,64 @@ class PolicyBody(Strict):
 class RollbackBody(Strict):
     key: ContainerKey
     confirm: bool = False
+
+
+# --- scanner worker -----------------------------------------------------------
+
+Digest = Annotated[str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")]
+Severity = Literal["critical", "high", "medium", "low", "unknown"]
+
+
+class SeverityCounts(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    critical: int = Field(0, ge=0, le=1_000_000)
+    high: int = Field(0, ge=0, le=1_000_000)
+    medium: int = Field(0, ge=0, le=1_000_000)
+    low: int = Field(0, ge=0, le=1_000_000)
+    unknown: int = Field(0, ge=0, le=1_000_000)
+
+
+class Vulnerability(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: Annotated[str, StringConstraints(min_length=1, max_length=64)]
+    severity: Severity
+    package: Annotated[str, StringConstraints(max_length=200)] = ""
+    installed: Annotated[str, StringConstraints(max_length=120)] = ""
+    fixed: Annotated[str, StringConstraints(max_length=200)] = ""
+    title: Annotated[str, StringConstraints(max_length=300)] = ""
+    url: Annotated[str, StringConstraints(max_length=300)] = ""
+
+    @field_validator("url")
+    @classmethod
+    def _https_only(cls, v: str) -> str:
+        return v if v.startswith("https://") else ""
+
+
+class ScannerInfo(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    name: Annotated[str, StringConstraints(max_length=32)] = ""
+    version: Annotated[str, StringConstraints(max_length=32)] = ""
+    db_updated_at: Annotated[str, StringConstraints(max_length=40)] = ""
+
+
+class WorkerPoll(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    version: Annotated[str, StringConstraints(max_length=32)] = ""
+    scanner: ScannerInfo = Field(default_factory=ScannerInfo)
+
+
+class ScanResult(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    digest: Digest
+    ok: bool
+    error: Annotated[str, StringConstraints(max_length=500)] | None = None
+    scanner: ScannerInfo = Field(default_factory=ScannerInfo)
+    os: Annotated[str, StringConstraints(max_length=80)] = ""
+    counts: SeverityCounts = Field(default_factory=SeverityCounts)
+    fixable: SeverityCounts = Field(default_factory=SeverityCounts)
+    vulns: list[Vulnerability] = Field(default_factory=list, max_length=500)
+
+    @field_validator("vulns", mode="before")
+    @classmethod
+    def _null_is_empty(cls, v: Any) -> Any:
+        return [] if v is None else v

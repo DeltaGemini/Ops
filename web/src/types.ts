@@ -426,6 +426,35 @@ export interface Finding {
   accepted_at: number | null;
   first_seen: number | null;
   node_online: boolean;
+  /** Image vulnerability findings only: the worst ones, and how many in all. */
+  cves?: Vulnerability[];
+  cve_total?: number;
+}
+
+export interface Vulnerability {
+  id: string;
+  severity: "critical" | "high" | "medium" | "low" | "unknown";
+  package: string;
+  installed: string;
+  fixed: string;
+  title: string;
+  url: string;
+}
+
+export interface ScannerStatus {
+  workers: {
+    name: string;
+    last_seen: number | null;
+    version?: string;
+    scanner?: string;
+    scanner_version?: string;
+    db_updated_at?: string;
+  }[];
+  images: number;
+  scanned: number;
+  failed: number;
+  due: number;
+  window: [number, number] | null;
 }
 
 export interface SecuritySummary {

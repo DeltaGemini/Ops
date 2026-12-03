@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Security audit, part 1: container configuration checks.
+"""Security audit: container configuration checks, plus the image
+vulnerability findings from the scanner worker (see scans.py).
 
 Findings are worked out from what the agents already report (each
 container's published ports and the security-relevant part of its
@@ -177,12 +178,23 @@ def findings(state: Any, nodes: list[dict[str, Any]] | None = None) -> list[dict
         from .dashboard import build_nodes  # dashboard imports this module
 
         nodes = build_nodes(state, with_widgets=False)
+    from . import scans
+    from .updates import SETTING as UPDATES_SETTING
+    from .updates import node_arch
+
     accepted = accepted_findings(state.db)
     seen = _seen(state.db)
+    updates = state.db.get_setting(UPDATES_SETTING) or {}
+    done = scans.scans(state.db)
     out: list[dict[str, Any]] = []
     for n in nodes:
+        arch = node_arch({"host": n.get("host")})
         for c in n["containers"]:
-            for f in check_container(n["name"], c):
+            items = check_container(n["name"], c)
+            cves = scans.container_finding(n["name"], arch, c, updates, done) if done else None
+            if cves:
+                items.append(cves)
+            for f in items:
                 a = accepted.get(f["id"])
                 f["accepted"] = a is not None
                 f["accepted_at"] = (a or {}).get("at")

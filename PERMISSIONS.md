@@ -128,8 +128,9 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
     LAN or a VPN; put a TLS reverse proxy in front if you need HTTPS.
   - agent endpoint: `8443/tcp`, TLS with a self-signed certificate that
     agents pin by fingerprint (`OPS_AGENT_LISTEN`). It serves only
-    `/agent/v1/connect` and, on the primary, `/peer/v1/checkin` and
-    `/peer/v1/setup` (below).
+    `/agent/v1/connect`, the scanner worker's `/worker/v1/*` (answered only
+    by the hub in control; see Scanner worker) and, on the primary,
+    `/peer/v1/checkin` and `/peer/v1/setup` (below).
 - **Docker socket and root:** none. The hub never touches Docker and runs as a
   non-root user (uid 10001 in the image).
 - **Data directory** (`OPS_DATA_DIR`, `/data` in the image):
@@ -308,10 +309,41 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
 
 ## Scanner worker
 
-_Not built yet (phase 6)._
+The worker (`ops-worker` image) scans container images for known
+vulnerabilities with the bundled Trivy scanner. Run it on one node with
+memory to spare.
 
-- **Access:** _none yet_
-- **Listening ports:** none. The worker only connects out to a hub.
+- **Listening ports:** none. The worker only connects out to the hubs.
+- **Docker socket and root:** none. It never talks to Docker or the host:
+  images are read straight from their registries (`--image-src remote`), so
+  it sees only what any anonymous `docker pull` would. It runs as uid 65532
+  on a distroless base with no shell.
+- **Credentials:** its worker key (`OPS_WORKER_KEY_FILE`, from
+  `ops-hub add-worker`); the hub keeps only a hash of it, in the setup, so
+  the standby accepts it after a takeover. No registry credentials: private
+  images are not scanned.
+- **What it asks and sends:** `POST /worker/v1/poll` on the hub in control
+  (a hub that isn't answers 409 and the worker asks the other one), which
+  returns at most one image as `registry/repository@sha256:…` and a
+  platform; after the scan, `POST /worker/v1/results` with severity counts
+  and the critical and high vulnerabilities (ID, package, installed and
+  fixed versions, title, link). `ops-worker check` uses
+  `POST /worker/v1/hello`, which only checks the key.
+- **Commands it runs:** only `trivy version` and `trivy image` with fixed
+  arguments. The image reference is checked against a strict pattern (a
+  digest reference only) before it reaches the command line, behind `--`.
+  Trivy's update check and telemetry are off
+  (`TRIVY_SKIP_VERSION_CHECK`, `TRIVY_DISABLE_TELEMETRY`).
+- **Pinned scanner:** Trivy is copied into the image from a release pinned
+  by digest in `docker/worker.Dockerfile` and is never updated
+  automatically. The worker refuses to run, and the hub refuses results
+  from, the compromised releases 0.69.4, 0.69.5 and 0.69.6
+  (CVE-2026-33634).
+- **Storage:** `/cache` (a named volume): Trivy's vulnerability database
+  (about 1 GB once unpacked) and its layer cache.
+- **On the hub:** results are kept in the `image_scans` setting, by image
+  digest, and copied to the standby with the setup. Images no longer in use
+  are dropped at the next result.
 
 ## Outbound network access
 
@@ -321,6 +353,9 @@ _Not built yet (phase 6)._
 | Agent | the Docker socket proxy (`OPS_DOCKER_HOST`, normally `127.0.0.1`) | read containers |
 | Agent | Glances (`OPS_GLANCES_URL`, normally `127.0.0.1`) | read host metrics |
 | Agent | each URL in `OPS_METRIC_SOURCES` | read one sensor value each |
+| Scanner worker | the hubs listed in `OPS_HUB_URLS` (HTTPS, pinned) | ask for images to scan and report results |
+| Scanner worker | the registry of each image it scans (for example `registry-1.docker.io` and `auth.docker.io`, `ghcr.io`, `lscr.io`) and the CDN hosts they redirect to | read the image's manifests and layers: anonymous, read-only |
+| Scanner worker | `mirror.gcr.io` and `ghcr.io` (and the hosts they redirect to) | download Trivy's vulnerability database (and, for images with Java packages, its Java database); Trivy checks for a newer one before a scan when its copy is older than its next scheduled update |
 | Hub | each discovered service's address on your network | service widgets (reachability, and stats once credentials are set) |
 | Hub | your ntfy server (`OPS_NTFY_URL`), if configured | alerts |
 | Hub in control (the primary, or the standby after a takeover) | the registry of each image in use (for example `registry-1.docker.io` and `auth.docker.io`, `ghcr.io`, `lscr.io`, `quay.io`) and the CDN hosts they redirect to | image update checks: anonymous, read-only, every 6 hours by default and on Check now |

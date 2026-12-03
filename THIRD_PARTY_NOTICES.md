@@ -85,11 +85,22 @@ the SBOM attestation attached to each image.
 | Image | Used for | Source |
 |---|---|---|
 | `python:3.13-slim` (Debian) | hub image | https://hub.docker.com/_/python |
-| `gcr.io/distroless/static-debian12` | agent image | https://github.com/GoogleContainerTools/distroless |
+| `gcr.io/distroless/static-debian12` | agent and scanner worker images | https://github.com/GoogleContainerTools/distroless |
 
 ## External programs
 
 Programs Ops runs as separate processes, not linked into Ops. Where a program
 downloads data with its own terms of use, those terms are named here.
 
-_None yet._
+| Program | Used for | Licence | Source |
+|---|---|---|---|
+| Trivy 0.76.2, © Aqua Security | image vulnerability scans in the scanner worker image (`/usr/local/bin/trivy`, copied unmodified from `ghcr.io/aquasecurity/trivy`, pinned by digest) | Apache-2.0 (`/licences/trivy-Apache-2.0.txt` in the image; `docker/licences/Apache-2.0.txt` here) | https://github.com/aquasecurity/trivy |
+
+**Trivy's vulnerability database.** Trivy downloads its database (`trivy-db`,
+published by Aqua Security) when it scans. The database is compiled from
+public advisories: Linux distributions' security trackers, the National
+Vulnerability Database, and language ecosystems' advisory databases such as
+the GitHub Advisory Database. Some of these sources set their own terms of
+use; trivy-db's documentation lists its sources
+(https://github.com/aquasecurity/trivy-db). Ops stores only the vulnerability
+IDs, package versions, titles and links its findings show.
