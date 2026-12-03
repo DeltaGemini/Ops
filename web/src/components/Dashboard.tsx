@@ -30,6 +30,8 @@ import {
   newLinkKey,
   toLayout,
   UPDATES_WIDGET,
+  SECURITY_WIDGET,
+  isBuiltIn,
   urlOf,
   waitingUpdates,
   type Item,
@@ -38,7 +40,7 @@ import type { Dashboard as DashboardData, Group, ItemOverride, Layout, Link, Siz
 import { IconCdn } from "./AppIcon";
 import { EditIcon, EyeIcon, GripIcon, KeyIcon, PlusIcon, ResizeIcon, SearchIcon, TrashIcon } from "./Icons";
 import { LinkDialog, TileSettingsDialog } from "./TileDialog";
-import { Tile, UpdatesData } from "./Tiles";
+import { SecurityData, Tile, UpdatesData } from "./Tiles";
 import { WidgetDialog } from "./WidgetDialog";
 
 const NEXT_SIZE: Record<Size, Size> = { s: "m", m: "l", l: "s" };
@@ -62,7 +64,7 @@ interface Props {
 /** Node tiles and the Updates widget start medium so their content fits;
  * everything else starts small. */
 export function sizeOf(item: Item, layout: Layout): Size {
-  return layout.overrides[item.key]?.size ?? (item.kind === "node" || item.kind === "updates" ? "m" : "s");
+  return layout.overrides[item.key]?.size ?? (item.kind === "node" || isBuiltIn(item) ? "m" : "s");
 }
 
 export function Dashboard({ data, onSaved, onRefresh }: Props) {
@@ -201,6 +203,7 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
   return (
     <IconCdn.Provider value={data.hub.icon_cdn ?? null}>
       <UpdatesData.Provider value={{ summary: data.updates ?? null, waiting }}>
+      <SecurityData.Provider value={data.security ?? null}>
       <main className={`page${editing ? " editing" : ""}`}>
         <HubBanners hub={data.hub} />
         {offline.map((n) => (
@@ -253,6 +256,22 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
                   }
                 >
                   <PlusIcon /> Add Updates widget
+                </button>
+              )}
+              {!draft.groups.some((g) => g.items.includes(SECURITY_WIDGET)) && (
+                <button
+                  className="button"
+                  onClick={() =>
+                    update((d) => {
+                      const groups = d.groups.length ? d.groups : [{ id: "g-overview", title: "Overview", items: [] }];
+                      return {
+                        ...d,
+                        groups: groups.map((g, i) => (i === 0 ? { ...g, items: [SECURITY_WIDGET, ...g.items] } : g)),
+                      };
+                    })
+                  }
+                >
+                  <PlusIcon /> Add Security widget
                 </button>
               )}
               <span className="group-count">Drag tiles by their handle. Hidden tiles are shown faded while editing.</span>
@@ -368,9 +387,9 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
                           }
                           writable={data.hub.writable}
                           onConfigure={item.kind === "container" ? () => setConfiguring(key) : undefined}
-                          onEdit={item.kind === "updates" ? undefined : () => setTileEdit({ key })}
+                          onEdit={isBuiltIn(item) ? undefined : () => setTileEdit({ key })}
                           onRemove={
-                            item.kind === "updates"
+                            isBuiltIn(item)
                               ? () =>
                                   update((d) => ({
                                     ...d,
@@ -452,6 +471,7 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
           />
         )}
       </main>
+      </SecurityData.Provider>
       </UpdatesData.Provider>
     </IconCdn.Provider>
   );
@@ -473,7 +493,7 @@ function TileEditor({ edit, items, layout, draft, onClose, onLink, onDeleteLink,
     return <LinkDialog link={null} onSave={(l) => onLink(null, l)} onClose={onClose} />;
   }
   const item = items.get(edit.key);
-  if (!item || item.kind === "updates") return null;
+  if (!item || isBuiltIn(item)) return null;
   if (item.kind === "link") {
     return (
       <LinkDialog

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { updateBadge, updateText } from "./components/Tiles";
 import { releaseNotes } from "./components/UpdatesPage";
-import { collectItems, EMPTY_LAYOUT, mergeLayout, UPDATES_WIDGET, waitingUpdates } from "./layout";
+import { collectItems, EMPTY_LAYOUT, mergeLayout, UPDATES_WIDGET, SECURITY_WIDGET, waitingUpdates } from "./layout";
 import type { Container, ContainerUpdate, NodeView, UpdateStatus } from "./types";
 
 function upd(status: UpdateStatus, newer: string[] = []): ContainerUpdate {
@@ -44,6 +44,17 @@ const nodeA = {
 describe("waitingUpdates", () => {
   it("lists containers with a new image, a newer version or a stale tag", () => {
     expect(waitingUpdates([nodeA]).map((w) => w.container.name)).toEqual(["web", "cache", "old"]);
+  });
+});
+
+describe("Security widget", () => {
+  it("exists only once placed in a group, and is never added by itself", () => {
+    expect(collectItems([nodeA]).has(SECURITY_WIDGET)).toBe(false);
+    const groups = [{ id: "g1", title: "Overview", items: [SECURITY_WIDGET] }];
+    const items = collectItems([nodeA], {}, groups);
+    expect(items.get(SECURITY_WIDGET)?.kind).toBe("security");
+    expect(mergeLayout({ ...EMPTY_LAYOUT, groups }, items)[0].items[0]).toBe(SECURITY_WIDGET);
+    expect(mergeLayout(EMPTY_LAYOUT, collectItems([nodeA])).some((g) => g.items.includes(SECURITY_WIDGET))).toBe(false);
   });
 });
 

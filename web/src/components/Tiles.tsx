@@ -2,9 +2,19 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { ago, bytes, duration, number } from "../format";
 import { containerHealth, type Health, type Item } from "../layout";
-import type { Container, ContainerUpdate, Link, NodeView, Size, UpdateSummary, WidgetStat, WidgetView } from "../types";
+import type {
+  Container,
+  ContainerUpdate,
+  Link,
+  NodeView,
+  SecuritySummary,
+  Size,
+  UpdateSummary,
+  WidgetStat,
+  WidgetView,
+} from "../types";
 import { AppIcon } from "./AppIcon";
-import { UpdatesIcon } from "./Icons";
+import { ShieldIcon, UpdatesIcon } from "./Icons";
 import { NodeChart } from "./NodeChart";
 
 /** What the Updates widget shows; provided by the dashboard. */
@@ -12,6 +22,62 @@ export const UpdatesData = createContext<{
   summary: UpdateSummary | null;
   waiting: { node: NodeView; container: Container }[];
 }>({ summary: null, waiting: [] });
+
+/** What the Security widget shows; provided by the dashboard. */
+export const SecurityData = createContext<SecuritySummary | null>(null);
+
+function SecurityBody({ title, size, editing }: { title: string; size: Size; editing: boolean }) {
+  const s = useContext(SecurityData);
+  const top = (s?.top ?? []).slice(0, size === "s" ? 3 : size === "m" ? 6 : 12);
+  const serious = (s?.by_severity.critical ?? 0) + (s?.by_severity.high ?? 0);
+  const alerting = s?.alerting ?? 0;
+  return (
+    <>
+      <div className="tile-row">
+        <span className="app-icon updates-icon" aria-hidden="true">
+          <ShieldIcon />
+        </span>
+        <div className="tile-text">
+          <p className="tile-title">{title}</p>
+          <p className="tile-sub">
+            {s ? `${s.open} open · ${s.accepted} accepted` : "No findings yet"}
+          </p>
+        </div>
+        <span className="status" data-health={serious ? "critical" : alerting ? "warning" : "healthy"}>
+          {alerting ? `${alerting} to review` : "Nothing to review"}
+        </span>
+      </div>
+      {s && s.open > 0 && (
+        <div className="severity-bar" role="img" aria-label="Open findings by severity">
+          {(["critical", "high", "medium", "low"] as const).map((k) =>
+            s.by_severity[k] ? (
+              <span key={k} data-severity={k} style={{ flexGrow: s.by_severity[k] / s.open }} title={`${k}: ${s.by_severity[k]}`}>
+                {s.by_severity[k]}
+              </span>
+            ) : null,
+          )}
+        </div>
+      )}
+      {top.length > 0 && (
+        <ul className="updates-list">
+          {top.map((f) => (
+            <li key={f.id}>
+              <span className="updates-name">{f.title}</span>
+              <span className="updates-detail">
+                {f.container} · {f.node}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!editing && (
+        <a className="link-button updates-open" href="#/alerts">
+          Open Alerts
+        </a>
+      )}
+    </>
+  );
+}
 
 /** Short text for an update: what is waiting, or null when nothing is. */
 export function updateText(u: ContainerUpdate | null | undefined): string | null {
@@ -78,6 +144,8 @@ export function Tile({ item, title, size, url, icon, hidden, editing, tools, cla
       <ContainerBody node={item.node} c={item.container} title={title} icon={icon} />
     ) : item.kind === "updates" ? (
       <UpdatesBody title={title} size={size} editing={editing} />
+    ) : item.kind === "security" ? (
+      <SecurityBody title={title} size={size} editing={editing} />
     ) : (
       <LinkBody link={item.link} title={title} icon={icon} />
     );

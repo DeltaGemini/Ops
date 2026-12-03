@@ -17,6 +17,7 @@ import logging
 import time
 from dataclasses import dataclass, field
 
+from . import audit
 from .metrics import maintain, primary_temp, temp_max
 from .replication import peer_timeout
 from .state import HubState
@@ -73,9 +74,27 @@ class Monitor:
             await self.check_primary(now)
         await self.check_outages(now)
         await self.check_temperatures()
+        if self.state.writable:
+            await self.check_findings(now)
         if now - self.last_maintained >= MAINTAIN_EVERY:
             await asyncio.to_thread(maintain, self.state.db, now)
             self.last_maintained = now
+
+    async def check_findings(self, now: float) -> None:
+        """Alert about new security findings (not accepted, medium or worse)."""
+        fresh = await asyncio.to_thread(audit.new_findings, self.state, now)
+        if not fresh:
+            return
+        worst = fresh[0]["severity"]
+        lines = [f"{f['title']}: {f['container']} on {f['node']}" for f in fresh[:5]]
+        if len(fresh) > 5:
+            lines.append(f"and {len(fresh) - 5} more")
+        await self.alert(
+            f"{len(fresh)} new security finding{'s' if len(fresh) != 1 else ''}",
+            "\n".join(lines) + "\nSee the Alerts page; accept a finding to stop alerts about it.",
+            "high" if worst in ("critical", "high") else "default",
+            ["shield"],
+        )
 
     async def check_peers(self, now: float) -> None:
         """Primary: a standby that stops checking in is down."""

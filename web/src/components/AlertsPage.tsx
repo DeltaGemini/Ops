@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../api";
 import { ago, clock, duration } from "../format";
-import type { Alert, Dashboard, Outage } from "../types";
+import type { Alert, Dashboard, Finding, Outage, SecuritySummary } from "../types";
 
 interface Props {
   data: Dashboard;
@@ -75,10 +75,9 @@ export function AlertsPage({ data }: Props) {
             ))}
           </ul>
         )}
-        <p className="muted small">
-          Security findings arrive in a later version and will be listed here too.
-        </p>
       </section>
+
+      <FindingsSection data={data} />
 
       <section className="group">
         <div className="group-head">
@@ -165,5 +164,157 @@ export function AlertsPage({ data }: Props) {
         )}
       </section>
     </main>
+  );
+}
+
+const SEVERITY_NAMES: Record<Finding["severity"], string> = {
+  critical: "Critical",
+  high: "High",
+  medium: "Medium",
+  low: "Low",
+};
+
+function FindingRow({ f, canAccept, onAccept }: { f: Finding; canAccept: boolean; onAccept: (f: Finding) => void }) {
+  return (
+    <li className="finding" data-severity={f.severity} data-accepted={f.accepted || undefined}>
+      <div className="finding-head">
+        <span className="severity-badge" data-severity={f.severity}>
+          {SEVERITY_NAMES[f.severity]}
+        </span>
+        <strong>{f.title}</strong>
+        <span className="muted small">
+          {" "}
+          {f.container} on {f.node}
+          {!f.node_online && " (offline; last known settings)"}
+          {f.first_seen ? ` · since ${ago(f.first_seen)}` : ""}
+          {f.accepted && f.accepted_at ? ` · accepted ${ago(f.accepted_at)}` : ""}
+        </span>
+      </div>
+      <p className="small">{f.detail}</p>
+      <div className="finding-actions small">
+        {f.fix && (
+          <a href={f.fix} target="_blank" rel="noreferrer noopener">
+            How to fix
+          </a>
+        )}
+        {canAccept && (
+          <button className="link-button" onClick={() => onAccept(f)}>
+            {f.accepted ? "Undo accept" : "Accept"}
+          </button>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function SeverityBar({ s }: { s: SecuritySummary }) {
+  const total = s.open || 1;
+  return (
+    <div className="severity-bar" role="img" aria-label={`Open findings by severity`}>
+      {(Object.keys(SEVERITY_NAMES) as Finding["severity"][]).map((k) =>
+        s.by_severity[k] ? (
+          <span
+            key={k}
+            data-severity={k}
+            style={{ flexGrow: s.by_severity[k] / total }}
+            title={`${SEVERITY_NAMES[k]}: ${s.by_severity[k]}`}
+          >
+            {s.by_severity[k]}
+          </span>
+        ) : null,
+      )}
+    </div>
+  );
+}
+
+function FindingsSection({ data }: { data: Dashboard }) {
+  const [result, setResult] = useState<{ summary: SecuritySummary; items: Finding[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [showAccepted, setShowAccepted] = useState(false);
+  const [showLow, setShowLow] = useState(false);
+  const canAccept = data.hub.writable;
+
+  useEffect(() => {
+    api
+      .findings()
+      .then(setResult)
+      .catch(() => setError("Could not load the security findings."));
+  }, [data.generated_at]);
+
+  async function accept(f: Finding) {
+    setError(null);
+    try {
+      await api.acceptFinding(f.id, !f.accepted);
+      setResult(await api.findings());
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not save that.");
+    }
+  }
+
+  const items = result?.items ?? [];
+  const open = items.filter((f) => !f.accepted);
+  const serious = open.filter((f) => f.severity !== "low");
+  const low = open.filter((f) => f.severity === "low");
+  const accepted = items.filter((f) => f.accepted);
+
+  return (
+    <section className="group">
+      <div className="group-head">
+        <h2 className="group-title">
+          Security findings{result && <span className="muted"> ({open.length} open)</span>}
+        </h2>
+      </div>
+      <div className="panel">
+        {result && result.summary.open > 0 && <SeverityBar s={result.summary} />}
+        <p className="muted small">
+          Ops checks each running container's settings as its agent reports them (privileges, mounts, capabilities,
+          published ports, user, limits). Accept a finding you've decided to live with: it stays listed but stops
+          alerting. Low findings don't count towards the Alerts badge.
+          {!canAccept && " Accept findings on the hub in control."}
+        </p>
+        {error && (
+          <p className="banner" data-tone="warning" role="status">
+            {error}
+          </p>
+        )}
+        {result === null && !error && <p className="muted">Loading…</p>}
+        {result && items.length === 0 && <p className="muted">No findings.</p>}
+        {serious.length > 0 && (
+          <ul className="finding-list">
+            {serious.map((f) => (
+              <FindingRow key={f.id} f={f} canAccept={canAccept} onAccept={accept} />
+            ))}
+          </ul>
+        )}
+        {low.length > 0 && (
+          <p>
+            <button className="link-button" onClick={() => setShowLow((v) => !v)}>
+              {showLow ? "Hide" : "Show"} {low.length} low finding{low.length === 1 ? "" : "s"}
+            </button>
+          </p>
+        )}
+        {showLow && (
+          <ul className="finding-list">
+            {low.map((f) => (
+              <FindingRow key={f.id} f={f} canAccept={canAccept} onAccept={accept} />
+            ))}
+          </ul>
+        )}
+        {accepted.length > 0 && (
+          <p>
+            <button className="link-button" onClick={() => setShowAccepted((v) => !v)}>
+              {showAccepted ? "Hide" : "Show"} {accepted.length} accepted
+            </button>
+          </p>
+        )}
+        {showAccepted && (
+          <ul className="finding-list">
+            {accepted.map((f) => (
+              <FindingRow key={f.id} f={f} canAccept={canAccept} onAccept={accept} />
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
   );
 }

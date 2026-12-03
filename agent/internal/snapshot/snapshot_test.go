@@ -86,3 +86,70 @@ func TestFingerprintIgnoresTimeAndUptime(t *testing.T) {
 		t.Fatal("container change did not change the fingerprint")
 	}
 }
+
+type inspectingDocker struct {
+	fakeDocker
+	inspects map[string]int
+	fail     bool
+}
+
+func (f *inspectingDocker) InspectContainer(_ context.Context, id string) (docker.Inspect, error) {
+	f.inspects[id]++
+	var in docker.Inspect
+	if f.fail {
+		return in, errors.New("proxy refused")
+	}
+	in.Config.User = "1000"
+	in.HostConfig.Privileged = true
+	in.HostConfig.CapAdd = []string{"NET_ADMIN"}
+	limit := int64(100)
+	in.HostConfig.PidsLimit = &limit
+	in.Mounts = []docker.Mount{
+		{Type: "bind", Source: "/srv/b", Destination: "/z", RW: true},
+		{Type: "bind", Source: "/var/run/docker.sock", Destination: "/var/run/docker.sock"},
+	}
+	return in, nil
+}
+
+func TestConfigIsReadOnceAndRefreshed(t *testing.T) {
+	d := &inspectingDocker{
+		fakeDocker: fakeDocker{containers: []docker.Container{{ID: "abcdefabcdefabcdef", Names: []string{"/app"}}}},
+		inspects:   map[string]int{},
+	}
+	now := time.Unix(1_000_000, 0)
+	c := &Collector{Docker: d, ProcRoot: t.TempDir(), Now: func() time.Time { return now }}
+	s := c.Collect(context.Background())
+	cfg := s.Containers[0].Config
+	if cfg == nil || !cfg.Privileged || cfg.User != "1000" || cfg.PidsLimit != 100 || cfg.CapAdd[0] != "NET_ADMIN" {
+		t.Fatalf("config = %+v", cfg)
+	}
+	if len(cfg.Mounts) != 2 || cfg.Mounts[0].Destination != "/var/run/docker.sock" || cfg.Mounts[0].RW {
+		t.Fatalf("mounts = %+v", cfg.Mounts)
+	}
+	c.Collect(context.Background())
+	if d.inspects["abcdefabcdefabcdef"] != 1 {
+		t.Fatalf("inspected %d times, want 1 (cached)", d.inspects["abcdefabcdefabcdef"])
+	}
+	now = now.Add(configMaxAge + time.Second)
+	c.Collect(context.Background())
+	if d.inspects["abcdefabcdefabcdef"] != 2 {
+		t.Fatalf("not refreshed after %s", configMaxAge)
+	}
+	// A removed container is forgotten.
+	d.containers = nil
+	c.Collect(context.Background())
+	if len(c.configs) != 0 {
+		t.Fatalf("cache kept %d removed containers", len(c.configs))
+	}
+}
+
+func TestConfigErrorsLeaveItOut(t *testing.T) {
+	d := &inspectingDocker{
+		fakeDocker: fakeDocker{containers: []docker.Container{{ID: "abc", Names: []string{"/app"}}}},
+		inspects:   map[string]int{}, fail: true,
+	}
+	c := &Collector{Docker: d, ProcRoot: t.TempDir()}
+	if s := c.Collect(context.Background()); s.Containers[0].Config != nil {
+		t.Fatal("config should be nil when it can't be read")
+	}
+}

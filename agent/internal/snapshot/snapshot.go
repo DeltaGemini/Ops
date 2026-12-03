@@ -55,6 +55,93 @@ type Container struct {
 	Created int64             `json:"created"`
 	Ports   []Port            `json:"ports"`
 	Labels  map[string]string `json:"labels"`
+	// Config is what the hub's security checks look at; nil until it has
+	// been read (or when it couldn't be).
+	Config *Config `json:"config,omitempty"`
+}
+
+// Mount is a container mount as the hub's checks see it.
+type Mount struct {
+	Type        string `json:"type"`
+	Source      string `json:"source"`
+	Destination string `json:"destination"`
+	RW          bool   `json:"rw"`
+}
+
+// Config is the security-relevant part of a container's configuration.
+// It never includes environment variables.
+type Config struct {
+	Privileged     bool     `json:"privileged"`
+	User           string   `json:"user"`
+	ReadOnlyRootfs bool     `json:"read_only_rootfs"`
+	NetworkMode    string   `json:"network_mode"`
+	PidMode        string   `json:"pid_mode"`
+	IpcMode        string   `json:"ipc_mode"`
+	CapAdd         []string `json:"cap_add"`
+	SecurityOpt    []string `json:"security_opt"`
+	Memory         int64    `json:"memory"`
+	NanoCPUs       int64    `json:"nano_cpus"`
+	CPUQuota       int64    `json:"cpu_quota"`
+	PidsLimit      int64    `json:"pids_limit"`
+	Devices        int      `json:"devices"`
+	Mounts         []Mount  `json:"mounts"`
+}
+
+const (
+	maxMounts = 40
+	// Configuration only changes when a container is recreated (a new ID)
+	// or with `docker update`, so it is read once and refreshed now and then.
+	configMaxAge = 30 * time.Minute
+)
+
+type cachedConfig struct {
+	cfg *Config
+	at  time.Time
+}
+
+func toConfig(in docker.Inspect) *Config {
+	h := in.HostConfig
+	cfg := &Config{
+		Privileged: h.Privileged, User: in.Config.User, ReadOnlyRootfs: h.ReadonlyRootfs,
+		NetworkMode: h.NetworkMode, PidMode: h.PidMode, IpcMode: h.IpcMode,
+		CapAdd: append([]string{}, h.CapAdd...), SecurityOpt: append([]string{}, h.SecurityOpt...),
+		Memory: h.Memory, NanoCPUs: h.NanoCpus, CPUQuota: h.CpuQuota, Devices: len(h.Devices),
+		Mounts: []Mount{},
+	}
+	if h.PidsLimit != nil {
+		cfg.PidsLimit = *h.PidsLimit
+	}
+	for _, m := range in.Mounts {
+		if len(cfg.Mounts) == maxMounts {
+			break
+		}
+		cfg.Mounts = append(cfg.Mounts, Mount{Type: m.Type, Source: truncate(m.Source, 300),
+			Destination: truncate(m.Destination, 300), RW: m.RW})
+	}
+	sort.Slice(cfg.Mounts, func(i, j int) bool { return cfg.Mounts[i].Destination < cfg.Mounts[j].Destination })
+	return cfg
+}
+
+// config returns a container's configuration, read through the cache.
+func (c *Collector) config(ctx context.Context, id string, now time.Time) *Config {
+	insp, ok := c.Docker.(Inspector)
+	if !ok {
+		return nil
+	}
+	if c.configs == nil {
+		c.configs = map[string]cachedConfig{}
+	}
+	if e, ok := c.configs[id]; ok && now.Sub(e.at) < configMaxAge {
+		return e.cfg
+	}
+	in, err := insp.InspectContainer(ctx, id)
+	if err != nil {
+		// Keep what we had; try again next time.
+		return c.configs[id].cfg
+	}
+	cfg := toConfig(in)
+	c.configs[id] = cachedConfig{cfg: cfg, at: now}
+	return cfg
 }
 
 type Docker struct {
@@ -77,11 +164,19 @@ type DockerAPI interface {
 	Containers(ctx context.Context) ([]docker.Container, error)
 }
 
+// Inspector is optional: a Docker client that can read a container's
+// configuration for the security checks.
+type Inspector interface {
+	InspectContainer(ctx context.Context, id string) (docker.Inspect, error)
+}
+
 type Collector struct {
 	Docker   DockerAPI // nil when Docker collection is off
 	HostRoot string
 	ProcRoot string
 	Now      func() time.Time
+
+	configs map[string]cachedConfig // full container ID → config
 }
 
 func (c *Collector) Collect(ctx context.Context) Snapshot {
@@ -113,6 +208,14 @@ func (c *Collector) Collect(ctx context.Context) Snapshot {
 		return s
 	}
 	s.Docker = Docker{Available: true, Version: v.Version}
+	live := map[string]bool{}
+	defer func() {
+		for id := range c.configs {
+			if !live[id] {
+				delete(c.configs, id)
+			}
+		}
+	}()
 	for _, dc := range list {
 		name := dc.ID
 		if len(dc.Names) > 0 {
@@ -126,7 +229,9 @@ func (c *Collector) Collect(ctx context.Context) Snapshot {
 			ID: id, Name: name, Image: dc.Image, ImageID: dc.ImageID,
 			State: dc.State, Status: dc.Status, Created: dc.Created,
 			Ports: []Port{}, Labels: FilterLabels(dc.Labels),
+			Config: c.config(ctx, dc.ID, now()),
 		}
+		live[dc.ID] = true
 		seen := map[Port]bool{}
 		for _, p := range dc.Ports {
 			port := Port{IP: p.IP, Private: p.PrivatePort, Public: p.PublicPort, Type: p.Type}
