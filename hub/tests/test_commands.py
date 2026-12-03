@@ -67,7 +67,7 @@ def test_envelope_is_signed_and_verifiable(state):
     state.db.set_meta("term", "3")
     request, env = state.commands.envelope("node-a", "preview", "app", "pull")
     raw = base64.b64decode(env["payload"])
-    pub = Ed25519PublicKey.from_public_bytes(base64.b64decode(commands.public_key_b64(state.commands.key)))
+    pub = Ed25519PublicKey.from_public_bytes(base64.b64decode(commands.public_key_b64(state.commands.signer)))
     pub.verify(base64.b64decode(env["sig"]), raw)
     with pytest.raises(InvalidSignature):
         pub.verify(base64.b64decode(env["sig"]), raw + b" ")
@@ -83,9 +83,9 @@ def test_envelope_is_signed_and_verifiable(state):
 
 def test_signing_key_is_kept_across_restarts(make_state):
     a = make_state()
-    first = commands.public_key_b64(a.commands.key)
+    first = commands.public_key_b64(a.commands.signer)
     a.db.close()
-    assert commands.public_key_b64(make_state().commands.key) == first
+    assert commands.public_key_b64(make_state().commands.signer) == first
 
 
 def test_signing_key_cli(state, capsys, monkeypatch):
@@ -94,7 +94,7 @@ def test_signing_key_cli(state, capsys, monkeypatch):
     monkeypatch.setenv("OPS_HUB_NAME", "hub-a")
     assert cli_main(["signing-key"]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert out == {"hub-a": commands.public_key_b64(state.commands.key)}
+    assert out == {"hub-a": commands.public_key_b64(state.commands.signer)}
 
 
 def test_why_commands_cannot_be_sent(state, make_state):

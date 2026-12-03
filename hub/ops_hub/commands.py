@@ -68,7 +68,7 @@ def split_key(key: str) -> tuple[str, str] | None:
 @dataclass
 class CommandBus:
     state: Any
-    key: Ed25519PrivateKey
+    signer: Ed25519PrivateKey  # the hub's command-signing key
     pending: dict[str, asyncio.Future] = field(default_factory=dict)
 
     def envelope(self, node: str, command: str, container: str, action: str | None = None) -> tuple[str, dict]:
@@ -88,7 +88,7 @@ class CommandBus:
         raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
         return payload["id"], {
             "payload": base64.b64encode(raw).decode("ascii"),
-            "sig": base64.b64encode(self.key.sign(raw)).decode("ascii"),
+            "sig": base64.b64encode(self.signer.sign(raw)).decode("ascii"),
             "hub": payload["hub"],
         }
 
