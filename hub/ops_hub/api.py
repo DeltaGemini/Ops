@@ -12,6 +12,7 @@ from .dashboard import build_alerts, build_dashboard, build_nodes, hub_info, sav
 from .commands import MAX_ITEMS, SELF_REASON, is_self_image, split_key
 from .models import (
     ApplyBody,
+    ConfirmBody,
     KeysBody,
     Layout,
     LoginBody,
@@ -21,6 +22,7 @@ from .models import (
     ThemeBody,
     WidgetConfigBody,
 )
+from . import control
 from .policies import auto_note, get_policies, policy_for, set_policy
 from .security import SESSION_COOKIE
 from .state import HubState
@@ -37,7 +39,7 @@ def require_admin(request: Request, state: HubState = Depends(get_state)) -> Non
 
 
 def require_writable(state: HubState = Depends(get_state)) -> None:
-    if not state.settings.writable:
+    if not state.writable:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             "This hub is a read-only standby. Make changes on the primary hub.",
@@ -305,6 +307,53 @@ def put_update_policy(body: PolicyBody, state: HubState = Depends(get_state)) ->
     return {"key": body.key, "policy": body.policy, "policy_note": auto_note(body.policy, c, c.get("update"))}
 
 
+@router.get("/control", tags=["control"], dependencies=[Depends(require_admin)])
+def get_control(state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """Which hub is in control, its term, and any takeover."""
+    return control.status(state)
+
+
+async def _control_alert(state: HubState, title: str, message: str) -> None:
+    if state.notifier.configured:
+        await state.notifier.send(title, message, priority="high", tags=["arrows_counterclockwise"])
+
+
+@router.post("/control/take-over", tags=["control"], dependencies=[Depends(require_admin)])
+async def take_over(body: ConfirmBody, state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """On the standby: take control. Raises the term, so executors refuse
+    the primary's commands from now on, until control is handed back."""
+    if not body.confirm:
+        raise HTTPException(422, "Confirm the takeover first.")
+    try:
+        data = control.take_over(state)
+    except control.ControlError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
+    await _control_alert(
+        state, f"{state.settings.hub_name} took over",
+        f"{state.settings.hub_name} is in control (term {data['term']}). {data['other']} is read-only "
+        "until control is handed back on it.",
+    )
+    return control.status(state)
+
+
+@router.post("/control/hand-back", tags=["control"], dependencies=[Depends(require_admin)])
+async def hand_back(body: ConfirmBody, state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """On the primary, after a takeover: take control back. The standby
+    returns to standby at its next check-in."""
+    if not body.confirm:
+        raise HTTPException(422, "Confirm first.")
+    try:
+        data = control.hand_back(state)
+    except control.ControlError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
+    await _control_alert(
+        state, f"{state.settings.hub_name} is in control again",
+        f"Control handed back to {state.settings.hub_name} (term {data['term']}); "
+        f"{data.get('other') or 'the standby'} returns to standby.",
+    )
+    return control.status(state)
+
+
 @router.get("/updates/jobs", tags=["updates"], dependencies=[Depends(require_admin)])
 def update_jobs(limit: int = Query(20, ge=1, le=200), state: HubState = Depends(get_state)) -> dict[str, Any]:
     """Recent update and rollback jobs, newest first."""
@@ -367,7 +416,7 @@ def alerts(state: HubState = Depends(get_state)) -> dict[str, Any]:
     return {
         "live": build_alerts(build_nodes(state), hub_info(state)),
         "ntfy": {"configured": state.notifier.configured, "server": state.notifier.server},
-        "sends_alerts": state.settings.writable,
+        "sends_alerts": state.writable,
     }
 
 

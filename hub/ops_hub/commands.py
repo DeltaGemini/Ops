@@ -115,7 +115,9 @@ class CommandBus:
 
     def can_send(self, node: str) -> str | None:
         """Why a command can't go to this node now, or None."""
-        if not self.state.settings.writable:
+        if not self.state.writable:
+            if self.state.settings.role == "primary":
+                return "This hub is read-only after a takeover; updates run from the hub in control."
             return "This hub is a standby; updates run from the primary."
         if node not in self.state.connections:
             return f"{node} is offline"
@@ -228,6 +230,10 @@ class Jobs:
             "id": uuid.uuid4().hex[:16],
             "kind": kind,  # update | rollback
             "automatic": automatic,
+            "term": self.state.db.term,
+            # Run by the standby while it was in control after a takeover.
+            "takeover": self.state.settings.role == "standby",
+            "hub": self.state.settings.hub_name,
             "created_at": time.time(),
             "finished_at": None,
             "status": "running",

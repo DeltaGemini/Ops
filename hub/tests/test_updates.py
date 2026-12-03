@@ -235,7 +235,7 @@ def test_check_now(state, admin, make_state):
     assert admin.post("/api/v1/updates/check").status_code == 429  # within a minute
 
     standby = make_state(role="standby")
-    assert standby.updates is None  # a standby never contacts registries
+    assert not standby.writable  # a standby never contacts registries
     web = TestClient(create_apps(standby)[0])
     assert web.post("/api/v1/auth/login", json={"password": PASSWORD}).status_code == 200
     assert web.post("/api/v1/updates/check").status_code == 409

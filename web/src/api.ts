@@ -2,6 +2,7 @@
 import type {
   Alert,
   ChartData,
+  ControlStatus,
   Dashboard,
   HubInfo,
   Layout,
@@ -62,6 +63,8 @@ export const api = {
       key,
       policy,
     }),
+  takeOver: () => request<ControlStatus>("POST", "/control/take-over", { confirm: true }),
+  handBack: () => request<ControlStatus>("POST", "/control/hand-back", { confirm: true }),
   updateJob: (id: string) => request<UpdateJob>("GET", `/updates/jobs/${encodeURIComponent(id)}`),
   checkUpdates: () => request<{ started: boolean; running: boolean }>("POST", "/updates/check"),
   saveLayout: (layout: Layout) => request<Layout>("PUT", "/layout", layout),

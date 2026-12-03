@@ -24,6 +24,21 @@ export interface StandbyStatus {
   online: boolean;
 }
 
+/** Which hub is in control, and any takeover (see the hub's control.py). */
+export interface ControlStatus {
+  configured_role: "primary" | "standby";
+  role: "primary" | "standby";
+  term: number;
+  /** took_over: this standby is in control; superseded: this primary is read-only after a takeover;
+   * took_back / handed_back: control returned to the primary. */
+  event: "took_over" | "superseded" | "took_back" | "handed_back" | null;
+  at: number | null;
+  other: string | null;
+  took_over_at?: number | null;
+  copied_at?: number | null;
+  jobs_during?: number;
+}
+
 export interface HubInfo {
   name: string;
   role: "primary" | "standby";
@@ -34,6 +49,7 @@ export interface HubInfo {
   standbys?: StandbyStatus[];
   /** Where the browser loads icons from; null when icons are switched off. */
   icon_cdn?: string | null;
+  control?: ControlStatus;
 }
 
 export interface Port {
@@ -172,6 +188,9 @@ export interface UpdateJob {
   kind: "update" | "rollback";
   /** Started by an update policy rather than by someone. */
   automatic?: boolean;
+  /** Run by the standby while it was in control after a takeover. */
+  takeover?: boolean;
+  hub?: string;
   created_at: number;
   finished_at: number | null;
   status: "running" | "done" | "partial" | "failed" | "interrupted" | "skipped";

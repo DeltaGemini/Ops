@@ -11,7 +11,9 @@ The standby checks in with the primary every `OPS_PEER_INTERVAL` seconds
 its key. The check-in tells both hubs the other is alive, and carries a
 version of the primary's setup. The standby fetches the setup only when that
 version differs from its own, and at least once a day. It never writes to
-the primary.
+the primary, except while it is in control after a takeover: then it
+sends its setup and update history to the primary instead of copying the
+primary's (see control.py).
 """
 
 from __future__ import annotations
@@ -28,13 +30,16 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
-from . import __version__
+from . import __version__, control
 from .db import SchemaTooNew
 
 log = logging.getLogger("ops.replication")
 
 CHECKIN_PATH = "/peer/v1/checkin"
 SETUP_PATH = "/peer/v1/setup"
+# While the standby is in control, it sends its setup and update history
+# here (the only time it sends anything but a check-in).
+COPY_PATH = "/peer/v1/takeover-copy"
 MAX_SETUP = 16 * 1024 * 1024
 TIMEOUT = 30.0
 # A peer may not call the same endpoint more often than this.
@@ -59,8 +64,9 @@ def _fingerprint(der: bytes) -> str:
     return "sha256:" + hashlib.sha256(der).hexdigest()
 
 
-def peer_get(url: str, fingerprint: str, key: str, path: str, headers: dict[str, str]) -> tuple[bytes, dict[str, str]]:
-    """GET `path` from the primary's agent endpoint. Returns (body, headers)."""
+def peer_get(url: str, fingerprint: str, key: str, path: str, headers: dict[str, str],
+             method: str = "GET", body: bytes | None = None) -> tuple[bytes, dict[str, str]]:
+    """GET (or POST) `path` on the primary's agent endpoint. Returns (body, headers)."""
     parts = urlsplit(url)
     if parts.scheme != "https" or not parts.hostname:
         raise ReplicaError(f"primary URL must be https://HOST:PORT, got {url!r}")
@@ -80,10 +86,12 @@ def peer_get(url: str, fingerprint: str, key: str, path: str, headers: dict[str,
         got = _fingerprint(der or b"")
         if got != fingerprint:
             raise ReplicaError(f"primary certificate fingerprint {got} does not match the pinned {fingerprint}")
+        extra = {"Content-Type": "application/json"} if body is not None else {}
         conn.request(
-            "GET",
+            method,
             path,
-            headers={"Authorization": f"Bearer {key}", "User-Agent": f"ops-hub/{__version__}", **headers},
+            body=body,
+            headers={"Authorization": f"Bearer {key}", "User-Agent": f"ops-hub/{__version__}", **extra, **headers},
         )
         resp = conn.getresponse()
         if resp.status != 200:
@@ -155,9 +163,10 @@ class Replicator:
         except OSError as exc:
             raise ReplicaError(f"can't read OPS_PEER_KEY_FILE: {exc.strerror}") from None
 
-    def _get(self, path: str, headers: dict[str, str] | None = None) -> tuple[bytes, dict[str, str]]:
+    def _get(self, path: str, headers: dict[str, str] | None = None, body: bytes | None = None) -> tuple[bytes, dict[str, str]]:
         s = self.state.settings
-        return peer_get(s.primary_url, s.primary_fingerprint, self._key(), path, headers or {})
+        method = "POST" if body is not None else "GET"
+        return peer_get(s.primary_url, s.primary_fingerprint, self._key(), path, headers or {}, method, body)
 
     def sync_once(self, now: float | None = None) -> bool:
         """One check-in, plus a setup copy if needed. Returns True if the
@@ -165,9 +174,17 @@ class Replicator:
         s, db = self.state.settings, self.state.db
         self.last_attempt = time.time() if now is None else now
         mine = db.setup_version()
+        took = control.control(db).get("at") if self.state.role == "primary" else None
         body, _ = self._get(
             CHECKIN_PATH,
-            {"X-Ops-Hub-Name": s.hub_name, "X-Ops-Peer-Interval": str(s.peer_interval), "X-Ops-Setup-Version": mine},
+            {
+                "X-Ops-Hub-Name": s.hub_name,
+                "X-Ops-Peer-Interval": str(s.peer_interval),
+                "X-Ops-Setup-Version": mine,
+                "X-Ops-Role": self.state.role,
+                "X-Ops-Term": str(db.term),
+                **({"X-Ops-Took-Over-At": str(took)} if took else {}),
+            },
         )
         info = _json(body)
         self.last_ok = time.time() if now is None else now
@@ -179,6 +196,15 @@ class Replicator:
         term = info.get("term")
         self.primary_term = term if isinstance(term, int) else self.primary_term
         self.primary_version = str(info.get("version") or "")[:32] or None
+        control.note_peer_term(db, term)
+        if self.state.role == "primary":
+            # In control after a takeover. Step down if the primary took
+            # control back; otherwise send it our setup and update history.
+            if control.should_step_down(self.state, str(info.get("role") or "primary"), term):
+                control.step_down(self.state, self.primary_name, term)
+            else:
+                self.push_copy(info)
+                return False
         theirs = info.get("setup_version")
         stale = self.last_setup_at is None or self.last_ok - self.last_setup_at >= SETUP_MAX_AGE
         if theirs == mine and not stale:
@@ -196,6 +222,19 @@ class Replicator:
         self.last_setup_at = self.last_ok
         db.set_meta("setup_copied_at", str(self.last_setup_at))
         log.info("copied the setup from %s (version %s)", self.primary_name or "the primary", db.setup_version())
+        return True
+
+    def push_copy(self, info: dict[str, Any]) -> bool:
+        """Send the primary our setup and update history when its copy is
+        out of date. Returns True if a copy was sent."""
+        copy = control.build_copy(self.state)
+        if info.get("copy_version") == copy["version"]:
+            return False
+        body = json.dumps(copy, separators=(",", ":")).encode("utf-8")
+        if len(body) > MAX_SETUP:
+            raise ReplicaError("the setup is too large to send to the primary")
+        self._get(COPY_PATH, {"X-Ops-Hub-Name": self.state.settings.hub_name}, body)
+        log.info("sent the setup and update history to %s", self.primary_name or "the primary")
         return True
 
     async def run(self) -> None:

@@ -291,8 +291,8 @@ is down. Agents report to both hubs at once, so each has the live state and
 keeps its own history. The standby copies only the **setup** from the
 primary: layout, links and theme, node registrations and chart settings,
 and widget settings. Changes are made on the primary; the standby's
-dashboard is read-only. It never takes over by itself (manual takeover
-arrives with the executor, in a later version).
+dashboard is read-only. It never takes over by itself; see
+[Taking over](#taking-over-and-handing-back) below.
 
 Every `OPS_PEER_INTERVAL` seconds (60 by default) the standby checks in
 with the primary. The check-in tells each hub the other is alive and
@@ -374,6 +374,26 @@ other but both still run, both send alerts for that time.
 fetched only when it changes or once a day. Each agent sends its reports
 twice, once per hub. Each hub keeps its own history, so on each node the
 database grows as it did with one hub.
+
+### Taking over and handing back
+
+When the primary is down and you need to make changes (or updates to run),
+log in to the standby and choose **Take over…** in its banner, then
+confirm. The standby raises its term and becomes the hub in control: it
+checks for updates, runs automatic updates, accepts changes and sends every
+alert. Executors refuse commands from the old term from then on.
+
+When the primary comes back it learns of the takeover at the standby's next
+check-in (within `OPS_PEER_INTERVAL`) and becomes read-only. Its banner says
+who took over and when, and from then on it receives a copy of the
+standby's setup and of the updates run during the takeover at every
+check-in. Nothing is handed back by itself: when you're ready, log in to the
+primary and choose **Take control back…**. The primary starts a new term and
+the standby returns to standby at its next check-in. If the standby isn't
+checking in at that moment, changes made on it since the last copy are lost;
+the dialog says when that copy arrived.
+
+Both hubs need Ops 0.5.5 or later for this.
 
 ## 9. Updating containers from Ops (executor, optional)
 

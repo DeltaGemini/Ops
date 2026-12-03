@@ -131,7 +131,8 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
     sample for 48 hours, 5-minute averages for 30 days), outage history
     (one year), widget settings, registered standby hubs, term number,
     each container's update policy and which image an automatic update
-    last tried, the last 200 update and rollback jobs (steps, results, image IDs and
+    last tried, which role the hub acts in and any takeover (who, when,
+    term, when the last takeover copy arrived), the last 200 update and rollback jobs (steps, results, image IDs and
     up to 8 KB of output per step). On a
     standby, the setup part (see below) is replaced by the primary's copy;
     live data and history are its own, from what agents report to it.
@@ -159,9 +160,12 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
 - **Setup copies (primary → standby):** the primary serves two endpoints on
   its agent endpoint to hubs registered with `ops-hub add-peer`, each with
   its own key, at most one request per peer and endpoint every 5 s:
-  - `GET /peer/v1/checkin`: the standby's name, check-in interval and setup
-    version in; the primary's name, version, term and setup version out.
-    The primary records when each standby last checked in.
+  - `GET /peer/v1/checkin`: the standby's name, check-in interval, setup
+    version, role and term (and when it took over, if it did) in; the
+    primary's name, version, role, term, setup version and the version of
+    the last takeover copy it took in, out. The primary records when each
+    standby last checked in. If the standby reports that it took over with
+    a higher term, the primary becomes read-only (see Takeover below).
   - `GET /peer/v1/setup`: the **setup**: settings (layout, links, theme,
     the latest image update results, update policies),
     node registrations (name, key hash so the standby can accept agents,
@@ -170,13 +174,39 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
     them). No live data, metrics history or outages. It never includes the
     admin password, the session key, the widget secrets key or the TLS key,
     which are files outside the database.
-  A standby answers neither.
+  - `POST /peer/v1/takeover-copy`: only while the standby is in control
+    after a takeover, and only accepted while this primary is read-only
+    because of it: the standby's setup (as above) and the update jobs run
+    since the takeover, from a term at least as high as the primary's own.
+    At most 16 MB.
+  A standby answers none of them, and the primary doesn't serve its setup
+  while it is read-only.
 - **Standby → primary:** every `OPS_PEER_INTERVAL` seconds (default 60),
   the standby connects to `OPS_PRIMARY_URL`, checks the certificate against
   `OPS_PRIMARY_FINGERPRINT` **before** sending its key, and checks in. It
   fetches the setup when the primary's setup version differs from its own,
   and at least once a day, then applies it in one transaction. It sends
-  nothing else to the primary and never writes to it.
+  nothing else to the primary and never writes to it, except while it is
+  in control after a takeover: then it sends its setup and update history
+  to `POST /peer/v1/takeover-copy` instead of copying the primary's, and
+  only when the primary's copy is out of date.
+- **Takeover and hand-back (manual only):** the admin can **take over** on
+  the standby (`POST /api/v1/control/take-over`, with a confirmation). It
+  raises the standby's term above every term it has seen, and the standby
+  then acts as primary: it checks for updates, runs automatic updates,
+  sends commands to executors, accepts changes and sends every alert.
+  Executors refuse commands from older terms from then on, so the old
+  primary can't change anything even before it learns of the takeover.
+  When the primary is back it learns of the takeover at the standby's next
+  check-in and becomes read-only. Control returns only when the admin
+  **takes control back** on the primary
+  (`POST /api/v1/control/hand-back`, with a confirmation). That raises the
+  term again, and the standby returns to standby at its next check-in. A
+  hub never raises its own role: it only steps down on seeing a higher
+  term. Which hub acts in which role, the term, and when a takeover
+  happened are kept in each hub's database. Jobs run during a takeover
+  are marked as such in the update history. ntfy gets an alert for each
+  takeover and hand-back.
 - **Service widgets:** every minute the hub sends `GET` requests to each
   running, discovered service on an online node, at its discovered address
   or the address set on its tile. Without credentials it only checks the
@@ -255,9 +285,9 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
 - **Login:** one local admin. Sessions are signed, `HttpOnly`,
   `SameSite=Strict` cookies valid for 30 days. Repeated failed logins lock the
   client out for 60 s.
-- **A standby hub** serves everything read-only and refuses every change,
-  including the node and peer commands of `ops-hub` (run those on the
-  primary). Service widgets are still checked from the standby, so its tiles
+- **A standby hub** (and a primary made read-only by a takeover) serves
+  everything read-only and refuses every change, including the node and
+  peer commands of `ops-hub` (run those on the hub in control). Service widgets are still checked from the standby, so its tiles
   stay live.
 
 ## Scanner worker
@@ -277,9 +307,9 @@ _Not built yet (phase 6)._
 | Agent | each URL in `OPS_METRIC_SOURCES` | read one sensor value each |
 | Hub | each discovered service's address on your network | service widgets (reachability, and stats once credentials are set) |
 | Hub | your ntfy server (`OPS_NTFY_URL`), if configured | alerts |
-| Primary hub | the registry of each image in use (for example `registry-1.docker.io` and `auth.docker.io`, `ghcr.io`, `lscr.io`, `quay.io`) and the CDN hosts they redirect to | image update checks: anonymous, read-only, every 6 hours by default and on Check now |
+| Hub in control (the primary, or the standby after a takeover) | the registry of each image in use (for example `registry-1.docker.io` and `auth.docker.io`, `ghcr.io`, `lscr.io`, `quay.io`) and the CDN hosts they redirect to | image update checks: anonymous, read-only, every 6 hours by default and on Check now |
 | Either hub | `api.github.com` | release notes, only when you open them on the Updates page; anonymous, cached for an hour |
-| Standby hub | the primary's agent endpoint (`OPS_PRIMARY_URL`) | copy the database (TLS, pinned) |
+| Standby hub | the primary's agent endpoint (`OPS_PRIMARY_URL`) | copy the setup (TLS, pinned); while in control after a takeover, send its setup and update history there instead |
 | Web UI | the hub it was loaded from | API calls |
 | Web UI (your browser) | the icon CDN, `https://cdn.jsdelivr.net` by default (`OPS_ICON_CDN`; `off` switches it off) | tile icons, and the icon lists the icon picker searches. Requests carry no cookies and no referrer, but the CDN can see your browser's IP address and which icons it asks for. Nothing else is loaded from outside: no third-party scripts or fonts (the console theme's font is bundled), and the page's Content-Security-Policy allows only this one origin for images and fetches |
 

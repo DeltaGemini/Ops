@@ -299,6 +299,10 @@ class ApplyBody(KeysBody):
     confirm: bool = False
 
 
+class ConfirmBody(Strict):
+    confirm: bool = False
+
+
 class PolicyBody(Strict):
     key: ContainerKey
     policy: Literal["manual", "auto-patch", "auto-all"]

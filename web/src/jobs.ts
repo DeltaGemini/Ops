@@ -57,8 +57,9 @@ export function itemText(item: JobItem, kind: UpdateJob["kind"]): string {
 export function jobTitle(job: UpdateJob): string {
   const n = job.items.length;
   const what = n === 1 ? job.items[0].container : `${n} containers`;
-  if (job.kind === "rollback") return `Roll back ${what}`;
-  return job.automatic ? `Automatic update: ${what}` : `Update ${what}`;
+  const title =
+    job.kind === "rollback" ? `Roll back ${what}` : job.automatic ? `Automatic update: ${what}` : `Update ${what}`;
+  return job.takeover ? `${title} (during takeover${job.hub ? `, on ${job.hub}` : ""})` : title;
 }
 
 export function jobStatusText(job: UpdateJob): string {

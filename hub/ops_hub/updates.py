@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Update detection: which containers run an image that has a newer version.
 
-Runs on the primary hub only, every `OPS_UPDATE_INTERVAL` seconds (6 hours
+Runs only on the hub in control (the primary, or the standby after a
+takeover), every `OPS_UPDATE_INTERVAL` seconds (6 hours
 by default) and when someone presses Check now. For each image and node
 architecture in use it asks the image's registry, anonymously:
 
@@ -231,6 +232,12 @@ class UpdateChecker:
         except TimeoutError:
             pass
         while True:
+            if not self.state.writable:
+                # Only the hub in control checks; look again in a minute
+                # (a takeover can make this hub the one).
+                self.wake.clear()
+                await asyncio.sleep(60.0)
+                continue
             interval = self.state.settings.update_interval
             last = self.results().get("checked_at")
             due = bool(interval) and (last is None or time.time() - last >= interval)
