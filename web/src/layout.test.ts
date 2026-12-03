@@ -1,6 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { collectItems, containerHealth, EMPTY_LAYOUT, iconOf, LINKS_GROUP, mergeLayout, moveItem, newLinkKey, toLayout, urlOf } from "./layout";
+import {
+  collectItems,
+  containerHealth,
+  EMPTY_LAYOUT,
+  iconOf,
+  LINKS_GROUP,
+  matchesSearch,
+  mergeLayout,
+  moveItem,
+  newLinkKey,
+  toLayout,
+  urlOf,
+} from "./layout";
 import type { Container, NodeView } from "./types";
 
 function container(node: string, name: string, extra: Partial<Container> = {}): Container {
@@ -135,5 +147,41 @@ describe("links and icons", () => {
   it("saves links with the layout and makes fresh keys", () => {
     expect(toLayout([], [], {}, links).links).toEqual(links);
     expect(newLinkKey({ "link:a": links["link:r"] }, 10)).toBe("link:b");
+  });
+});
+
+describe("matchesSearch", () => {
+  const caddy = container("node-b", "web-front-https", {
+    service: { id: "caddy", name: "Caddy", category: "network" } as Container["service"],
+  });
+  const nodeB = { ...node("node-b", []), containers: [caddy] };
+  const items = collectItems([node("node-a", ["jellyfin"]), nodeB], {
+    "link:nas": { title: "NAS admin", url: "http://192.0.2.5/" },
+  });
+  const layout = { ...EMPTY_LAYOUT, overrides: { "container:node-a/jellyfin": { title: "Films" } } };
+  const find = (q: string) => [...items.values()].filter((i) => matchesSearch(i, layout, q)).map((i) => i.key);
+
+  it("matches everything when the query is empty", () => {
+    expect(find("  ")).toHaveLength(items.size);
+  });
+
+  it("matches the shown name, ignoring case and accents", () => {
+    expect(find("CADDY")).toEqual(["container:node-b/web-front-https"]);
+    expect(find("fílms")).toEqual(["container:node-a/jellyfin"]);
+    expect(find("nas")).toEqual(["link:nas"]);
+  });
+
+  it("also matches a container's own name", () => {
+    expect(find("front")).toEqual(["container:node-b/web-front-https"]);
+    expect(find("jellyfin")).toEqual(["container:node-a/jellyfin"]);
+  });
+
+  it("needs every word to match", () => {
+    expect(find("nas admin")).toEqual(["link:nas"]);
+    expect(find("nas films")).toEqual([]);
+  });
+
+  it("matches node tiles by name, not their containers", () => {
+    expect(find("node-a")).toEqual(["node:node-a"]);
   });
 });

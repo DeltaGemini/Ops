@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   closestCorners,
   DndContext,
@@ -23,6 +23,7 @@ import {
   findGroup,
   iconOf,
   LINKS_GROUP,
+  matchesSearch,
   mergeLayout,
   moveItem,
   newLinkKey,
@@ -32,7 +33,7 @@ import {
 } from "../layout";
 import type { Dashboard as DashboardData, Group, ItemOverride, Layout, Link, Size } from "../types";
 import { IconCdn } from "./AppIcon";
-import { EditIcon, EyeIcon, GripIcon, KeyIcon, PlusIcon, ResizeIcon, TrashIcon } from "./Icons";
+import { EditIcon, EyeIcon, GripIcon, KeyIcon, PlusIcon, ResizeIcon, SearchIcon, TrashIcon } from "./Icons";
 import { LinkDialog, TileSettingsDialog } from "./TileDialog";
 import { Tile } from "./Tiles";
 import { WidgetDialog } from "./WidgetDialog";
@@ -70,6 +71,8 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [configuring, setConfiguring] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const searchBox = useRef<HTMLInputElement>(null);
 
   const editing = draft !== null;
   const layout = editing ? { ...data.layout, ...draft, version: 1 as const } : data.layout;
@@ -83,8 +86,32 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
 
   const offline = data.nodes.filter((n) => !n.online);
 
+  // Search filters tiles by name. It is off while editing, so dragging always
+  // works on the full layout.
+  const searching = !editing && query.trim() !== "";
+  const shown = (key: string) => {
+    const item = items.get(key);
+    return !!item && !hidden.has(key) && (!searching || matchesSearch(item, layout, query));
+  };
+  const visibleCount = editing ? 0 : shownGroups.reduce((n, g) => n + g.items.filter(shown).length, 0);
+
+  // "/" jumps to the search box, as on many sites.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
+      if (!searchBox.current) return;
+      e.preventDefault();
+      searchBox.current.focus();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   function startEditing() {
     setError(null);
+    setQuery("");
     setDraft({
       groups: groups.map(({ id, title, collapsed, items }) => ({ id, title, collapsed, items: [...items] })),
       hidden: [...data.layout.hidden],
@@ -218,6 +245,36 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
                 <EditIcon /> Edit layout
               </button>
               {hidden.size > 0 && <span className="group-count">{hidden.size} hidden</span>}
+              {items.size > 0 && (
+                <div className="search" role="search">
+                  <SearchIcon />
+                  <label className="visually-hidden" htmlFor="tile-search">
+                    Search tiles by name
+                  </label>
+                  <input
+                    id="tile-search"
+                    ref={searchBox}
+                    type="search"
+                    placeholder="Search tiles  /"
+                    autoComplete="off"
+                    spellCheck={false}
+                    maxLength={100}
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        setQuery("");
+                        e.currentTarget.blur();
+                      }
+                    }}
+                  />
+                  {searching && (
+                    <span className="group-count" aria-live="polite">
+                      {visibleCount} {visibleCount === 1 ? "match" : "matches"}
+                    </span>
+                  )}
+                </div>
+              )}
             </>
           )}
           {error && (
@@ -243,8 +300,16 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
             onDragEnd={onDragEnd}
             onDragCancel={() => setActiveId(null)}
           >
+            {searching && visibleCount === 0 && (
+              <div className="empty">
+                <p>No tiles match “{query.trim()}”.</p>
+                <button className="button" onClick={() => setQuery("")}>
+                  Clear search
+                </button>
+              </div>
+            )}
             {shownGroups.map((group) => {
-              const visible = editing ? group.items : group.items.filter((k) => !hidden.has(k));
+              const visible = editing ? group.items : group.items.filter(shown);
               if (!editing && visible.length === 0) return null;
               return (
                 <GroupSection

@@ -14,8 +14,9 @@ A self-hosted homelab dashboard, update manager and security audit in one tool.
 
 - **Dashboard:** finds every container automatically and lays them out by drag
   and drop, with widgets for services and node health (CPU, memory, disks,
-  temperatures, fans), icons from the common homelab icon sets, and link
-  tiles of your own. No YAML editing.
+  temperatures, fans), icons from the common homelab icon sets, link tiles
+  of your own, and a search box that filters tiles by name (press `/`). No
+  YAML editing.
 - **Updates:** shows which images have newer versions and the release notes in
   between, then updates one or more containers on request, with rollback and a
   per-container update policy.

@@ -146,3 +146,26 @@ export function displayName(item: Item, layout: Layout): string {
   if (item.kind === "node") return item.node.name;
   return item.container.labels["ops.name"] || item.container.service?.name || item.container.name;
 }
+
+const fold = (s: string) =>
+  s
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+/** The names a tile can be found by: the name it shows and, for a
+ * container, its container name (which may differ from the service name). */
+export function searchNames(item: Item, layout: Layout): string[] {
+  const names = [displayName(item, layout)];
+  if (item.kind === "container") names.push(item.container.name);
+  return names;
+}
+
+/** True when every word of the query appears in one of the tile's names.
+ * An empty query matches everything. */
+export function matchesSearch(item: Item, layout: Layout, query: string): boolean {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const hay = searchNames(item, layout).map(fold).join(" ");
+  return words.every((w) => hay.includes(w));
+}
