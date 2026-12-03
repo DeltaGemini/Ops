@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { updateText } from "./components/Tiles";
+import { updateBadge, updateText } from "./components/Tiles";
 import { releaseNotes } from "./components/UpdatesPage";
 import { collectItems, EMPTY_LAYOUT, mergeLayout, UPDATES_WIDGET, waitingUpdates } from "./layout";
 import type { Container, ContainerUpdate, NodeView, UpdateStatus } from "./types";
@@ -80,5 +80,17 @@ describe("releaseNotes", () => {
     expect(releaseNotes("https://github.com/example/app.git")).toBe("https://github.com/example/app/releases");
     expect(releaseNotes("https://example.internal/app")).toBe("https://example.internal/app");
     expect(releaseNotes(null)).toBeNull();
+  });
+});
+
+describe("major versions", () => {
+  it("are described but not counted as waiting", () => {
+    const u = { ...upd("major"), major: ["17"] };
+    expect(updateText(u)).toBe("17 available");
+    expect(updateBadge(u)).toBe("Major");
+    expect(updateBadge(upd("update"))).toBe("Update");
+    expect(updateBadge(upd("current"))).toBeNull();
+    const n = { ...nodeA, containers: [container("pg", u)] } as NodeView;
+    expect(waitingUpdates([n])).toEqual([]);
   });
 });

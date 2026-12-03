@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from ops_hub import registry
 from ops_hub.app import create_apps
-from ops_hub.registry import Client, ImageRef, RegistryError, newer_tags, parse_ref, pick_platform
+from ops_hub.registry import Client, ImageRef, RegistryError, newer_tags, newer_versions, parse_ref, pick_platform
 from ops_hub.updates import SETTING, container_update, image_key
 
 from .conftest import PASSWORD
@@ -41,6 +41,20 @@ def test_newer_tags():
     assert newer_tags("1.2-alpine", ["1.3", "1.3-alpine", "1.3-bookworm"]) == ["1.3-alpine"]
     assert newer_tags("v1.2.3", ["1.2.4", "v1.2.4"]) == ["v1.2.4"]
     assert newer_tags("20240101", ["20250101"]) == []  # dates aren't versions
+
+
+def test_major_versions_are_separate():
+    pg = [
+        "14-vectorchord0.4.3-pgvectors0.2.0",
+        "14-vectorchord0.4.3-pgvectors0.3.0",
+        "17-vectorchord0.4.3-pgvectors0.3.0",
+        "16-vectorchord0.4.3-pgvectors0.3.0",
+    ]
+    same, major = newer_versions("14-vectorchord0.4.3-pgvectors0.2.0", pg)
+    assert same == ["14-vectorchord0.4.3-pgvectors0.3.0"]
+    assert major == ["17-vectorchord0.4.3-pgvectors0.3.0", "16-vectorchord0.4.3-pgvectors0.3.0"]
+    assert newer_versions("11.4.5", ["11.4.6", "11.8.10", "12.0.1"]) == (["11.8.10", "11.4.6"], ["12.0.1"])
+    assert newer_versions("9", ["9", "10"]) == ([], ["10"])
 
 
 def test_pick_platform():
@@ -246,6 +260,11 @@ def test_container_update_without_results():
     pinned = {"image": f"nginx:1.27@{D['b']}", "image_id": ""}
     results = {"images": {key: {"ids": {"index": D["b"], "manifest": D["c"], "config": D["d"]}, "newer": []}}}
     assert container_update(pinned, "amd64", results)["status"] == "current"  # by the pinned digest
+    results["images"][key]["major"] = ["2.0"]
+    u = container_update(pinned, "amd64", results)
+    assert (u["status"], u["major"]) == ("major", ["2.0"])  # shown, not counted as waiting
+    results["images"][key]["newer"] = ["1.28"]
+    assert container_update(pinned, "amd64", results)["status"] == "newer"
 
 
 def test_update_interval_setting():

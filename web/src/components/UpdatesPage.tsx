@@ -2,9 +2,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import { ago, clock, duration } from "../format";
-import type { Dashboard, UpdateItem, UpdatesResponse } from "../types";
+import { Markdown } from "../markdown";
+import type { Dashboard, ReleaseNotes, UpdateItem, UpdatesResponse } from "../types";
 import { AppIcon } from "./AppIcon";
-import { updateText } from "./Tiles";
+import { Modal } from "./Modal";
+import { updateBadge, updateText } from "./Tiles";
 
 interface Props {
   data: Dashboard;
@@ -24,8 +26,13 @@ function detail(u: UpdateItem): string {
   if (u.status === "unknown") return u.error ?? "The registry could not be checked.";
   if (u.status === "unchecked") return "Not checked yet.";
   if (u.status === "current") return "Newest image for its tag.";
-  const text = updateText(u) ?? "";
-  if (u.status === "newer" && u.newer.length > 1) return `${text} (also ${u.newer.slice(1).join(", ")})`;
+  let text = updateText(u) ?? "";
+  if (u.status === "newer" && u.newer.length > 1) text += ` (also ${u.newer.slice(1).join(", ")})`;
+  if (u.status === "major") {
+    if ((u.major?.length ?? 0) > 1) text += ` (also ${u.major!.slice(1).join(", ")})`;
+    return `${text}. Check the upgrade notes first: major versions often need extra steps.`;
+  }
+  if (u.major?.length) text += `; major version ${u.major[0]} also out`;
   return text;
 }
 
@@ -38,8 +45,9 @@ function scheduleText(r: UpdatesResponse, standby: boolean): string {
   return s.next_at ? `${every}; next ${clock(s.next_at)}.` : `${every}.`;
 }
 
-function Row({ u }: { u: UpdateItem }) {
+function Row({ u, onNotes }: { u: UpdateItem; onNotes: (u: UpdateItem) => void }) {
   const notes = u.status === "current" ? null : releaseNotes(u.source);
+  const badge = updateBadge(u);
   return (
     <tr data-status={u.status}>
       <td>
@@ -55,16 +63,24 @@ function Row({ u }: { u: UpdateItem }) {
         <code className="updates-image">{u.image ?? "image ID"}</code>
       </td>
       <td>
-        {u.status !== "current" && u.status !== "unknown" && u.status !== "unchecked" && (
-          <span className="update-badge">Update</span>
+        {badge && (
+          <span className="update-badge" data-kind={u.status === "major" ? "major" : undefined}>
+            {badge}
+          </span>
         )}{" "}
         {detail(u)}
         {notes && (
           <>
             {" · "}
-            <a href={notes} target="_blank" rel="noreferrer noopener">
-              Release notes
-            </a>
+            {notes.startsWith("https://github.com/") ? (
+              <button className="link-button" onClick={() => onNotes(u)}>
+                Release notes
+              </button>
+            ) : (
+              <a href={notes} target="_blank" rel="noreferrer noopener">
+                Release notes
+              </a>
+            )}
           </>
         )}
       </td>
@@ -72,7 +88,17 @@ function Row({ u }: { u: UpdateItem }) {
   );
 }
 
-function Section({ title, items, empty }: { title: string; items: UpdateItem[]; empty?: string }) {
+function Section({
+  title,
+  items,
+  empty,
+  onNotes,
+}: {
+  title: string;
+  items: UpdateItem[];
+  empty?: string;
+  onNotes: (u: UpdateItem) => void;
+}) {
   if (!items.length && !empty) return null;
   return (
     <section className="group">
@@ -95,7 +121,7 @@ function Section({ title, items, empty }: { title: string; items: UpdateItem[]; 
             </thead>
             <tbody>
               {items.map((u) => (
-                <Row key={u.key} u={u} />
+                <Row key={u.key} u={u} onNotes={onNotes} />
               ))}
             </tbody>
           </table>
@@ -108,6 +134,7 @@ function Section({ title, items, empty }: { title: string; items: UpdateItem[]; 
 export function UpdatesPage({ data }: Props) {
   const [result, setResult] = useState<UpdatesResponse | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [notesFor, setNotesFor] = useState<UpdateItem | null>(null);
   const standby = data.hub.role !== "primary";
 
   const load = useCallback(() => {
@@ -140,6 +167,7 @@ export function UpdatesPage({ data }: Props) {
 
   const items = result?.items ?? [];
   const waiting = items.filter((u) => u.status === "update" || u.status === "untagged" || u.status === "newer");
+  const major = items.filter((u) => u.status === "major");
   const failed = items.filter((u) => u.status === "unknown" || u.status === "unchecked");
   const current = items.filter((u) => u.status === "current");
 
@@ -184,11 +212,80 @@ export function UpdatesPage({ data }: Props) {
       </section>
       {result && (
         <>
-          <Section title="Waiting" items={waiting} empty="Every checked container runs the newest image for its tag." />
-          <Section title="Couldn't check" items={failed} />
-          <Section title="Up to date" items={current} />
+          <Section
+            title="Waiting"
+            items={waiting}
+            empty="Every checked container runs the newest image for its tag."
+            onNotes={setNotesFor}
+          />
+          <Section title="Major versions available" items={major} onNotes={setNotesFor} />
+          <Section title="Couldn't check" items={failed} onNotes={setNotesFor} />
+          <Section title="Up to date" items={current} onNotes={setNotesFor} />
         </>
       )}
+      {notesFor && <NotesDialog item={notesFor} onClose={() => setNotesFor(null)} />}
     </main>
+  );
+}
+
+function NotesDialog({ item, onClose }: { item: UpdateItem; onClose: () => void }) {
+  const [notes, setNotes] = useState<ReleaseNotes | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api
+      .releaseNotes(item.key)
+      .then(setNotes)
+      .catch((err) => setError(err instanceof ApiError ? err.message : "Could not load the release notes."));
+  }, [item.key]);
+
+  const problem = error ?? notes?.error ?? null;
+  const fallback = notes?.releases_url ?? releaseNotes(item.source);
+
+  return (
+    <Modal title={`Release notes: ${item.service ?? item.container}`} onClose={onClose}>
+      <div className="notes">
+        {!notes && !error && <p className="muted">Loading from GitHub…</p>}
+        {notes && !problem && (
+          <p className="muted small">
+            {notes.current_known
+              ? notes.releases.length
+                ? `Releases of ${notes.repo} newer than ${notes.current}, newest first.`
+                : `No release of ${notes.repo} is newer than ${notes.current}.`
+              : `The version this container runs isn't known${
+                  notes.current ? ` (${notes.current})` : ""
+                }, so these are the latest releases of ${notes.repo}.`}
+          </p>
+        )}
+        {problem && (
+          <p className="banner" data-tone="warning" role="status">
+            {problem}
+          </p>
+        )}
+        {notes?.releases.map((r) => (
+          <section key={r.tag} className="notes-release">
+            <h3>
+              {r.url ? (
+                <a href={r.url} target="_blank" rel="noreferrer noopener">
+                  {r.name}
+                </a>
+              ) : (
+                r.name
+              )}
+              {r.published_at && <span className="muted small"> {clock(Date.parse(r.published_at) / 1000)}</span>}
+            </h3>
+            {r.body.trim() ? <Markdown source={r.body} /> : <p className="muted">No notes for this release.</p>}
+            {r.truncated && <p className="muted small">Shortened; the full notes are on GitHub.</p>}
+          </section>
+        ))}
+        {fallback && (
+          <p className="notes-more">
+            <a href={fallback} target="_blank" rel="noreferrer noopener">
+              All releases on GitHub
+            </a>
+          </p>
+        )}
+      </div>
+    </Modal>
   );
 }

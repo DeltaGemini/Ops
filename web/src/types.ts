@@ -72,15 +72,18 @@ export interface Container {
  * current: the newest image for its tag; update: the tag now points to a
  * newer image; newer: a higher version tag exists; untagged: the container
  * runs an image that no longer has a tag (usually pulled, not recreated);
+ * major: only a higher major version exists (shown, not counted as waiting);
  * unknown: the check failed; unchecked: not checked yet.
  */
-export type UpdateStatus = "current" | "update" | "newer" | "untagged" | "unknown" | "unchecked";
+export type UpdateStatus = "current" | "update" | "newer" | "major" | "untagged" | "unknown" | "unchecked";
 
 export interface ContainerUpdate {
   status: UpdateStatus;
   image?: string;
   tag?: string;
   newer: string[];
+  /** Higher major versions, which usually need upgrade steps. */
+  major?: string[];
   source: string | null;
   checked_at: number | null;
   error: string | null;
@@ -105,6 +108,25 @@ export interface UpdateItem extends ContainerUpdate {
   service: string | null;
   icon?: string | null;
   state: string;
+}
+
+export interface Release {
+  tag: string;
+  name: string;
+  published_at: string | null;
+  url: string | null;
+  body: string;
+  truncated: boolean;
+}
+
+export interface ReleaseNotes {
+  source: string | null;
+  repo: string | null;
+  releases_url: string | null;
+  current: string | null;
+  current_known: boolean;
+  releases: Release[];
+  error: string | null;
 }
 
 export interface UpdatesResponse {

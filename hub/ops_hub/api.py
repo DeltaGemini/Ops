@@ -173,9 +173,20 @@ def updates(state: HubState = Depends(get_state)) -> dict[str, Any]:
                     **u,
                 }
             )
-    order = {"update": 0, "untagged": 1, "newer": 2, "unknown": 3, "unchecked": 4, "current": 5}
+    order = {"update": 0, "untagged": 1, "newer": 2, "major": 3, "unknown": 4, "unchecked": 5, "current": 6}
     items.sort(key=lambda i: (order.get(i["status"], 9), i["node"], i["container"] or ""))
     return {"summary": update_summary(state, nodes), "items": items}
+
+
+@router.get("/updates/notes", tags=["updates"], dependencies=[Depends(require_admin)])
+def release_notes(key: str = Query(..., max_length=300), state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """Release notes for a container's image, from GitHub, newer than the
+    version it runs when that is known. Fetched on request, cached an hour."""
+    for n in build_nodes(state, with_widgets=False):
+        for c in n["containers"]:
+            if c["key"] == key:
+                return state.release_notes.for_container(c, c.get("update"))
+    raise HTTPException(status.HTTP_404_NOT_FOUND, "No such container")
 
 
 @router.post(

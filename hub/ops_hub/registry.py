@@ -130,20 +130,29 @@ def is_version(tag: str) -> bool:
     return _shape(tag) is not None
 
 
-def newer_tags(current: str, tags: list[str], limit: int = 3) -> list[str]:
+def newer_versions(current: str, tags: list[str], limit: int = 3) -> tuple[list[str], list[str]]:
     """Tags shaped like `current` (same prefix, number of parts and suffix)
-    with a higher version, highest first. Empty when `current` isn't a
-    version (latest, stable, ...)."""
+    with a higher version, highest first, split in two: the same major
+    version (first number), and higher major versions, which usually need
+    upgrade steps (a database's data format, a breaking API). Both empty
+    when `current` isn't a version (latest, stable, ...)."""
     mine = _shape(current)
     if mine is None:
-        return []
-    found = []
+        return [], []
+    same: list[tuple[tuple[int, ...], str]] = []
+    major: list[tuple[tuple[int, ...], str]] = []
     for t in tags:
         s = _shape(t)
         if s and s[:3] == mine[:3] and s[3] > mine[3]:
-            found.append((s[3], t))
-    found.sort(reverse=True)
-    return [t for _, t in found[:limit]]
+            (same if s[3][0] == mine[3][0] else major).append((s[3], t))
+    same.sort(reverse=True)
+    major.sort(reverse=True)
+    return [t for _, t in same[:limit]], [t for _, t in major[:limit]]
+
+
+def newer_tags(current: str, tags: list[str], limit: int = 3) -> list[str]:
+    """Higher versions within the same major version, highest first."""
+    return newer_versions(current, tags, limit)[0]
 
 
 # --- HTTP -------------------------------------------------------------------------
@@ -237,7 +246,10 @@ class Client:
             self.requests += 1
             resp = _open(url, method, headers, limit)
         if resp.status == 401 or resp.status == 403:
-            raise RegistryError(f"{ref.name} isn't public on {ref.registry}; private images aren't supported yet")
+            raise RegistryError(
+                f"{ref.name} wasn't found on {ref.registry}, or it's private (built locally?); "
+                "private images aren't checked yet"
+            )
         if resp.status == 404:
             raise RegistryError(f"{ref.name} wasn't found on {ref.registry} (built locally?)")
         if resp.status == 429:

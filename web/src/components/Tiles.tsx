@@ -19,7 +19,16 @@ export function updateText(u: ContainerUpdate | null | undefined): string | null
   if (u.status === "update") return u.newer.length ? `new image; ${u.newer[0]} also out` : "new image for this tag";
   if (u.status === "newer") return `${u.newer[0]} available`;
   if (u.status === "untagged") return "pulled, not recreated";
+  if (u.status === "major") return `${u.major?.[0] ?? "a new major version"} available`;
   return null;
+}
+
+/** The badge on a tile: "Update" for what's waiting, "Major" for a major
+ * version that needs a decision. */
+export function updateBadge(u: ContainerUpdate | null | undefined): string | null {
+  if (!u) return null;
+  if (u.status === "major") return "Major";
+  return updateText(u) ? "Update" : null;
 }
 
 const HEALTH_LABEL: Record<Health, string> = {
@@ -198,7 +207,9 @@ function ContainerBody({ node, c, title, icon }: { node: NodeView; c: Container;
         {update && (
           <div className="tile-update">
             <dt>
-              <span className="update-badge">Update</span>
+              <span className="update-badge" data-kind={c.update?.status === "major" ? "major" : undefined}>
+                {updateBadge(c.update)}
+              </span>
             </dt>
             <dd>{update}</dd>
           </div>
