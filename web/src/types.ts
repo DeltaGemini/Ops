@@ -108,6 +108,49 @@ export interface UpdateItem extends ContainerUpdate {
   service: string | null;
   icon?: string | null;
   state: string;
+  /** Why Ops can't update this container now (offline, no executor, standby), or null. */
+  blocked?: string | null;
+}
+
+export interface PreviewItem {
+  key: string;
+  node?: string;
+  container?: string;
+  ok: boolean;
+  stack?: string | null;
+  service?: string | null;
+  pull?: string | null;
+  up?: string | null;
+  error?: string | null;
+}
+
+export interface JobStep {
+  command: "pull_image" | "redeploy_stack" | "rollback" | "health";
+  status: "done" | "refused" | "failed";
+  error?: string | null;
+  output?: string;
+  image_before?: string | null;
+  image_after?: string | null;
+  at: number;
+}
+
+export type JobItemStatus = "waiting" | "running" | "done" | "unchanged" | "unhealthy" | "failed" | "refused" | "interrupted";
+
+export interface JobItem {
+  key: string;
+  node: string;
+  container: string;
+  status: JobItemStatus;
+  steps: JobStep[];
+}
+
+export interface UpdateJob {
+  id: string;
+  kind: "update" | "rollback";
+  created_at: number;
+  finished_at: number | null;
+  status: "running" | "done" | "partial" | "failed" | "interrupted";
+  items: JobItem[];
 }
 
 export interface Release {
