@@ -2,18 +2,20 @@
 
 A self-hosted homelab dashboard, update manager and security audit in one tool.
 
-> **Status: early development (phase 2).** The hub, the read-only agent,
+> **Status: early development (phase 3, plus icons and link tiles).** The hub, the read-only agent,
 > the dashboard with drag-and-drop layout, node health (metrics from Glances
 > and custom sources, temperature and fan charts with history, outage
-> history), ntfy alerts and the first service widgets work. The standby hub,
-> update management and the security audit come in later phases. See
-> [`docs/deploy.md`](docs/deploy.md) to try it.
+> history), ntfy alerts, the first service widgets and a read-only standby
+> hub that agents report to alongside the primary work. Update management, manual takeover and the
+> security audit come in later phases. See [`docs/deploy.md`](docs/deploy.md)
+> to try it.
 
 ## What it will do
 
 - **Dashboard:** finds every container automatically and lays them out by drag
   and drop, with widgets for services and node health (CPU, memory, disks,
-  temperatures, fans). No YAML editing.
+  temperatures, fans), icons from the common homelab icon sets, and link
+  tiles of your own. No YAML editing.
 - **Updates:** shows which images have newer versions and the release notes in
   between, then updates one or more containers on request, with rollback and a
   per-container update policy.
@@ -27,7 +29,7 @@ A self-hosted homelab dashboard, update manager and security audit in one tool.
 | Component | Runs on | Role |
 |---|---|---|
 | Primary hub | one node | Web UI, API, SQLite storage, update checks. The only hub that sends changes. |
-| Standby hub | another node | Read-only mirror of the primary, with manual takeover. Also runs the image scanner. |
+| Standby hub | another node | Gets live data from the agents too and copies its setup from the primary; read-only, with manual takeover. Also runs the image scanner. |
 | Agent | every node | Read-only. Reports containers, images, metrics and host findings. Connects out to the hub; opens no ports. |
 | Executor | nodes with containers | Runs a short allowlist of signed commands (pull, redeploy, roll back) through the deploy backend. |
 

@@ -26,6 +26,9 @@ class HubState:
     # node name → live WebSocket of its agent
     connections: dict[str, Any] = field(default_factory=dict)
     widgets: Any = None  # WidgetPoller, set in create()
+    # Standby only: the task that checks in with the primary and copies its
+    # setup.
+    replicator: Any = None
 
     @classmethod
     def create(cls, settings: Settings, db: Database | None = None) -> "HubState":
@@ -44,10 +47,15 @@ class HubState:
         from .widgets import WidgetPoller
 
         state.widgets = WidgetPoller(state)
+        if settings.role == "standby":
+            from .replication import Replicator
+
+            state.replicator = Replicator(state)
         return state
 
     def is_online(self, name: str, last_seen: float | None, now: float | None = None) -> bool:
         if name in self.connections:
             return True
         now = time.time() if now is None else now
-        return last_seen is not None and now - last_seen < self.settings.offline_after
+        limit = self.settings.offline_after
+        return last_seen is not None and now - last_seen < limit

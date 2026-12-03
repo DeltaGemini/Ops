@@ -8,6 +8,7 @@ variables.
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -35,6 +36,8 @@ class Settings:
     data_dir: Path = Path("/data")
     web_dir: Path | None = None
     themes_dir: Path | None = None
+    # Where the browser loads tile icons from; None: no icons, letters only.
+    icon_cdn: str | None = "https://cdn.jsdelivr.net"
     admin_password_file: Path | None = None
     offline_after: float = 60.0
     agent_interval: int = 10
@@ -42,6 +45,12 @@ class Settings:
     ntfy_topic: str | None = None
     ntfy_token_file: Path | None = None
     secret_key_file: Path | None = None
+    # Standby only: where to copy the primary's database from.
+    primary_url: str | None = None
+    primary_fingerprint: str | None = None
+    peer_key_file: Path | None = None
+    # Standby: seconds between check-ins with the primary.
+    peer_interval: int = 60
 
     @property
     def secret_key_path(self) -> Path:
@@ -66,6 +75,29 @@ class Settings:
             value = env.get(name, "").strip()
             return Path(value) if value else None
 
+        primary_url = env.get("OPS_PRIMARY_URL", "").strip().rstrip("/") or None
+        primary_fp = env.get("OPS_PRIMARY_FINGERPRINT", "").strip().lower() or None
+        peer_key_file = path("OPS_PEER_KEY_FILE")
+        interval = env.get("OPS_PEER_INTERVAL", "60").strip()
+        if not interval.isdigit() or not 15 <= int(interval) <= 3600:
+            raise ConfigError(f"OPS_PEER_INTERVAL must be whole seconds between 15 and 3600, got {interval!r}")
+        if role == "standby":
+            missing = [
+                n
+                for n, v in (
+                    ("OPS_PRIMARY_URL", primary_url),
+                    ("OPS_PRIMARY_FINGERPRINT", primary_fp),
+                    ("OPS_PEER_KEY_FILE", peer_key_file),
+                )
+                if not v
+            ]
+            if missing:
+                raise ConfigError(f"a standby hub needs {', '.join(missing)}")
+            if not primary_url.startswith("https://"):
+                raise ConfigError(f"OPS_PRIMARY_URL must be the primary's agent endpoint, https://HOST:8443; got {primary_url!r}")
+            if not re.fullmatch(r"sha256:[0-9a-f]{64}", primary_fp):
+                raise ConfigError("OPS_PRIMARY_FINGERPRINT must look like sha256: followed by 64 hex digits")
+
         return cls(
             role=role,
             hub_name=env.get("OPS_HUB_NAME", "hub").strip() or "hub",
@@ -74,6 +106,7 @@ class Settings:
             data_dir=path("OPS_DATA_DIR") or Path("/data"),
             web_dir=path("OPS_WEB_DIR"),
             themes_dir=path("OPS_THEMES_DIR"),
+            icon_cdn=_icon_cdn(env.get("OPS_ICON_CDN", "https://cdn.jsdelivr.net")),
             admin_password_file=path("OPS_ADMIN_PASSWORD_FILE"),
             offline_after=float(env.get("OPS_OFFLINE_AFTER", "60")),
             agent_interval=int(env.get("OPS_AGENT_INTERVAL", "10")),
@@ -81,6 +114,10 @@ class Settings:
             ntfy_topic=env.get("OPS_NTFY_TOPIC", "").strip() or None,
             ntfy_token_file=path("OPS_NTFY_TOKEN_FILE"),
             secret_key_file=path("OPS_SECRET_KEY_FILE"),
+            primary_url=primary_url,
+            primary_fingerprint=primary_fp,
+            peer_key_file=peer_key_file,
+            peer_interval=int(interval),
         )
 
 
@@ -91,3 +128,15 @@ def _ntfy_url(value: str) -> str | None:
     if not value.startswith(("http://", "https://")):
         raise ConfigError(f"OPS_NTFY_URL must start with http:// or https://, got {value!r}")
     return value.rstrip("/")
+
+
+def _icon_cdn(value: str) -> str | None:
+    """`off` (or empty) switches icons off. Otherwise an https origin that
+    serves the same paths as jsDelivr, such as a self-hosted mirror."""
+    value = value.strip().rstrip("/")
+    if value.lower() in ("", "off", "none", "false"):
+        return None
+    m = re.fullmatch(r"https://[A-Za-z0-9.-]+(:[0-9]{1,5})?", value)
+    if not m:
+        raise ConfigError(f"OPS_ICON_CDN must be an https:// origin without a path, or off; got {value!r}")
+    return value

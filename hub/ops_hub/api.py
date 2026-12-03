@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
 from . import metrics as history
-from .dashboard import build_alerts, build_dashboard, build_nodes, hub_info
+from .dashboard import build_alerts, build_dashboard, build_nodes, hub_info, saved_layout
 from .models import Layout, LoginBody, NodePatch, ThemeBody, WidgetConfigBody
 from .security import SESSION_COOKIE
 from .state import HubState
@@ -50,7 +50,7 @@ def health() -> dict[str, str]:
 @router.get("/hub", tags=["hub"])
 def get_hub(state: HubState = Depends(get_state)) -> dict[str, Any]:
     """Role and term of this hub, so clients can find the primary."""
-    return hub_info(state)
+    return hub_info(state, detail=False)
 
 
 # --- auth -----------------------------------------------------------------
@@ -175,7 +175,7 @@ def outages(
 @router.get("/alerts", tags=["alerts"], dependencies=[Depends(require_admin)])
 def alerts(state: HubState = Depends(get_state)) -> dict[str, Any]:
     return {
-        "live": build_alerts(build_nodes(state)),
+        "live": build_alerts(build_nodes(state), hub_info(state)),
         "ntfy": {"configured": state.notifier.configured, "server": state.notifier.server},
         "sends_alerts": state.settings.writable,
     }
@@ -235,7 +235,7 @@ def delete_widget_config(item: str = Query(..., max_length=300), state: HubState
 
 @router.get("/layout", tags=["layout"], dependencies=[Depends(require_admin)])
 def get_layout(state: HubState = Depends(get_state)) -> dict[str, Any]:
-    return state.db.get_setting("layout") or Layout().model_dump()
+    return saved_layout(state)
 
 
 @router.put("/layout", tags=["layout"], dependencies=[Depends(require_admin), Depends(require_writable)])

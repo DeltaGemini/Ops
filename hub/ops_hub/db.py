@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -70,6 +70,15 @@ CREATE TABLE IF NOT EXISTS outages (
     local_network TEXT
 );
 CREATE INDEX IF NOT EXISTS outages_node ON outages (node, started_at);
+-- Other hubs allowed to copy this hub's database (the standby). Keys are
+-- stored only as a hash.
+CREATE TABLE IF NOT EXISTS peers (
+    name       TEXT PRIMARY KEY,
+    key_hash   TEXT NOT NULL UNIQUE,
+    created_at REAL NOT NULL,
+    last_seen  REAL,
+    info       TEXT
+);
 -- Per-tile widget settings. `secret` is encrypted (see secretbox.py).
 CREATE TABLE IF NOT EXISTS widget_config (
     item         TEXT PRIMARY KEY,
@@ -106,14 +115,21 @@ class NodeRow:
     prefs: dict[str, Any] | None = None
 
 
+class SchemaTooNew(RuntimeError):
+    """The database was written by a newer version of Ops."""
+
+
 class Database:
     def __init__(self, path: Path | str):
         self.path = str(path)
         if self.path != ":memory:":
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._open()
+
+    def _open(self) -> None:
         self._conn = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
         self._conn.row_factory = sqlite3.Row
-        self._lock = threading.RLock()
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA foreign_keys=ON")
@@ -122,9 +138,11 @@ class Database:
             for column, kind in _NODE_COLUMNS.items():
                 if column not in have:
                     self._conn.execute(f"ALTER TABLE nodes ADD COLUMN {column} {kind}")
-            if self.get_meta("schema_version") is None:
-                self.set_meta("schema_version", str(SCHEMA_VERSION))
-            elif int(self.get_meta("schema_version") or 1) < SCHEMA_VERSION:
+            version = self.get_meta("schema_version")
+            if version is not None and int(version) > SCHEMA_VERSION:
+                self._conn.close()
+                raise SchemaTooNew(f"database schema {version} is newer than this Ops ({SCHEMA_VERSION})")
+            if version is None or int(version) < SCHEMA_VERSION:
                 self.set_meta("schema_version", str(SCHEMA_VERSION))
             if self.get_meta("term") is None:
                 self.set_meta("term", "1")
@@ -132,6 +150,110 @@ class Database:
     def close(self) -> None:
         with self._lock:
             self._conn.close()
+
+    # --- setup shared with the standby ----------------------------------------
+
+    def export_setup(self) -> dict[str, Any]:
+        """What a standby copies: settings (layout, links, theme), node
+        registrations and their settings, and widget settings. Live state and
+        history stay with each hub, which hears from every agent itself."""
+        with self._lock:
+            settings = {r["key"]: r["value"] for r in self._conn.execute("SELECT key, value FROM settings ORDER BY key")}
+            nodes = [
+                dict(r)
+                for r in self._conn.execute(
+                    "SELECT name, key_hash, address, created_at, prefs FROM nodes ORDER BY name"
+                )
+            ]
+            widgets = [
+                dict(r)
+                for r in self._conn.execute(
+                    "SELECT item, url, secret, insecure_tls, updated_at FROM widget_config ORDER BY item"
+                )
+            ]
+        return {"schema": SCHEMA_VERSION, "settings": settings, "nodes": nodes, "widgets": widgets}
+
+    def setup_version(self) -> str:
+        """Changes whenever anything in export_setup() changes."""
+        setup = self.export_setup()
+        setup.pop("schema")
+        blob = json.dumps(setup, sort_keys=True, separators=(",", ":")).encode()
+        return hashlib.sha256(blob).hexdigest()[:16]
+
+    def import_setup(self, setup: dict[str, Any]) -> None:
+        """Make this hub's setup match the primary's, keeping its own live
+        state and history. Nodes the primary no longer has are removed."""
+        if int(setup.get("schema", 0)) > SCHEMA_VERSION:
+            raise SchemaTooNew(f"setup from schema {setup.get('schema')}, this Ops has {SCHEMA_VERSION}")
+        nodes = setup.get("nodes") or []
+        names = [n["name"] for n in nodes]
+        with self.transaction() as conn:
+            conn.execute("DELETE FROM settings")
+            conn.executemany(
+                "INSERT INTO settings (key, value) VALUES (?, ?)", list((setup.get("settings") or {}).items())
+            )
+            gone = [
+                r["name"]
+                for r in conn.execute("SELECT name FROM nodes")
+                if r["name"] not in names
+            ]
+            for name in gone:
+                conn.execute("DELETE FROM nodes WHERE name = ?", (name,))
+                for table in ("samples", "rollups", "outages"):
+                    conn.execute(f"DELETE FROM {table} WHERE node = ?", (name,))
+            # Keys must stay unique while they're rewritten (a key can move
+            # between nodes when one is removed and another added).
+            conn.execute("UPDATE nodes SET key_hash = 'pending:' || name")
+            conn.executemany(
+                "INSERT INTO nodes (name, key_hash, address, created_at, prefs) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(name) DO UPDATE SET key_hash = excluded.key_hash, address = excluded.address, "
+                "created_at = excluded.created_at, prefs = excluded.prefs",
+                [(n["name"], n["key_hash"], n.get("address"), n["created_at"], n.get("prefs")) for n in nodes],
+            )
+            conn.execute("DELETE FROM widget_config")
+            conn.executemany(
+                "INSERT INTO widget_config (item, url, secret, insecure_tls, updated_at) VALUES (?, ?, ?, ?, ?)",
+                [
+                    (w["item"], w.get("url"), w.get("secret"), int(bool(w.get("insecure_tls"))), w["updated_at"])
+                    for w in setup.get("widgets") or []
+                ],
+            )
+
+    # --- peers ---------------------------------------------------------------
+
+    def add_peer(self, name: str, key: str) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO peers (name, key_hash, created_at) VALUES (?, ?, ?)",
+                (name, hash_key(key), time.time()),
+            )
+
+    def set_peer_key(self, name: str, key: str) -> bool:
+        with self._lock:
+            cur = self._conn.execute("UPDATE peers SET key_hash = ? WHERE name = ?", (hash_key(key), name))
+        return cur.rowcount == 1
+
+    def remove_peer(self, name: str) -> bool:
+        with self._lock:
+            cur = self._conn.execute("DELETE FROM peers WHERE name = ?", (name,))
+        return cur.rowcount == 1
+
+    def peer_for_key(self, key: str) -> str | None:
+        with self._lock:
+            row = self._conn.execute("SELECT name FROM peers WHERE key_hash = ?", (hash_key(key),)).fetchone()
+        return row["name"] if row else None
+
+    def touch_peer(self, name: str, info: dict[str, Any], when: float | None = None) -> None:
+        with self._lock:
+            self._conn.execute(
+                "UPDATE peers SET last_seen = ?, info = ? WHERE name = ?",
+                (when or time.time(), json.dumps(info, separators=(",", ":")), name),
+            )
+
+    def list_peers(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute("SELECT name, created_at, last_seen, info FROM peers ORDER BY name").fetchall()
+        return [{**dict(r), "info": json.loads(r["info"]) if r["info"] else {}} for r in rows]
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:

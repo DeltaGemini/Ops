@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { collectItems, containerHealth, EMPTY_LAYOUT, mergeLayout, moveItem, toLayout } from "./layout";
+import { collectItems, containerHealth, EMPTY_LAYOUT, iconOf, LINKS_GROUP, mergeLayout, moveItem, newLinkKey, toLayout, urlOf } from "./layout";
 import type { Container, NodeView } from "./types";
 
 function container(node: string, name: string, extra: Partial<Container> = {}): Container {
@@ -101,6 +101,39 @@ describe("containerHealth", () => {
 describe("toLayout", () => {
   it("dedupes hidden items and strips view-only fields", () => {
     const layout = toLayout([{ id: "g", title: "G", items: ["a"] }], ["a", "a"], {});
-    expect(layout).toEqual({ version: 1, groups: [{ id: "g", title: "G", collapsed: false, items: ["a"] }], hidden: ["a"], overrides: {} });
+    expect(layout).toEqual({ version: 1, groups: [{ id: "g", title: "G", collapsed: false, items: ["a"] }], hidden: ["a"], overrides: {}, links: {} });
+  });
+});
+
+describe("links and icons", () => {
+  const links = { "link:r": { title: "Router", url: "http://192.0.2.1/", icon: "mdi-router" } };
+
+  it("puts links nobody has placed into a Links group", () => {
+    const items = collectItems([node("node-a", ["a"])], links);
+    const groups = mergeLayout({ ...EMPTY_LAYOUT, links }, items);
+    expect(groups.find((g) => g.id === LINKS_GROUP)?.items).toEqual(["link:r"]);
+    const placed = mergeLayout({ ...EMPTY_LAYOUT, links, groups: [{ id: "g", title: "Mine", items: ["link:r"] }] }, items);
+    expect(placed.find((g) => g.id === LINKS_GROUP)).toBeUndefined();
+  });
+
+  it("chooses icons and addresses: layout first, then the defaults", () => {
+    const n = node("node-a", ["web"]);
+    n.icon = "sh-debian";
+    n.containers[0].icon = "sonarr";
+    n.containers[0].url = "http://192.0.2.10:8989";
+    const items = collectItems([n], links);
+    const layout = { ...EMPTY_LAYOUT, links, overrides: { "container:node-a/web": { icon: "mdi-television", url: "http://192.0.2.10/" } } };
+    expect(iconOf(items.get("node:node-a")!, layout)).toBe("sh-debian");
+    expect(iconOf(items.get("container:node-a/web")!, layout)).toBe("mdi-television");
+    expect(iconOf(items.get("container:node-a/web")!, EMPTY_LAYOUT)).toBe("sonarr");
+    expect(urlOf(items.get("container:node-a/web")!, layout)).toBe("http://192.0.2.10/");
+    expect(urlOf(items.get("container:node-a/web")!, EMPTY_LAYOUT)).toBe("http://192.0.2.10:8989");
+    expect(urlOf(items.get("node:node-a")!, EMPTY_LAYOUT)).toBeNull();
+    expect(urlOf(items.get("link:r")!, layout)).toBe("http://192.0.2.1/");
+  });
+
+  it("saves links with the layout and makes fresh keys", () => {
+    expect(toLayout([], [], {}, links).links).toEqual(links);
+    expect(newLinkKey({ "link:a": links["link:r"] }, 10)).toBe("link:b");
   });
 });

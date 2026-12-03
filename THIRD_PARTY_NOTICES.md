@@ -57,6 +57,19 @@ only to identify the service.
 
 _None yet._
 
+## Icons loaded from a CDN (not bundled)
+
+Ops ships no icon files. Browsers showing the dashboard load tile icons from
+a public CDN (jsDelivr by default, see `OPS_ICON_CDN`) from these sets. Logos
+are trademarks of their owners and identify their service only.
+
+| Set | Licence | Source |
+|---|---|---|
+| Dashboard Icons | Apache-2.0 | https://github.com/homarr-labs/dashboard-icons |
+| selfh.st icons | CC-BY-4.0 | https://github.com/selfhst/icons |
+| Material Design Icons | Pictogrammers Free License (icons Apache-2.0) | https://github.com/Templarian/MaterialDesign-SVG |
+| Simple Icons | CC0-1.0 collection; some icons carry their own licence, and brand guidelines apply | https://github.com/simple-icons/simple-icons |
+
 ## Bundled fonts
 
 | Font | Used for | Licence | Source |

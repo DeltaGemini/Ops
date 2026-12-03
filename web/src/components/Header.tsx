@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useEffect, useRef, useState } from "react";
+import { ago } from "../format";
 import type { HubInfo, Theme } from "../types";
 import { AlertsIcon, LogoutIcon, ThemeIcon, UpdatesIcon } from "./Icons";
 
@@ -41,7 +42,7 @@ export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, on
         OP<span>S</span>
       </button>
       {hub && (
-        <span className="hub-chip" data-role={hub.role} title={`Term ${hub.term} · version ${hub.version}`}>
+        <span className="hub-chip" data-role={hub.role} title={hubTitle(hub)}>
           <span className="hub-name">{hub.name}</span>
           <strong>{hub.role === "primary" ? "Primary" : "Standby · read-only"}</strong>
         </span>
@@ -110,4 +111,26 @@ export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, on
       )}
     </header>
   );
+}
+
+function hubTitle(hub: HubInfo): string {
+  const parts = [`Term ${hub.term}`, `version ${hub.version}`];
+  if (hub.primary) {
+    parts.push(
+      hub.primary.last_setup_at
+        ? `setup copied from ${hub.primary.name ?? "the primary"} ${ago(hub.primary.last_setup_at)}`
+        : "setup not copied from the primary yet",
+    );
+  }
+  for (const s of hub.standbys ?? []) {
+    const state = s.online
+      ? s.in_sync
+        ? "checking in, setup current"
+        : "checking in, copying the setup"
+      : s.last_checkin_at
+        ? `no check-in since ${ago(s.last_checkin_at)}`
+        : "never checked in";
+    parts.push(`standby ${s.name}: ${state}`);
+  }
+  return parts.join(" · ");
 }

@@ -303,6 +303,18 @@ class WidgetPoller:
                 if not base:
                     continue
                 creds = self.state.secrets.open(cfg["secret"]) if cfg.get("secret") else {}
+                if creds is None:
+                    # Typically a standby started with a different widget key
+                    # file from the primary's.
+                    self.cache[c["key"]] = {
+                        "status": "error",
+                        "stats": None,
+                        "version": None,
+                        "error": "saved API key can't be decrypted on this hub (widget key file differs)",
+                        "elapsed_ms": None,
+                        "checked_at": time.time(),
+                    }
+                    continue
                 service = (c.get("service") or {}).get("id")
                 out.append(Target(c["key"], service if service in TYPES else None, base, creds or {}, bool(cfg.get("insecure_tls"))))
         return out

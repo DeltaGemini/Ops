@@ -5,24 +5,30 @@
 // and grouping stay the same on every screen, only the number of columns
 // changes.
 
-import type { Container, Group, Layout, NodeView } from "./types";
+import type { Container, Group, Layout, Link, NodeView } from "./types";
 
 export type Item =
   | { kind: "node"; key: string; node: NodeView }
-  | { kind: "container"; key: string; node: NodeView; container: Container };
+  | { kind: "container"; key: string; node: NodeView; container: Container }
+  | { kind: "link"; key: string; link: Link };
 
 export interface ViewGroup extends Group {
   auto: boolean;
 }
 
-export const EMPTY_LAYOUT: Layout = { version: 1, groups: [], hidden: [], overrides: {} };
+export const EMPTY_LAYOUT: Layout = { version: 1, groups: [], hidden: [], overrides: {}, links: {} };
+
+export const LINKS_GROUP = "auto:links";
 
 export function autoGroupId(node: string): string {
   return `auto:${node}`;
 }
 
-export function collectItems(nodes: NodeView[]): Map<string, Item> {
+export function collectItems(nodes: NodeView[], links: Layout["links"] = {}): Map<string, Item> {
   const items = new Map<string, Item>();
+  for (const [key, link] of Object.entries(links ?? {})) {
+    items.set(key, { kind: "link", key, link });
+  }
   for (const node of nodes) {
     items.set(node.key, { kind: "node", key: node.key, node });
     for (const container of node.containers) {
@@ -47,10 +53,10 @@ export function mergeLayout(layout: Layout, items: Map<string, Item>): ViewGroup
 
   for (const [key, item] of items) {
     if (placed.has(key)) continue;
-    const gid = autoGroupId(item.node.name);
+    const gid = item.kind === "link" ? LINKS_GROUP : autoGroupId(item.node.name);
     let group = groups.find((g) => g.id === gid);
     if (!group) {
-      group = { id: gid, title: item.node.name, items: [], auto: true };
+      group = { id: gid, title: item.kind === "link" ? "Links" : item.node.name, items: [], auto: true };
       groups.push(group);
     }
     if (item.kind === "node") group.items.unshift(key);
@@ -61,13 +67,43 @@ export function mergeLayout(layout: Layout, items: Map<string, Item>): ViewGroup
 }
 
 /** Turns the groups being edited back into a layout to save. */
-export function toLayout(groups: Group[], hidden: string[], overrides: Layout["overrides"]): Layout {
+export function toLayout(
+  groups: Group[],
+  hidden: string[],
+  overrides: Layout["overrides"],
+  links: Layout["links"] = {},
+): Layout {
   return {
     version: 1,
     groups: groups.map(({ id, title, collapsed, items }) => ({ id, title, collapsed: !!collapsed, items })),
     hidden: [...new Set(hidden)],
     overrides,
+    links: links ?? {},
   };
+}
+
+/** A new link key that isn't taken yet. */
+export function newLinkKey(links: Layout["links"], now = Date.now()): string {
+  let n = now;
+  while (`link:${n.toString(36)}` in (links ?? {})) n += 1;
+  return `link:${n.toString(36)}`;
+}
+
+/** The icon a tile shows: the one chosen in the layout, else the default. */
+export function iconOf(item: Item, layout: Layout): string | null {
+  const chosen = layout.overrides[item.key]?.icon;
+  if (chosen) return chosen;
+  if (item.kind === "link") return item.link.icon ?? null;
+  if (item.kind === "container") return item.container.icon ?? null;
+  return item.node.icon ?? null;
+}
+
+/** The address a tile opens when clicked. */
+export function urlOf(item: Item, layout: Layout): string | null {
+  if (item.kind === "link") return item.link.url;
+  const chosen = layout.overrides[item.key]?.url;
+  if (chosen) return chosen;
+  return item.kind === "container" ? item.container.url : null;
 }
 
 /** Moves an item to a group and position. Returns new arrays. */
@@ -104,6 +140,7 @@ export function containerHealth(c: Container, nodeOnline: boolean): Health {
 }
 
 export function displayName(item: Item, layout: Layout): string {
+  if (item.kind === "link") return item.link.title;
   const override = layout.overrides[item.key]?.title;
   if (override) return override;
   if (item.kind === "node") return item.node.name;

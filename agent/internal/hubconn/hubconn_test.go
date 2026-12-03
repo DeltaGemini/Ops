@@ -115,7 +115,7 @@ func TestRejectsWrongFingerprint(t *testing.T) {
 		Hubs: []config.Hub{{URL: "wss://" + strings.TrimPrefix(srv.URL, "https://"), Fingerprint: wrong}},
 	}
 	a := &Agent{Config: cfg, Source: staticSource{}, Log: quietLog()}
-	err := a.session(context.Background(), cfg.Hubs[0])
+	err := a.session(context.Background(), cfg.Hubs[0], &link{})
 	if err == nil || !strings.Contains(err.Error(), "does not match the pinned") {
 		t.Fatalf("expected a fingerprint error, got %v", err)
 	}
@@ -126,9 +126,41 @@ func TestRejectsWrongFingerprint(t *testing.T) {
 	}
 }
 
-func TestFallsBackToSecondHub(t *testing.T) {
-	hub := &fakeHub{got: make(chan struct{})}
-	srv := httptest.NewTLSServer(hub.handler(t))
+func TestReportsToEveryHubAtOnce(t *testing.T) {
+	first := &fakeHub{got: make(chan struct{})}
+	s1 := httptest.NewTLSServer(first.handler(t))
+	defer s1.Close()
+	second := &fakeHub{got: make(chan struct{})}
+	s2 := httptest.NewTLSServer(second.handler(t))
+	defer s2.Close()
+	cfg := &config.Config{
+		Key: "opsn_example", Interval: 10 * time.Second,
+		Hubs: []config.Hub{
+			{URL: "wss://" + strings.TrimPrefix(s1.URL, "https://"), Fingerprint: fingerprintOf(s1)},
+			{URL: "wss://" + strings.TrimPrefix(s2.URL, "https://"), Fingerprint: fingerprintOf(s2)},
+		},
+	}
+	src := &countingSource{}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	a := &Agent{Config: cfg, Source: src, Log: quietLog()}
+	go a.Run(ctx)
+	for _, h := range []*fakeHub{first, second} {
+		select {
+		case <-h.got:
+		case <-ctx.Done():
+			t.Fatal("a hub never received hello and snapshot")
+		}
+	}
+	// Both hubs were served from one read of Docker.
+	if n := src.count(); n != 1 {
+		t.Fatalf("snapshot collected %d times for two hubs", n)
+	}
+}
+
+func TestOneHubDownDoesNotStopTheOther(t *testing.T) {
+	up := &fakeHub{got: make(chan struct{})}
+	srv := httptest.NewTLSServer(up.handler(t))
 	defer srv.Close()
 	cfg := &config.Config{
 		Key: "opsn_example", Interval: 10 * time.Second,
@@ -142,10 +174,28 @@ func TestFallsBackToSecondHub(t *testing.T) {
 	a := &Agent{Config: cfg, Source: staticSource{}, Log: quietLog(), MinBackoff: 10 * time.Millisecond}
 	go a.Run(ctx)
 	select {
-	case <-hub.got:
+	case <-up.got:
 	case <-ctx.Done():
-		t.Fatal("agent did not fall back to the second hub")
+		t.Fatal("the reachable hub got nothing while the other was down")
 	}
+}
+
+type countingSource struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (c *countingSource) Collect(context.Context) snapshot.Snapshot {
+	c.mu.Lock()
+	c.n++
+	c.mu.Unlock()
+	return snapshot.Snapshot{Type: "snapshot"}
+}
+
+func (c *countingSource) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.n
 }
 
 type fakeMetrics struct{}
@@ -166,10 +216,11 @@ func TestSendsMetricsAndOutageReport(t *testing.T) {
 	a := &Agent{Config: cfg, Source: staticSource{}, Metrics: fakeMetrics{}, Log: quietLog(),
 		NetCheck: func() string { return "down" }}
 	// Pretend the hub was unreachable for a minute before this session.
-	a.markOffline(time.Now().Add(-time.Minute))
+	l := &link{}
+	l.markOffline(time.Now().Add(-time.Minute), a.NetCheck)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	go a.session(ctx, cfg.Hubs[0])
+	go a.session(ctx, cfg.Hubs[0], l)
 	deadline := time.After(4 * time.Second)
 	for {
 		hub.mu.Lock()
@@ -203,16 +254,16 @@ func TestSendsMetricsAndOutageReport(t *testing.T) {
 }
 
 func TestShortBlipsAreNotReported(t *testing.T) {
-	a := &Agent{}
+	l := &link{}
 	now := time.Now()
-	a.markOffline(now)
-	a.markOnline(now.Add(3 * time.Second))
-	if len(a.pending) != 0 {
-		t.Fatalf("pending %v", a.pending)
+	l.markOffline(now, nil)
+	l.markOnline(now.Add(3 * time.Second))
+	if len(l.pending) != 0 {
+		t.Fatalf("pending %v", l.pending)
 	}
-	a.markOffline(now)
-	a.markOnline(now.Add(30 * time.Second))
-	if len(a.pending) != 1 || a.pending[0].LocalNetwork != "unknown" {
-		t.Fatalf("pending %v", a.pending)
+	l.markOffline(now, nil)
+	l.markOnline(now.Add(30 * time.Second))
+	if len(l.pending) != 1 || l.pending[0].LocalNetwork != "unknown" {
+		t.Fatalf("pending %v", l.pending)
 	}
 }

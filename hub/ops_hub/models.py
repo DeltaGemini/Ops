@@ -6,10 +6,11 @@ Limits keep a misbehaving client from filling the database.
 
 from __future__ import annotations
 
-import re
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+
+from .icons import REF_PATTERN as ICON_REF_PATTERN
 
 Short = Annotated[str, StringConstraints(max_length=256)]
 Name = Annotated[str, StringConstraints(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")]
@@ -157,17 +158,46 @@ class Group(Strict):
     items: list[ItemKey] = Field(default_factory=list, max_length=2000)
 
 
+IconRef = Annotated[str, StringConstraints(max_length=128, pattern=ICON_REF_PATTERN)]
+LinkKey = Annotated[str, StringConstraints(pattern=r"^link:[A-Za-z0-9_-]{1,40}$")]
+
+
+def _open_url(v: str | None) -> str | None:
+    """An address the browser opens: http(s) only, no credentials."""
+    if not v:
+        return None
+    import urllib.parse
+
+    parts = urllib.parse.urlsplit(v)
+    if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
+        raise ValueError("url must start with http:// or https:// and hold no credentials")
+    return v
+
+
 class ItemOverride(Strict):
     title: Annotated[str, StringConstraints(max_length=80)] | None = None
     url: Annotated[str, StringConstraints(max_length=500)] | None = None
     size: Size | None = None
+    icon: IconRef | None = None
 
     @field_validator("url")
     @classmethod
     def _url(cls, v: str | None) -> str | None:
-        if v and not re.match(r"^https?://", v):
-            raise ValueError("url must start with http:// or https://")
-        return v or None
+        return _open_url(v)
+
+
+class Link(Strict):
+    """A tile that only opens an address."""
+
+    title: Annotated[str, StringConstraints(min_length=1, max_length=80)]
+    url: Annotated[str, StringConstraints(min_length=1, max_length=500)]
+    icon: IconRef | None = None
+    description: Annotated[str, StringConstraints(max_length=120)] | None = None
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, v: str | None) -> str | None:
+        return _open_url(v)
 
 
 class Layout(Strict):
@@ -175,12 +205,20 @@ class Layout(Strict):
     groups: list[Group] = Field(default_factory=list, max_length=100)
     hidden: list[ItemKey] = Field(default_factory=list, max_length=2000)
     overrides: dict[ItemKey, ItemOverride] = Field(default_factory=dict)
+    links: dict[LinkKey, Link] = Field(default_factory=dict)
 
     @field_validator("overrides")
     @classmethod
     def _limit(cls, v: dict) -> dict:
         if len(v) > 2000:
             raise ValueError("too many overrides")
+        return v
+
+    @field_validator("links")
+    @classmethod
+    def _links(cls, v: dict) -> dict:
+        if len(v) > 500:
+            raise ValueError("too many links")
         return v
 
 

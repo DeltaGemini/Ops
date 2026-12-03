@@ -25,15 +25,20 @@ NO_TELEMETRY = {
     "auto_configure": False,
 }
 
-SECURITY_HEADERS = {
-    "Content-Security-Policy": (
-        "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
-        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
-    ),
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
-    "X-Frame-Options": "DENY",
-}
+def security_headers_for(icon_cdn: str | None) -> dict[str, str]:
+    """The icon CDN, when set, is the only outside origin the page may load
+    from: images, and the icon indexes the icon picker searches."""
+    extra = f" {icon_cdn}" if icon_cdn else ""
+    return {
+        "Content-Security-Policy": (
+            f"default-src 'self'; img-src 'self' data:{extra}; style-src 'self'; script-src 'self'; "
+            f"connect-src 'self'{extra}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        ),
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "X-Frame-Options": "DENY",
+    }
+
 
 
 def create_web_app(state: HubState) -> FastAPI:
@@ -47,12 +52,13 @@ def create_web_app(state: HubState) -> FastAPI:
     )
     app.state.hub = state
     app.include_router(router)
+    headers = security_headers_for(state.settings.icon_cdn)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
         response = await call_next(request)
         if not request.url.path.startswith("/api/docs"):
-            for k, v in SECURITY_HEADERS.items():
+            for k, v in headers.items():
                 response.headers.setdefault(k, v)
         return response
 

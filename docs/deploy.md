@@ -43,7 +43,7 @@ writing files by hand.
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.1.1
+    image: ghcr.io/OWNER/ops-hub:0.3.0
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -104,7 +104,7 @@ services:
       - "127.0.0.1:2375:2375"   # reachable from this host only
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.1.1
+    image: ghcr.io/OWNER/ops-agent:0.3.0
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
@@ -244,6 +244,97 @@ an API key (AdGuard Home: its username and password). The hub must be able
 to reach each service at the address shown; set another one on the tile if
 not. Credentials are stored encrypted and never shown again.
 
+## 7. Standby hub (optional)
+
+A second hub on another node keeps the dashboard up when the primary's node
+is down. Agents report to both hubs at once, so each has the live state and
+keeps its own history. The standby copies only the **setup** from the
+primary: layout, links and theme, node registrations and chart settings,
+and widget settings. Changes are made on the primary; the standby's
+dashboard is read-only. It never takes over by itself (manual takeover
+arrives with the executor, in a later version).
+
+Every `OPS_PEER_INTERVAL` seconds (60 by default) the standby checks in
+with the primary. The check-in tells each hub the other is alive and
+carries a version of the primary's setup; the standby fetches the setup
+when that version changes, and at least once a day.
+
+**On the primary**, register the standby. The key is printed once:
+
+```bash
+docker exec ops-hub ops-hub add-peer hub-b
+```
+
+Store the **peer key** in a file on the standby node, readable only by uid
+10001, and give the standby the **same widget secrets key file** as the
+primary, so it can use the service credentials in the copied setup:
+
+```bash
+sudo install -d -m 0750 /srv/ops-secrets
+read -rsp "peer key: " k && echo && printf '%s' "$k" | sudo tee /srv/ops-secrets/peer_key >/dev/null
+sudo chown 10001:10001 /srv/ops-secrets/peer_key && sudo chmod 0400 /srv/ops-secrets/peer_key
+```
+
+Copy `admin_password` and `widget_secrets_key` from the primary the same
+way (same owner and mode).
+
+**On the standby node**, deploy the same image in standby mode:
+
+```yaml
+services:
+  ops-hub:
+    image: ghcr.io/OWNER/ops-hub:0.3
+    container_name: ops-hub
+    restart: unless-stopped
+    environment:
+      OPS_HUB_NAME: hub-b
+      OPS_HUB_ROLE: standby
+      OPS_PRIMARY_URL: https://192.0.2.10:8443
+      OPS_PRIMARY_FINGERPRINT: sha256:CHANGE_ME_PRIMARY_FINGERPRINT
+      OPS_PEER_KEY_FILE: /run/secrets/peer_key
+      OPS_ADMIN_PASSWORD_FILE: /run/secrets/admin_password
+      OPS_SECRET_KEY_FILE: /run/secrets/widget_secrets_key
+      # Optional: the same ntfy settings as the primary, so the standby can
+      # alert while the primary is unreachable.
+      # OPS_NTFY_URL: https://ntfy.example.internal
+      # OPS_NTFY_TOPIC: ops-alerts
+    ports:
+      - "8080:8080"
+      - "8443:8443"
+    volumes:
+      - ops-hub-data:/data
+      - /srv/ops-secrets/peer_key:/run/secrets/peer_key:ro
+      - /srv/ops-secrets/admin_password:/run/secrets/admin_password:ro
+      - /srv/ops-secrets/widget_secrets_key:/run/secrets/widget_secrets_key:ro
+volumes:
+  ops-hub-data:
+```
+
+Check it: `docker logs ops-hub` shows "copied the setup from hub-a", and the
+standby's dashboard says it "copies its setup from hub-a (last copy just
+now)".
+
+**Agents:** list both hubs, with both fingerprints in the same order. Get
+the standby's with `docker exec ops-hub ops-hub fingerprint` on the
+standby. The agent reports to every hub listed, each over its own
+connection.
+
+```yaml
+      OPS_HUB_URLS: wss://192.0.2.10:8443,wss://192.0.2.11:8443
+      OPS_HUB_FINGERPRINTS: sha256:CHANGE_ME_PRIMARY,sha256:CHANGE_ME_STANDBY
+```
+
+**Alerts:** the primary sends them. The standby records outages too, but
+only sends alerts while it can't reach the primary: then it says so once,
+and covers node alerts until the primary is back. The primary likewise
+alerts if the standby stops checking in. If both hubs lose sight of each
+other but both still run, both send alerts for that time.
+
+**Cost:** a check-in is a few hundred bytes; the setup is a few kB and is
+fetched only when it changes or once a day. Each agent sends its reports
+twice, once per hub. Each hub keeps its own history, so on each node the
+database grows as it did with one hub.
+
 ## Node management
 
 ```bash
@@ -251,7 +342,13 @@ docker exec ops-hub ops-hub list-nodes
 docker exec ops-hub ops-hub rotate-key node-a   # issue a new key, old one stops working
 docker exec ops-hub ops-hub remove-node node-a
 docker exec ops-hub ops-hub fingerprint
+docker exec ops-hub ops-hub add-peer hub-b          # let a standby check in and copy the setup
+docker exec ops-hub ops-hub rotate-peer-key hub-b
+docker exec ops-hub ops-hub remove-peer hub-b
 ```
+
+Run these on the primary. On a standby they are refused: its setup is
+copied from the primary and would be replaced at the next copy.
 
 ## Configuration reference
 
@@ -266,18 +363,23 @@ Hub:
 | `OPS_DATA_DIR` | `/data` | database, keys, certificate |
 | `OPS_ADMIN_PASSWORD_FILE` | – | file holding the admin password |
 | `OPS_THEMES_DIR` | – | folder of custom theme token files |
+| `OPS_ICON_CDN` | `https://cdn.jsdelivr.net` | where browsers load tile icons from: an `https://` origin serving jsDelivr's paths (for example a mirror), or `off` for letters only |
 | `OPS_OFFLINE_AFTER` | `60` | seconds of silence before a node shows offline and an outage is recorded |
 | `OPS_AGENT_INTERVAL` | `10` | seconds between agent checks |
 | `OPS_SECRET_KEY_FILE` | `/data/widget-secrets.key` | key that encrypts widget credentials |
 | `OPS_NTFY_URL` | – | your ntfy server, for alerts |
 | `OPS_NTFY_TOPIC` | – | ntfy topic to post alerts to |
 | `OPS_NTFY_TOKEN_FILE` | – | file holding an ntfy access token, if needed |
+| `OPS_PRIMARY_URL` | – | standby only: the primary's agent endpoint, `https://HOST:8443` |
+| `OPS_PRIMARY_FINGERPRINT` | – | standby only: the primary's `sha256:` fingerprint |
+| `OPS_PEER_KEY_FILE` | – | standby only: file holding the key from `ops-hub add-peer` |
+| `OPS_PEER_INTERVAL` | `60` | standby only: seconds between check-ins with the primary (15 to 3600) |
 
 Agent:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OPS_HUB_URLS` | – | hubs to connect to, primary first, comma-separated |
+| `OPS_HUB_URLS` | – | hubs to report to, comma-separated; the agent reports to every hub listed at once |
 | `OPS_HUB_FINGERPRINTS` | – | each hub's `sha256:` fingerprint, same order |
 | `OPS_AGENT_KEY_FILE` | – | file holding this node's key |
 | `OPS_NODE_NAME` | – | informational; the hub identifies nodes by key |
@@ -290,7 +392,29 @@ Agent:
 | `OPS_METRICS_INTERVAL` | `30` | seconds between metrics (10 to 60) |
 
 Container labels Ops reads: `ops.name` (tile title), `ops.url` (link),
-`ops.widget` (service type, for images it does not recognise).
+`ops.icon` (icon name), `ops.widget` (service type, for images it does not
+recognise).
+
+### Icons and links
+
+Tiles show icons from four public icon sets, loaded by the browser from the
+icon CDN (Ops bundles none). Names follow the convention other homelab
+dashboards use, so names from an existing dashboard config work unchanged:
+
+| Name | Set |
+|---|---|
+| `sonarr`, `sonarr.svg`, `sonarr.webp` | [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) (PNG unless a format is given) |
+| `sh-immich`, `sh-immich.svg` | [selfh.st icons](https://github.com/selfhst/icons) (PNG unless a format is given) |
+| `mdi-router` | [Material Design Icons](https://pictogrammers.com/library/mdi/), drawn in the theme's colour |
+| `si-github` | [Simple Icons](https://simpleicons.org/), drawn in the theme's colour |
+
+Each container gets a default icon from the service Ops recognised or its
+image name; nodes get one from their operating system. A tile shows its
+first letter when no icon by that name exists. To change a tile's name, icon
+or the address it opens, use **Edit layout** and the pencil button on the
+tile. **Add link** (or the + beside a group's name) creates a link tile with
+a name, address, optional description and icon. Links are saved with the
+layout, so the standby shows them too.
 
 Without `ops.url`, the link (and the "Not responding" check) uses the node's
 address and a published port: the service's known web port if Ops recognises

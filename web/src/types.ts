@@ -1,12 +1,39 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Shapes returned by the hub API (/api/v1).
 
+/** On a standby: check-ins with the primary, and copies of its setup. */
+export interface PrimaryStatus {
+  name: string | null;
+  url: string | null;
+  last_checkin_at: number | null;
+  last_attempt_at: number | null;
+  last_setup_at: number | null;
+  error: string | null;
+  interval: number;
+  reachable: boolean;
+}
+
+/** On a primary: a standby allowed to check in and copy the setup. */
+export interface StandbyStatus {
+  name: string;
+  peer: string;
+  last_checkin_at: number | null;
+  /** Its copy of the setup matched this hub's at its last check-in. */
+  in_sync: boolean;
+  interval: number;
+  online: boolean;
+}
+
 export interface HubInfo {
   name: string;
   role: "primary" | "standby";
   term: number;
   writable: boolean;
   version: string;
+  primary?: PrimaryStatus;
+  standbys?: StandbyStatus[];
+  /** Where the browser loads icons from; null when icons are switched off. */
+  icon_cdn?: string | null;
 }
 
 export interface Port {
@@ -34,6 +61,7 @@ export interface Container {
   labels: Record<string, string>;
   service: Service | null;
   url: string | null;
+  icon?: string | null;
   widget?: WidgetView;
 }
 
@@ -111,12 +139,13 @@ export interface NodePrefs {
 export type MaxSource = "set" | "sensor" | "source" | "default" | "highest_seen";
 
 export interface Alert {
-  kind: "offline" | "hot";
+  kind: "offline" | "hot" | "primary_unreachable" | "standby_offline";
   severity: "critical" | "warning";
   node: string;
   since?: number | null;
   value?: number;
   max?: number;
+  error?: string | null;
 }
 
 export type Point = [number, number];
@@ -151,6 +180,7 @@ export interface DockerInfo {
 export interface NodeView {
   name: string;
   key: string;
+  icon?: string | null;
   online: boolean;
   last_seen: number | null;
   snapshot_at: number | null;
@@ -179,6 +209,15 @@ export interface ItemOverride {
   title?: string;
   url?: string;
   size?: Size;
+  icon?: string;
+}
+
+/** A tile that only opens an address. Keys look like "link:abc". */
+export interface Link {
+  title: string;
+  url: string;
+  icon?: string;
+  description?: string;
 }
 
 export interface Layout {
@@ -186,6 +225,7 @@ export interface Layout {
   groups: Group[];
   hidden: string[];
   overrides: Record<string, ItemOverride>;
+  links?: Record<string, Link>;
 }
 
 export interface Dashboard {
