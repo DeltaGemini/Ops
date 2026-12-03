@@ -256,6 +256,23 @@ a {
   margin-bottom: var(--ops-space-4);
 }
 
+.search {
+  display: flex;
+  align-items: center;
+  gap: var(--ops-space-2);
+  margin-left: auto;
+  color: var(--ops-color-text-muted);
+}
+
+.search input {
+  width: min(16rem, 60vw);
+  padding: var(--ops-space-2);
+  border: 1px solid var(--ops-color-border);
+  border-radius: var(--ops-control-radius);
+  background: var(--ops-color-surface-2);
+  color: var(--ops-color-text);
+}
+
 .button {
   display: inline-flex;
   align-items: center;
@@ -1079,4 +1096,19 @@ select {
 .icon-choice:focus-visible {
   outline: none;
   box-shadow: var(--ops-focus-ring);
+}
+
+.form fieldset.switches {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ops-space-2);
+  margin: 0;
+  padding: var(--ops-space-3);
+  border: 1px solid var(--ops-color-border);
+  border-radius: var(--ops-radius-md);
+}
+
+.form fieldset.switches legend {
+  padding: 0 var(--ops-space-1);
+  font-size: var(--ops-text-sm);
 }

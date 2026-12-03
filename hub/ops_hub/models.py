@@ -234,6 +234,10 @@ class NodePatch(Strict):
     temp_sensor: Label | None = None
     # fan label → its maximum (rpm, or % for duty-only fans); null clears it
     fan_max: dict[Label, Annotated[float, Field(gt=0, le=100000)] | None] | None = None
+    # Temperature sensors and fans switched off: not shown, charted or used
+    # for alerts. Replaces the whole list; send [] or null to switch all on.
+    hidden_temps: Annotated[list[Label], Field(max_length=64)] | None = None
+    hidden_fans: Annotated[list[Label], Field(max_length=64)] | None = None
 
     @field_validator("fan_max")
     @classmethod

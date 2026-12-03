@@ -141,7 +141,11 @@ export function NodeChart({ node, writable }: Props) {
               RAM{node.metrics?.mem_percent != null && <>: <strong>{Math.round(node.metrics.mem_percent)} %</strong></>}
             </span>
             <span>
-              <em>No temperature or fan sensors reported.</em>
+              <em>
+                {data.sensors.length + data.all_fans.length > 0
+                  ? "Temperature sensors and fans are switched off in Chart settings."
+                  : "No temperature or fan sensors reported."}
+              </em>
             </span>
           </>
         )}
@@ -166,10 +170,21 @@ function ChartSettings({ node, data, onClose, onSaved }: { node: NodeView; data:
   const [sensor, setSensor] = useState(prefs.temp_sensor ?? "");
   const [tempMax, setTempMax] = useState(prefs.temp_max ? String(prefs.temp_max) : "");
   const [fans, setFans] = useState<Record<string, string>>(
-    Object.fromEntries(data.fans.map((f) => [f.label, prefs.fan_max?.[f.label] ? String(prefs.fan_max[f.label]) : ""])),
+    Object.fromEntries(data.all_fans.map((f) => [f.label, prefs.fan_max?.[f.label] ? String(prefs.fan_max[f.label]) : ""])),
   );
+  const [offTemps, setOffTemps] = useState<Set<string>>(new Set(prefs.hidden_temps ?? []));
+  const [offFans, setOffFans] = useState<Set<string>>(new Set(prefs.hidden_fans ?? []));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const toggle = (set: Set<string>, label: string) => {
+    const next = new Set(set);
+    if (next.has(label)) next.delete(label);
+    else next.add(label);
+    return next;
+  };
+  const onTemps = data.sensors.filter((s) => !offTemps.has(s));
+  const charted = new Map(data.fans.map((f) => [f.label, f]));
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -177,9 +192,12 @@ function ChartSettings({ node, data, onClose, onSaved }: { node: NodeView; data:
     setError(null);
     try {
       await api.patchNode(node.name, {
-        temp_sensor: sensor || null,
+        // A chosen sensor that is now off would be ignored anyway.
+        temp_sensor: sensor && !offTemps.has(sensor) ? sensor : null,
         temp_max: tempMax ? Number(tempMax) : null,
         fan_max: Object.fromEntries(Object.entries(fans).map(([k, v]) => [k, v ? Number(v) : null])),
+        hidden_temps: data.sensors.filter((s) => offTemps.has(s)),
+        hidden_fans: data.all_fans.map((f) => f.label).filter((l) => offFans.has(l)),
       });
       onSaved();
     } catch (err) {
@@ -191,46 +209,80 @@ function ChartSettings({ node, data, onClose, onSaved }: { node: NodeView; data:
   return (
     <Modal title={`Chart settings: ${node.name}`} onClose={onClose}>
       <form className="form" onSubmit={save}>
-        <label>
-          Temperature sensor
-          <select value={sensor} onChange={(e) => setSensor(e.target.value)}>
-            <option value="">Automatic (the CPU)</option>
+        {data.sensors.length > 0 && (
+          <fieldset className="switches">
+            <legend>Temperature sensors</legend>
             {data.sensors.map((s) => (
-              <option key={s} value={s}>
+              <label key={s} className="check">
+                <input type="checkbox" checked={!offTemps.has(s)} onChange={() => setOffTemps((v) => toggle(v, s))} />
                 {s}
-              </option>
+              </label>
             ))}
-          </select>
-        </label>
-        <label>
-          Temperature maximum (°C)
-          <input
-            type="number"
-            min={30}
-            max={150}
-            step={1}
-            inputMode="numeric"
-            placeholder={data.temp ? `${Math.round(data.temp.max)} (${data.temp.max_source})` : "85"}
-            value={tempMax}
-            onChange={(e) => setTempMax(e.target.value)}
-          />
-          <small>The CPU's throttle or critical point, for example 85 °C on a Raspberry Pi 4.</small>
-        </label>
-        {data.fans.map((f) => (
-          <label key={f.label}>
-            {f.label} maximum ({f.unit === "%" ? "%" : "rpm"})
-            <input
-              type="number"
-              min={1}
-              step={1}
-              inputMode="numeric"
-              placeholder={f.max ? `${Math.round(f.max)} (${f.max_source.replace("_", " ")})` : ""}
-              value={fans[f.label] ?? ""}
-              onChange={(e) => setFans((v) => ({ ...v, [f.label]: e.target.value }))}
-            />
-          </label>
-        ))}
-        <small>Linux doesn't report rated fan speeds. Leave a field empty to use the highest speed seen so far.</small>
+            <small>Switched-off sensors aren't shown, charted or used for alerts.</small>
+          </fieldset>
+        )}
+        {data.all_fans.length > 0 && (
+          <fieldset className="switches">
+            <legend>Fans</legend>
+            {data.all_fans.map((f) => (
+              <label key={f.label} className="check">
+                <input type="checkbox" checked={!offFans.has(f.label)} onChange={() => setOffFans((v) => toggle(v, f.label))} />
+                {f.label}
+              </label>
+            ))}
+          </fieldset>
+        )}
+        {onTemps.length > 0 && (
+          <>
+            <label>
+              Temperature shown and used for alerts
+              <select value={offTemps.has(sensor) ? "" : sensor} onChange={(e) => setSensor(e.target.value)}>
+                <option value="">Automatic (the CPU)</option>
+                {onTemps.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Temperature maximum (°C)
+              <input
+                type="number"
+                min={30}
+                max={150}
+                step={1}
+                inputMode="numeric"
+                placeholder={data.temp ? `${Math.round(data.temp.max)} (${data.temp.max_source})` : "85"}
+                value={tempMax}
+                onChange={(e) => setTempMax(e.target.value)}
+              />
+              <small>The CPU's throttle or critical point, for example 85 °C on a Raspberry Pi 4.</small>
+            </label>
+          </>
+        )}
+        {data.all_fans
+          .filter((f) => !offFans.has(f.label))
+          .map((f) => {
+            const c = charted.get(f.label);
+            return (
+              <label key={f.label}>
+                {f.label} maximum ({f.unit === "%" ? "%" : "rpm"})
+                <input
+                  type="number"
+                  min={1}
+                  step={1}
+                  inputMode="numeric"
+                  placeholder={c?.max ? `${Math.round(c.max)} (${c.max_source.replace("_", " ")})` : ""}
+                  value={fans[f.label] ?? ""}
+                  onChange={(e) => setFans((v) => ({ ...v, [f.label]: e.target.value }))}
+                />
+              </label>
+            );
+          })}
+        {data.all_fans.some((f) => !offFans.has(f.label)) && (
+          <small>Linux doesn't report rated fan speeds. Leave a field empty to use the highest speed seen so far.</small>
+        )}
         {error && (
           <p className="error-text" role="alert">
             {error}

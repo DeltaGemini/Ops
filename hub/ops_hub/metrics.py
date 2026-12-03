@@ -65,10 +65,22 @@ def maintain(db: Database, now: float | None = None) -> None:
     db.prune(now - KEEP_SAMPLES, now - KEEP_ROLLUPS, now - KEEP_OUTAGES)
 
 
+def hidden_labels(node: NodeRow, kind: str) -> set[str]:
+    """Sensors ("temps") or fans ("fans") the owner switched off for this node."""
+    return set((node.prefs or {}).get(f"hidden_{kind}") or [])
+
+
+def shown(node: NodeRow, kind: str) -> list[dict[str, Any]]:
+    """The node's temperature sensors or fans that are switched on."""
+    off = hidden_labels(node, kind)
+    return [x for x in (node.metrics or {}).get(kind) or [] if x.get("label") not in off]
+
+
 def primary_temp(node: NodeRow) -> dict[str, Any] | None:
-    """The temperature drawn as the solid line: the chosen sensor, or the one
-    that looks most like the CPU."""
-    temps = (node.metrics or {}).get("temps") or []
+    """The temperature shown on the tile, charted and used for alerts: the
+    chosen sensor, or the one that looks most like the CPU. Sensors switched
+    off are never used."""
+    temps = shown(node, "temps")
     if not temps:
         return None
     chosen = (node.prefs or {}).get("temp_sensor")
@@ -131,7 +143,7 @@ def chart(db: Database, node: NodeRow, window: str, now: float | None = None) ->
             "points": data.get(series_name("temp", sensor["label"]), []),
         }
     fans = []
-    for f in (node.metrics or {}).get("fans") or []:
+    for f in shown(node, "fans"):
         fmax, fmax_source = fan_max(db, node, f)
         fans.append(
             {
@@ -153,5 +165,7 @@ def chart(db: Database, node: NodeRow, window: str, now: float | None = None) ->
         "fans": fans,
         "cpu": data.get("cpu", []),
         "mem": data.get("mem", []),
+        # Everything the node reports, switched on or off, for Chart settings.
         "sensors": [t["label"] for t in (node.metrics or {}).get("temps") or []],
+        "all_fans": [{"label": f["label"], "unit": f.get("unit", "rpm")} for f in (node.metrics or {}).get("fans") or []],
     }

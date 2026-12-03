@@ -115,8 +115,9 @@ def nodes(state: HubState = Depends(get_state)) -> list[dict[str, Any]]:
 )
 def patch_node(name: str, body: NodePatch, state: HubState = Depends(get_state)) -> dict[str, Any]:
     """Change a node's settings: the address used for links to its
-    containers, the temperature sensor and maximum used for its chart, and
-    each fan's maximum. Only the fields sent are changed."""
+    containers, the temperature sensor and maximum used for its chart, each
+    fan's maximum, and which sensors and fans are switched off. Only the
+    fields sent are changed."""
     node = state.db.get_node(name)
     if node is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such node")
@@ -139,6 +140,13 @@ def patch_node(name: str, body: NodePatch, state: HubState = Depends(get_state))
             else:
                 fans[label] = value
         prefs["fan_max"] = fans
+    for field in ("hidden_temps", "hidden_fans"):
+        if field in sent:
+            labels = sorted(set(getattr(body, field) or []))
+            if labels:
+                prefs[field] = labels
+            else:
+                prefs.pop(field, None)
     state.db.set_node_prefs(name, prefs)
     return {"ok": True, "prefs": prefs}
 
