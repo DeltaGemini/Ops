@@ -1,5 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { Alert, ChartData, Dashboard, HubInfo, Layout, NodePrefs, Outage, ReleaseNotes, Theme, UpdatesResponse, WidgetType, WidgetView } from "./types";
+import type {
+  Alert,
+  ChartData,
+  Dashboard,
+  HubInfo,
+  Layout,
+  NodePrefs,
+  Outage,
+  PreviewItem,
+  ReleaseNotes,
+  Theme,
+  UpdateJob,
+  UpdatesResponse,
+  WidgetType,
+  WidgetView,
+} from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -37,6 +52,11 @@ export const api = {
   dashboard: () => request<Dashboard>("GET", "/dashboard"),
   updates: () => request<UpdatesResponse>("GET", "/updates"),
   releaseNotes: (key: string) => request<ReleaseNotes>("GET", `/updates/notes?key=${encodeURIComponent(key)}`),
+  previewUpdates: (keys: string[]) => request<{ items: PreviewItem[] }>("POST", "/updates/preview", { keys }),
+  applyUpdates: (keys: string[]) => request<UpdateJob>("POST", "/updates/apply", { keys, confirm: true }),
+  rollback: (key: string) => request<UpdateJob>("POST", "/updates/rollback", { key, confirm: true }),
+  updateJobs: () => request<{ jobs: UpdateJob[] }>("GET", "/updates/jobs"),
+  updateJob: (id: string) => request<UpdateJob>("GET", `/updates/jobs/${encodeURIComponent(id)}`),
   checkUpdates: () => request<{ started: boolean; running: boolean }>("POST", "/updates/check"),
   saveLayout: (layout: Layout) => request<Layout>("PUT", "/layout", layout),
   themes: () => request<Theme[]>("GET", "/themes"),

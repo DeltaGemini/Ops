@@ -1290,3 +1290,86 @@ select {
 .updates-table .link-button {
   font-size: inherit;
 }
+
+/* --- updating from Ops: selection, preview, jobs --- */
+
+.updates-select {
+  flex: none;
+  accent-color: var(--ops-color-accent);
+}
+
+.modal:has(.preview) {
+  width: min(48rem, calc(100vw - 2rem));
+}
+
+.preview {
+  max-height: min(70vh, 48rem);
+  overflow-y: auto;
+}
+
+.preview-item {
+  padding: var(--ops-space-3) 0;
+  border-top: 1px solid var(--ops-color-border);
+}
+
+.preview-item h3 {
+  margin: 0 0 var(--ops-space-1);
+  font-size: var(--ops-text-md, 1rem);
+}
+
+.job-output {
+  margin: var(--ops-space-1) 0 0;
+  padding: var(--ops-space-2) var(--ops-space-3);
+  border-radius: var(--ops-radius-sm);
+  background: var(--ops-color-surface-2);
+  font-family: var(--ops-font-mono);
+  font-size: var(--ops-text-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 16rem;
+  overflow-y: auto;
+}
+
+.jobs {
+  display: grid;
+  gap: var(--ops-space-3);
+}
+
+.job-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ops-space-2);
+}
+
+.job-status {
+  font-size: var(--ops-text-xs);
+  padding: 0 var(--ops-space-2);
+  border-radius: var(--ops-radius-sm);
+  background: var(--ops-color-surface-2);
+}
+
+.job-status[data-status="done"] { color: var(--ops-color-healthy); }
+.job-status[data-status="partial"],
+.job-status[data-status="interrupted"] { color: var(--ops-color-warning); }
+.job-status[data-status="failed"] { color: var(--ops-color-critical); }
+
+.job-items {
+  list-style: none;
+  margin: var(--ops-space-2) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--ops-space-2);
+  overflow-wrap: anywhere;
+}
+
+.job-items > li[data-status="failed"],
+.job-items > li[data-status="refused"] { color: var(--ops-color-critical); }
+.job-items > li[data-status="unhealthy"],
+.job-items > li[data-status="interrupted"] { color: var(--ops-color-warning); }
+
+.job-steps ol {
+  margin: var(--ops-space-1) 0 0;
+  padding-left: var(--ops-space-4);
+  color: var(--ops-color-text);
+}

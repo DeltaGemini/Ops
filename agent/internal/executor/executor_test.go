@@ -1,0 +1,484 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package executor
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+var now = time.Unix(1_800_000_000, 0)
+
+type hubKey struct {
+	name string
+	priv ed25519.PrivateKey
+	pub  ed25519.PublicKey
+}
+
+func newHub(t *testing.T, name string) hubKey {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hubKey{name, priv, pub}
+}
+
+var nonceN int
+
+func payload(h hubKey, cmd, container string, mod ...func(*Payload)) Payload {
+	nonceN++
+	p := Payload{
+		V: 1, ID: fmt.Sprintf("cmd-%d", nonceN), Hub: h.name, Term: 1, IssuedAt: float64(now.Unix()),
+		Nonce: fmt.Sprintf("nonce-%016d", nonceN), Node: "node-a", Command: cmd, Container: container,
+	}
+	if cmd == CmdPreview {
+		p.Action = "pull"
+	}
+	for _, m := range mod {
+		m(&p)
+	}
+	return p
+}
+
+func seal(h hubKey, p Payload) Envelope {
+	raw, _ := json.Marshal(p)
+	return Envelope{
+		Payload: base64.StdEncoding.EncodeToString(raw),
+		Sig:     base64.StdEncoding.EncodeToString(ed25519.Sign(h.priv, raw)),
+		Hub:     h.name,
+	}
+}
+
+// fakeBackend records calls; images[ref] is what the ref points to after a pull.
+type fakeBackend struct {
+	mu      sync.Mutex
+	calls   []string
+	target  Target
+	pullTo  string
+	failUp  bool
+	tagged  map[string]string
+	resolve error
+}
+
+func (f *fakeBackend) log(s string) { f.mu.Lock(); f.calls = append(f.calls, s); f.mu.Unlock() }
+func (f *fakeBackend) Name() string { return "fake" }
+func (f *fakeBackend) Resolve(_ context.Context, c string) (Target, error) {
+	f.log("resolve " + c)
+	if f.resolve != nil {
+		return Target{}, f.resolve
+	}
+	return f.target, nil
+}
+func (f *fakeBackend) Preview(_ context.Context, t Target, a string) (string, error) {
+	f.log("preview " + a)
+	return "docker compose --file x.yml " + a + " " + t.Service, nil
+}
+func (f *fakeBackend) Pull(context.Context, Target) (string, error) {
+	f.log("pull")
+	return "pulled", nil
+}
+func (f *fakeBackend) Up(context.Context, Target) (string, error) {
+	f.log("up")
+	if f.failUp {
+		return "boom", fmt.Errorf("compose failed")
+	}
+	if id, ok := f.tagged[f.target.ImageRef]; ok {
+		f.target.ImageID = id
+	} else if f.pullTo != "" {
+		f.target.ImageID = f.pullTo
+	}
+	return "started", nil
+}
+func (f *fakeBackend) ImageID(context.Context, string) (string, error) {
+	f.log("imageid")
+	if f.pullTo != "" {
+		return f.pullTo, nil
+	}
+	return f.target.ImageID, nil
+}
+func (f *fakeBackend) Tag(_ context.Context, id, ref string) error {
+	f.log("tag " + ref)
+	if f.tagged == nil {
+		f.tagged = map[string]string{}
+	}
+	f.tagged[ref] = id
+	return nil
+}
+
+const (
+	idOld = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+	idNew = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+)
+
+func setup(t *testing.T, hubs ...hubKey) (*Executor, *fakeBackend, string) {
+	dir := t.TempDir()
+	st, err := LoadState(filepath.Join(dir, "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := map[string]ed25519.PublicKey{}
+	for _, h := range hubs {
+		keys[h.name] = h.pub
+	}
+	fb := &fakeBackend{target: Target{
+		Container: "app", Stack: "App", Path: "/srv/compose/App/App.yml", Service: "app",
+		ImageRef: "example/app:latest", ImageID: idOld,
+	}}
+	auditPath := filepath.Join(dir, "audit.log")
+	return &Executor{
+		Node: "node-a", Keys: keys, Window: 120 * time.Second, State: st,
+		Audit: NewAudit(auditPath), Backend: fb, Now: func() time.Time { return now },
+	}, fb, auditPath
+}
+
+func TestRefusals(t *testing.T) {
+	hubA, hubB, stranger := newHub(t, "hub-a"), newHub(t, "hub-b"), newHub(t, "evil")
+	ex, fb, auditPath := setup(t, hubA, hubB)
+	ctx := context.Background()
+
+	cases := map[string]Envelope{
+		"unknown hub":     seal(stranger, payload(stranger, CmdPull, "app")),
+		"wrong node":      seal(hubA, payload(hubA, CmdPull, "app", func(p *Payload) { p.Node = "node-b" })),
+		"old":             seal(hubA, payload(hubA, CmdPull, "app", func(p *Payload) { p.IssuedAt -= 600 })),
+		"future":          seal(hubA, payload(hubA, CmdPull, "app", func(p *Payload) { p.IssuedAt += 600 })),
+		"not allowed":     seal(hubA, payload(hubA, "shell", "app")),
+		"bad container":   seal(hubA, payload(hubA, CmdPull, "../etc")),
+		"preview action":  seal(hubA, payload(hubA, CmdPreview, "app", func(p *Payload) { p.Action = "down -v" })),
+		"action on pull":  seal(hubA, payload(hubA, CmdPull, "app", func(p *Payload) { p.Action = "up" })),
+		"hub name swap":   seal(hubA, payload(hubA, CmdPull, "app", func(p *Payload) { p.Hub = "hub-b" })),
+		"bad version":     seal(hubA, payload(hubA, CmdPull, "app", func(p *Payload) { p.V = 2 })),
+		"short nonce":     seal(hubA, payload(hubA, CmdPull, "app", func(p *Payload) { p.Nonce = "abc" })),
+		"signed by other": func() Envelope { e := seal(hubB, payload(hubA, CmdPull, "app")); e.Hub = "hub-a"; return e }(),
+	}
+	for name, env := range cases {
+		res := ex.Handle(ctx, env)
+		if res.Status != "refused" {
+			t.Errorf("%s: status %q, want refused", name, res.Status)
+		}
+	}
+	// A tampered payload fails the signature.
+	env := seal(hubA, payload(hubA, CmdPreview, "app"))
+	raw, _ := base64.StdEncoding.DecodeString(env.Payload)
+	env.Payload = base64.StdEncoding.EncodeToString([]byte(strings.Replace(string(raw), `"pull"`, `"up"`, 1)))
+	if res := ex.Handle(ctx, env); res.Status != "refused" || !strings.Contains(res.Error, "signature") {
+		t.Errorf("tampered: %+v", res)
+	}
+	if len(fb.calls) != 0 {
+		t.Errorf("backend was called for refused commands: %v", fb.calls)
+	}
+	b, _ := os.ReadFile(auditPath)
+	if got := strings.Count(string(b), `"status":"refused"`); got != len(cases)+1 {
+		t.Errorf("audit log has %d refusals, want %d", got, len(cases)+1)
+	}
+}
+
+func TestReplayAndTerms(t *testing.T) {
+	hubA, hubB := newHub(t, "hub-a"), newHub(t, "hub-b")
+	ex, _, _ := setup(t, hubA, hubB)
+	ctx := context.Background()
+
+	env := seal(hubA, payload(hubA, CmdPreview, "app"))
+	if res := ex.Handle(ctx, env); res.Status != "done" {
+		t.Fatalf("first: %+v", res)
+	}
+	if res := ex.Handle(ctx, env); res.Status != "refused" || !strings.Contains(res.Error, "replayed") {
+		t.Fatalf("replay: %+v", res)
+	}
+	// The standby takes over: term 2. The old primary is refused from then on.
+	if res := ex.Handle(ctx, seal(hubB, payload(hubB, CmdPreview, "app", func(p *Payload) { p.Term = 2 }))); res.Status != "done" {
+		t.Fatalf("term 2: %+v", res)
+	}
+	if res := ex.Handle(ctx, seal(hubA, payload(hubA, CmdPreview, "app"))); res.Status != "refused" || !strings.Contains(res.Error, "older than the current term 2") {
+		t.Fatalf("old term: %+v", res)
+	}
+	// The term and nonces survive a restart.
+	st, err := LoadState(ex.State.path)
+	if err != nil || st.Term != 2 || len(st.Nonces) != 2 {
+		t.Fatalf("reloaded state: %+v %v", st, err)
+	}
+	ex.State = st
+	if res := ex.Handle(ctx, env); res.Status != "refused" {
+		t.Fatalf("replay after restart: %+v", res)
+	}
+}
+
+func TestUpdateAndRollback(t *testing.T) {
+	hub := newHub(t, "hub-a")
+	ex, fb, auditPath := setup(t, hub)
+	ctx := context.Background()
+
+	res := ex.Handle(ctx, seal(hub, payload(hub, CmdPreview, "app")))
+	if res.Status != "done" || res.Preview != "docker compose --file x.yml pull app" || res.Stack != "App" {
+		t.Fatalf("preview: %+v", res)
+	}
+
+	if res := ex.Handle(ctx, seal(hub, payload(hub, CmdRollback, "app"))); res.Status != "refused" {
+		t.Fatalf("rollback before any pull: %+v", res)
+	}
+
+	fb.pullTo = idNew
+	res = ex.Handle(ctx, seal(hub, payload(hub, CmdPull, "app")))
+	if res.Status != "done" || res.ImageBefore != idOld || res.ImageAfter != idNew {
+		t.Fatalf("pull: %+v", res)
+	}
+	if fb.tagged["ops-rollback/app:previous"] != idOld {
+		t.Fatalf("previous image not kept: %v", fb.tagged)
+	}
+	rp, ok := ex.State.GetRollback("app")
+	if !ok || rp.ImageID != idOld || rp.ImageRef != "example/app:latest" {
+		t.Fatalf("rollback point: %+v", rp)
+	}
+
+	res = ex.Handle(ctx, seal(hub, payload(hub, CmdRedeploy, "app")))
+	if res.Status != "done" || res.ImageAfter != idNew {
+		t.Fatalf("redeploy: %+v", res)
+	}
+
+	fb.pullTo = ""
+	res = ex.Handle(ctx, seal(hub, payload(hub, CmdRollback, "app")))
+	if res.Status != "done" || fb.tagged["example/app:latest"] != idOld || res.ImageAfter != idOld {
+		t.Fatalf("rollback: %+v tagged=%v", res, fb.tagged)
+	}
+	if res := ex.Handle(ctx, seal(hub, payload(hub, CmdRollback, "app"))); res.Status != "refused" {
+		t.Fatalf("second rollback should be refused: %+v", res)
+	}
+
+	fb.failUp = true
+	if res := ex.Handle(ctx, seal(hub, payload(hub, CmdRedeploy, "app"))); res.Status != "failed" || res.Output != "boom" {
+		t.Fatalf("failed up: %+v", res)
+	}
+	b, _ := os.ReadFile(auditPath)
+	for _, want := range []string{`"command":"pull_image"`, `"command":"rollback"`, `"status":"failed"`, `"image_before":"` + idOld} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("audit log lacks %s", want)
+		}
+	}
+}
+
+func TestPullWithoutChangeKeepsNoRollback(t *testing.T) {
+	hub := newHub(t, "hub-a")
+	ex, fb, _ := setup(t, hub)
+	res := ex.Handle(context.Background(), seal(hub, payload(hub, CmdPull, "app")))
+	if res.Status != "done" || res.ImageAfter != idOld {
+		t.Fatalf("pull: %+v", res)
+	}
+	if _, ok := ex.State.GetRollback("app"); ok || len(fb.tagged) != 0 {
+		t.Fatal("nothing changed, so nothing should be kept")
+	}
+}
+
+func TestNotManagedIsRefused(t *testing.T) {
+	hub := newHub(t, "hub-a")
+	ex, fb, _ := setup(t, hub)
+	fb.resolve = refuse("app is not managed by OpenMediaVault")
+	if res := ex.Handle(context.Background(), seal(hub, payload(hub, CmdPull, "app"))); res.Status != "refused" {
+		t.Fatalf("%+v", res)
+	}
+}
+
+func TestRollbackTag(t *testing.T) {
+	for in, want := range map[string]string{
+		"immich_postgres": "ops-rollback/immich_postgres:previous",
+		"AdGuard-Home.1":  "ops-rollback/adguard-home.1:previous",
+		"dozzle-dozzle-1": "ops-rollback/dozzle-dozzle-1:previous",
+		"__":              "ops-rollback/container:previous",
+	} {
+		if got := RollbackTag(in); got != want {
+			t.Errorf("RollbackTag(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// --- OpenMediaVault backend with a fake runner --------------------------------
+
+type fakeRunner struct {
+	calls   [][]string
+	answers func(args []string) (string, string, error)
+}
+
+func (f *fakeRunner) Run(_ context.Context, name string, args ...string) ([]byte, []byte, error) {
+	call := append([]string{name}, args...)
+	f.calls = append(f.calls, call)
+	out, errs, err := f.answers(call)
+	return []byte(out), []byte(errs), err
+}
+
+func inspectJSON(files, service, image string) string {
+	b, _ := json.Marshal([]map[string]any{{
+		"Name": "/app", "Image": idOld,
+		"Config": map[string]any{"Image": image, "Labels": map[string]string{
+			"com.docker.compose.project.config_files": files,
+			"com.docker.compose.service":              service,
+		}},
+	}})
+	return string(b)
+}
+
+func omvAnswers(files string, jobFails bool) func([]string) (string, string, error) {
+	polls := 0
+	return func(a []string) (string, string, error) {
+		switch {
+		case a[0] == "docker" && a[1] == "container":
+			return inspectJSON(files, "app", "example/app:latest"), "", nil
+		case a[0] == "omv-rpc" && a[4] == "getFileList":
+			return `{"total":2,"data":[{"uuid":"u1","name":"My App"},{"uuid":"u2","name":"Other"}]}`, "", nil
+		case a[0] == "omv-rpc" && a[4] == "doServiceCommand":
+			return `"\/tmp\/bgstatusABC"`, "", nil
+		case a[0] == "omv-rpc" && a[4] == "getOutput":
+			polls++
+			if polls == 1 {
+				return `{"filename":"/tmp/bgstatusABC","pos":12,"output":"Pulling app\n","pendingOutput":false,"running":true}`, "", nil
+			}
+			return `{"filename":"/tmp/bgstatusABC","pos":20,"output":"Pulled\n","pendingOutput":false,"running":false}`, "", nil
+		case a[0] == "omv-rpc" && a[4] == "isRunning":
+			if jobFails {
+				return "", "ERROR: docker compose exited with 1", fmt.Errorf("exit status 1")
+			}
+			return `{"filename":"/tmp/bgstatusABC","running":false}`, "", nil
+		case a[0] == "omv-compose-run":
+			return "docker compose --file '/srv/c/My App/My App.yml' " + strings.Join(a[3:], " "), "", nil
+		}
+		return "", "unexpected call", fmt.Errorf("unexpected %v", a)
+	}
+}
+
+func TestOMVBackend(t *testing.T) {
+	ctx := context.Background()
+	r := &fakeRunner{answers: omvAnswers("/srv/c/My App/My App.yml,/srv/c/My App/compose.override.yml", false)}
+	o := &OMV{Run: r, Poll: time.Millisecond}
+	tg, err := o.Resolve(ctx, "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tg.Stack != "My App" || tg.Path != "/srv/c/My App/My App.yml" || tg.Service != "app" || tg.ImageID != idOld {
+		t.Fatalf("target: %+v", tg)
+	}
+	cmd, err := o.Preview(ctx, tg, "up")
+	if err != nil || !strings.HasSuffix(cmd, "up -d app") {
+		t.Fatalf("preview: %q %v", cmd, err)
+	}
+	out, err := o.Pull(ctx, tg)
+	if err != nil || out != "Pulling app\nPulled\n" {
+		t.Fatalf("pull: %q %v", out, err)
+	}
+	var sent map[string]string
+	for _, c := range r.calls {
+		if c[0] == "omv-rpc" && c[4] == "doServiceCommand" {
+			if err := json.Unmarshal([]byte(c[5]), &sent); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if c[0] == "omv-compose-run" && c[1] != "--dry-run" {
+			t.Fatalf("omv-compose-run run without --dry-run: %v", c)
+		}
+	}
+	if sent["path"] != "/srv/c/My App/My App.yml" || sent["service"] != "app" || sent["command"] != "pull" || sent["command2"] != "" {
+		t.Fatalf("doServiceCommand params: %v", sent)
+	}
+	if _, err := o.Up(ctx, tg); err != nil {
+		t.Fatal(err)
+	}
+	var last []string
+	for _, c := range r.calls {
+		if c[0] == "omv-rpc" && c[4] == "doServiceCommand" {
+			last = c
+		}
+	}
+	if !strings.Contains(last[5], `"command":"up -d"`) {
+		t.Fatalf("up sent: %v", last)
+	}
+
+	// A failed compose run is an error carrying OpenMediaVault's message.
+	r2 := &fakeRunner{answers: omvAnswers("/srv/c/My App/My App.yml", true)}
+	o2 := &OMV{Run: r2, Poll: time.Millisecond}
+	if _, err := o2.Pull(ctx, tg); err == nil || !strings.Contains(err.Error(), "exited with 1") {
+		t.Fatalf("failed job: %v", err)
+	}
+}
+
+func TestOMVRefusesUnmanaged(t *testing.T) {
+	ctx := context.Background()
+	for _, files := range []string{
+		"",                                      // not started by compose
+		"/home/someone/proj/docker-compose.yml", // a compose project outside OpenMediaVault
+		"/srv/c/Other/../My App/My App.yml",     // not a clean path
+		"/srv/c/Unknown/Unknown.yml",            // no such OpenMediaVault stack
+	} {
+		r := &fakeRunner{answers: omvAnswers(files, false)}
+		_, err := (&OMV{Run: r}).Resolve(ctx, "app")
+		if _, ok := err.(*Refusal); !ok {
+			t.Errorf("%q: got %v, want a refusal", files, err)
+		}
+	}
+}
+
+func TestLoadConfig(t *testing.T) {
+	dir := t.TempDir()
+	hub := newHub(t, "hub-a")
+	good := fmt.Sprintf(`{"node":"node-a","hub_keys":{"hub-a":%q},"socket_gid":65532}`, base64.StdEncoding.EncodeToString(hub.pub))
+	p := filepath.Join(dir, "c.json")
+	os.WriteFile(p, []byte(good), 0o644)
+	c, keys, err := LoadConfig(p)
+	if err != nil || c.Socket != defaultSocket || c.MaxSkew != 120 || len(keys) != 1 {
+		t.Fatalf("%+v %v", c, err)
+	}
+	for _, bad := range []string{
+		`{"node":"","hub_keys":{"a":"x"}}`,
+		`{"node":"node-a","hub_keys":{}}`,
+		`{"node":"node-a","hub_keys":{"a":"bm90IGEga2V5"}}`,
+		`{"node":"node-a","backend":"k8s","hub_keys":{"hub-a":"` + base64.StdEncoding.EncodeToString(hub.pub) + `"}}`,
+	} {
+		os.WriteFile(p, []byte(bad), 0o644)
+		if _, _, err := LoadConfig(p); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}
+
+func TestSocket(t *testing.T) {
+	hub := newHub(t, "hub-a")
+	ex, _, _ := setup(t, hub)
+	sock := filepath.Join(t.TempDir(), "x.sock")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go Serve(ctx, sock, 0, ex, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	for i := 0; i < 100; i++ {
+		if _, err := os.Stat(sock); err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	fi, err := os.Stat(sock)
+	if err != nil || fi.Mode().Perm() != 0o660 {
+		t.Fatalf("socket: %v %v", fi, err)
+	}
+	env, _ := json.Marshal(seal(hub, payload(hub, CmdPreview, "app")))
+	sctx, scancel := context.WithTimeout(ctx, 5*time.Second)
+	defer scancel()
+	raw, err := Send(sctx, sock, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var res Result
+	json.Unmarshal(raw, &res)
+	if res.Status != "done" || res.Preview == "" {
+		t.Fatalf("%+v", res)
+	}
+	// Garbage is refused, not fatal.
+	raw, err = Send(sctx, sock, json.RawMessage(`"nope"`))
+	if err != nil || !strings.Contains(string(raw), "refused") {
+		t.Fatalf("%s %v", raw, err)
+	}
+}

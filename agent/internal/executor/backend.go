@@ -1,0 +1,303 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package executor
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Runner runs one program with fixed arguments (never through a shell).
+type Runner interface {
+	Run(ctx context.Context, name string, args ...string) (stdout, stderr []byte, err error)
+}
+
+// ExecRunner runs real programs with a minimal environment.
+type ExecRunner struct{}
+
+func (ExecRunner) Run(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C.UTF-8"}
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	err := cmd.Run()
+	return out.Bytes(), errb.Bytes(), err
+}
+
+// Target is a container as the executor found it on this node.
+type Target struct {
+	Container string
+	Stack     string // the backend's stack name (OpenMediaVault: the folder name)
+	Path      string // the stack's compose file
+	Service   string
+	ImageRef  string // the image reference the container was created from
+	ImageID   string // the image it runs
+}
+
+// Backend deploys through the node's deploy tool. Only the executor calls
+// it, with values it built itself.
+type Backend interface {
+	Name() string
+	Resolve(ctx context.Context, container string) (Target, error)
+	Preview(ctx context.Context, t Target, action string) (string, error)
+	Pull(ctx context.Context, t Target) (string, error)
+	Up(ctx context.Context, t Target) (string, error)
+	ImageID(ctx context.Context, ref string) (string, error)
+	Tag(ctx context.Context, imageID, ref string) error
+}
+
+var (
+	reStack   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$`)
+	reService = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+	reImageID = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
+	reRef     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$`)
+)
+
+func short(b []byte, n int) string {
+	s := strings.TrimSpace(string(b))
+	if len(s) > n {
+		s = s[:n] + "…"
+	}
+	return s
+}
+
+// --- Docker (inspect and tag only) -------------------------------------------
+
+type inspected struct {
+	Name   string `json:"Name"`
+	Image  string `json:"Image"`
+	Config struct {
+		Image  string            `json:"Image"`
+		Labels map[string]string `json:"Labels"`
+	} `json:"Config"`
+}
+
+func dockerInspect(ctx context.Context, r Runner, container string) (inspected, error) {
+	out, errb, err := r.Run(ctx, "docker", "container", "inspect", "--", container)
+	if err != nil {
+		return inspected{}, refuse("container %q not found on this node (%s)", container, short(errb, 200))
+	}
+	var list []inspected
+	if err := json.Unmarshal(out, &list); err != nil || len(list) != 1 {
+		return inspected{}, errors.New("unexpected answer from docker inspect")
+	}
+	return list[0], nil
+}
+
+func dockerImageID(ctx context.Context, r Runner, ref string) (string, error) {
+	if !reRef.MatchString(ref) {
+		return "", refuse("bad image reference")
+	}
+	out, errb, err := r.Run(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", "--", ref)
+	if err != nil {
+		return "", fmt.Errorf("docker image inspect: %s", short(errb, 200))
+	}
+	id := strings.TrimSpace(string(out))
+	if !reImageID.MatchString(id) {
+		return "", errors.New("unexpected image id from docker")
+	}
+	return id, nil
+}
+
+func dockerTag(ctx context.Context, r Runner, id, ref string) error {
+	if !reImageID.MatchString(id) || !reRef.MatchString(ref) || strings.Contains(ref, "@") {
+		return refuse("bad image id or reference for tagging")
+	}
+	_, errb, err := r.Run(ctx, "docker", "image", "tag", id, ref)
+	if err != nil {
+		return fmt.Errorf("docker image tag: %s", short(errb, 200))
+	}
+	return nil
+}
+
+// --- OpenMediaVault ------------------------------------------------------------
+
+// OMV deploys through OpenMediaVault's compose plugin: omv-rpc
+// Compose.doServiceCommand for pull and up (run by OpenMediaVault as a
+// background job, polled with Exec.getOutput), and omv-compose-run
+// --dry-run for previews. Only containers whose compose file is an
+// OpenMediaVault stack are accepted.
+type OMV struct {
+	Run  Runner
+	Poll time.Duration // how often to read job output; default 1 s
+}
+
+func (o *OMV) Name() string { return "openmediavault" }
+
+func (o *OMV) rpc(ctx context.Context, service, method string, params any) ([]byte, error) {
+	b, err := json.Marshal(params)
+	if err != nil {
+		return nil, err
+	}
+	out, errb, err := o.Run.Run(ctx, "omv-rpc", "-u", "admin", service, method, string(b))
+	if err != nil {
+		msg := short(errb, 2000)
+		if msg == "" {
+			msg = short(out, 2000)
+		}
+		return nil, fmt.Errorf("%s.%s failed: %s", service, method, msg)
+	}
+	return out, nil
+}
+
+func (o *OMV) stacks(ctx context.Context) (map[string]bool, error) {
+	out, err := o.rpc(ctx, "Compose", "getFileList", map[string]int{"start": 0, "limit": -1})
+	if err != nil {
+		return nil, err
+	}
+	var resp struct {
+		Data []struct {
+			Name string `json:"name"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(out, &resp); err != nil {
+		return nil, errors.New("unexpected answer from Compose.getFileList")
+	}
+	names := map[string]bool{}
+	for _, d := range resp.Data {
+		names[d.Name] = true
+	}
+	return names, nil
+}
+
+func (o *OMV) Resolve(ctx context.Context, container string) (Target, error) {
+	c, err := dockerInspect(ctx, o.Run, container)
+	if err != nil {
+		return Target{}, err
+	}
+	files := c.Config.Labels["com.docker.compose.project.config_files"]
+	service := c.Config.Labels["com.docker.compose.service"]
+	if files == "" || service == "" {
+		return Target{}, refuse("%s was not started by docker compose, so OpenMediaVault can't update it", container)
+	}
+	path := strings.Split(files, ",")[0]
+	stack := filepath.Base(filepath.Dir(path))
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || filepath.Base(path) != stack+".yml" ||
+		!reStack.MatchString(stack) {
+		return Target{}, refuse("%s is not managed by OpenMediaVault (compose file %s); update it manually", container, path)
+	}
+	if !reService.MatchString(service) {
+		return Target{}, refuse("unexpected compose service name")
+	}
+	names, err := o.stacks(ctx)
+	if err != nil {
+		return Target{}, err
+	}
+	if !names[stack] {
+		return Target{}, refuse("%s is not managed by OpenMediaVault (no stack named %q); update it manually", container, stack)
+	}
+	if !reImageID.MatchString(c.Image) || !reRef.MatchString(c.Config.Image) {
+		return Target{}, errors.New("unexpected image details from docker inspect")
+	}
+	return Target{
+		Container: container, Stack: stack, Path: path, Service: service,
+		ImageRef: c.Config.Image, ImageID: c.Image,
+	}, nil
+}
+
+// composeArgs are the only two compose commands the executor ever sends.
+func composeArgs(action string) ([]string, error) {
+	switch action {
+	case "pull":
+		return []string{"pull"}, nil
+	case "up":
+		return []string{"up", "-d"}, nil
+	}
+	return nil, refuse("unknown action %q", action)
+}
+
+func (o *OMV) Preview(ctx context.Context, t Target, action string) (string, error) {
+	args, err := composeArgs(action)
+	if err != nil {
+		return "", err
+	}
+	full := append([]string{"--dry-run", t.Stack}, append(args, t.Service)...)
+	out, errb, err := o.Run.Run(ctx, "omv-compose-run", full...)
+	if err != nil {
+		return "", fmt.Errorf("omv-compose-run --dry-run: %s", short(errb, 500))
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func (o *OMV) service(ctx context.Context, t Target, action string) (string, error) {
+	args, err := composeArgs(action)
+	if err != nil {
+		return "", err
+	}
+	command := args[0]
+	if action == "up" {
+		command = "up -d"
+	}
+	out, err := o.rpc(ctx, "Compose", "doServiceCommand", map[string]string{
+		"path": t.Path, "service": t.Service, "command": command, "command2": "",
+	})
+	if err != nil {
+		return "", err
+	}
+	var job string
+	if err := json.Unmarshal(out, &job); err != nil || job == "" {
+		return "", errors.New("unexpected answer from Compose.doServiceCommand")
+	}
+	return o.follow(ctx, job)
+}
+
+// follow reads a background job's output until it ends. OpenMediaVault
+// raises the job's error from getOutput, so a failed compose run returns
+// an error carrying its message.
+func (o *OMV) follow(ctx context.Context, job string) (string, error) {
+	every := o.Poll
+	if every <= 0 {
+		every = time.Second
+	}
+	var log strings.Builder
+	pos := 0
+	for {
+		out, err := o.rpc(ctx, "Exec", "getOutput", map[string]any{"filename": job, "pos": pos})
+		if err != nil {
+			return log.String(), err
+		}
+		var r struct {
+			Pos     int    `json:"pos"`
+			Output  string `json:"output"`
+			Running bool   `json:"running"`
+		}
+		if err := json.Unmarshal(out, &r); err != nil {
+			return log.String(), errors.New("unexpected answer from Exec.getOutput")
+		}
+		if log.Len() < MaxOutput {
+			log.WriteString(r.Output)
+		}
+		if r.Pos > pos {
+			pos = r.Pos
+		}
+		if !r.Running {
+			// isRunning raises the job's error, if any, and cleans up.
+			if _, err := o.rpc(ctx, "Exec", "isRunning", map[string]string{"filename": job}); err != nil {
+				return log.String(), err
+			}
+			return log.String(), nil
+		}
+		select {
+		case <-ctx.Done():
+			return log.String(), ctx.Err()
+		case <-time.After(every):
+		}
+	}
+}
+
+func (o *OMV) Pull(ctx context.Context, t Target) (string, error) { return o.service(ctx, t, "pull") }
+func (o *OMV) Up(ctx context.Context, t Target) (string, error)   { return o.service(ctx, t, "up") }
+
+func (o *OMV) ImageID(ctx context.Context, ref string) (string, error) {
+	return dockerImageID(ctx, o.Run, ref)
+}
+
+func (o *OMV) Tag(ctx context.Context, id, ref string) error { return dockerTag(ctx, o.Run, id, ref) }

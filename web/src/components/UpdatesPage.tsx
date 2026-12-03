@@ -2,8 +2,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import { ago, clock, duration } from "../format";
+import { canRollback, itemText, jobStatusText, jobTitle, shortId, stepName } from "../jobs";
 import { Markdown } from "../markdown";
-import type { Dashboard, ReleaseNotes, UpdateItem, UpdatesResponse } from "../types";
+import type { Dashboard, JobItem, PreviewItem, ReleaseNotes, UpdateItem, UpdateJob, UpdatesResponse } from "../types";
 import { AppIcon } from "./AppIcon";
 import { Modal } from "./Modal";
 import { updateBadge, updateText } from "./Tiles";
@@ -45,13 +46,29 @@ function scheduleText(r: UpdatesResponse, standby: boolean): string {
   return s.next_at ? `${every}; next ${clock(s.next_at)}.` : `${every}.`;
 }
 
-function Row({ u, onNotes }: { u: UpdateItem; onNotes: (u: UpdateItem) => void }) {
+interface Selection {
+  selected: Set<string>;
+  toggle: (key: string) => void;
+}
+
+function Row({ u, onNotes, selection }: { u: UpdateItem; onNotes: (u: UpdateItem) => void; selection?: Selection }) {
   const notes = u.status === "current" ? null : releaseNotes(u.source);
   const badge = updateBadge(u);
   return (
     <tr data-status={u.status}>
       <td>
         <span className="updates-name">
+          {selection && (
+            <input
+              type="checkbox"
+              className="updates-select"
+              aria-label={`Update ${u.container} on ${u.node}`}
+              title={u.blocked ?? `Update ${u.container}`}
+              checked={selection.selected.has(u.key)}
+              disabled={!!u.blocked}
+              onChange={() => selection.toggle(u.key)}
+            />
+          )}
           <AppIcon icon={u.icon ?? null} label={u.container} small />
           <span>
             <strong>{u.container}</strong>
@@ -93,11 +110,13 @@ function Section({
   items,
   empty,
   onNotes,
+  selection,
 }: {
   title: string;
   items: UpdateItem[];
   empty?: string;
   onNotes: (u: UpdateItem) => void;
+  selection?: Selection;
 }) {
   if (!items.length && !empty) return null;
   return (
@@ -121,7 +140,7 @@ function Section({
             </thead>
             <tbody>
               {items.map((u) => (
-                <Row key={u.key} u={u} onNotes={onNotes} />
+                <Row key={u.key} u={u} onNotes={onNotes} selection={selection} />
               ))}
             </tbody>
           </table>
@@ -136,6 +155,45 @@ export function UpdatesPage({ data }: Props) {
   const [message, setMessage] = useState<string | null>(null);
   const [notesFor, setNotesFor] = useState<UpdateItem | null>(null);
   const standby = data.hub.role !== "primary";
+  const canUpdate = data.hub.writable && !standby;
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [previewing, setPreviewing] = useState<string[] | null>(null);
+  const [jobs, setJobs] = useState<UpdateJob[]>([]);
+  const [rollbackFor, setRollbackFor] = useState<JobItem | null>(null);
+
+  const loadJobs = useCallback(() => {
+    api
+      .updateJobs()
+      .then((r) => setJobs(r.jobs))
+      .catch(() => undefined);
+  }, []);
+  useEffect(loadJobs, [loadJobs]);
+  const jobRunning = jobs.some((j) => j.status === "running");
+  useEffect(() => {
+    if (!jobRunning) return;
+    const t = window.setInterval(loadJobs, POLL_MS);
+    return () => window.clearInterval(t);
+  }, [jobRunning, loadJobs]);
+
+  const selection: Selection | undefined = canUpdate
+    ? {
+        selected,
+        toggle: (key) =>
+          setSelected((s) => {
+            const next = new Set(s);
+            if (next.has(key)) next.delete(key);
+            else next.add(key);
+            return next;
+          }),
+      }
+    : undefined;
+
+  function started(job: UpdateJob) {
+    setJobs((js) => [job, ...js.filter((j) => j.id !== job.id)]);
+    setSelected(new Set());
+    setPreviewing(null);
+    setRollbackFor(null);
+  }
 
   const load = useCallback(() => {
     api
@@ -198,9 +256,28 @@ export function UpdatesPage({ data }: Props) {
                 {scheduleText(result, standby)}
               </p>
               <p className="muted small">
-                Ops only looks: it asks each image's registry what its tag points to, anonymously, and never pulls or
-                changes anything. Add the label <code>ops.updates=off</code> to a container to skip it.
+                Checks only look: Ops asks each image's registry what its tag points to, anonymously. Nothing is pulled
+                or changed until you tick containers, review the preview and confirm. Add the label{" "}
+                <code>ops.updates=off</code> to a container to skip it.
               </p>
+              {canUpdate && selected.size === 0 && (
+                <p className="small">Tick containers below to update them from Ops.</p>
+              )}
+              {canUpdate && selected.size > 0 && (
+                <div className="form-actions">
+                  <button
+                    className="button primary"
+                    disabled={selected.size === 0 || jobRunning}
+                    onClick={() => setPreviewing([...selected])}
+                    title={jobRunning ? "Wait for the running update to finish." : undefined}
+                  >
+                    {`Update selected (${selected.size})…`}
+                  </button>
+                  <button className="button" onClick={() => setSelected(new Set())}>
+                    Clear
+                  </button>
+                </div>
+              )}
             </>
           )}
           {message && (
@@ -212,18 +289,22 @@ export function UpdatesPage({ data }: Props) {
       </section>
       {result && (
         <>
+          <JobsSection jobs={jobs} canUpdate={canUpdate} onRollback={setRollbackFor} />
           <Section
             title="Waiting"
             items={waiting}
             empty="Every checked container runs the newest image for its tag."
             onNotes={setNotesFor}
+            selection={selection}
           />
-          <Section title="Major versions available" items={major} onNotes={setNotesFor} />
+          <Section title="Major versions available" items={major} onNotes={setNotesFor} selection={selection} />
           <Section title="Couldn't check" items={failed} onNotes={setNotesFor} />
           <Section title="Up to date" items={current} onNotes={setNotesFor} />
         </>
       )}
       {notesFor && <NotesDialog item={notesFor} onClose={() => setNotesFor(null)} />}
+      {previewing && <PreviewDialog keys={previewing} onClose={() => setPreviewing(null)} onStarted={started} />}
+      {rollbackFor && <RollbackDialog item={rollbackFor} onClose={() => setRollbackFor(null)} onStarted={started} />}
     </main>
   );
 }
@@ -285,6 +366,213 @@ function NotesDialog({ item, onClose }: { item: UpdateItem; onClose: () => void 
             </a>
           </p>
         )}
+      </div>
+    </Modal>
+  );
+}
+
+const SHOWN_JOBS = 10;
+
+function JobsSection({
+  jobs,
+  canUpdate,
+  onRollback,
+}: {
+  jobs: UpdateJob[];
+  canUpdate: boolean;
+  onRollback: (item: JobItem) => void;
+}) {
+  if (!jobs.length) return null;
+  return (
+    <section className="group">
+      <div className="group-head">
+        <h2 className="group-title">Recent updates</h2>
+      </div>
+      <p className="muted small">The lists below change at the next check (Check now, or the schedule).</p>
+      <div className="jobs">
+        {jobs.slice(0, SHOWN_JOBS).map((job) => (
+          <article key={job.id} className="panel job" data-status={job.status}>
+            <header className="job-head">
+              <strong>{jobTitle(job)}</strong>
+              <span className="job-status" data-status={job.status}>
+                {jobStatusText(job)}
+              </span>
+              <span className="muted small">{clock(job.created_at)}</span>
+            </header>
+            <ul className="job-items">
+              {job.items.map((item) => (
+                <li key={item.key} data-status={item.status}>
+                  <div>
+                    <strong>{item.container}</strong>
+                    <span className="muted small"> on {item.node}</span>
+                    {": "}
+                    {itemText(item, job.kind)}
+                    {canUpdate && canRollback(job, item) && (
+                      <>
+                        {" "}
+                        <button className="link-button" onClick={() => onRollback(item)}>
+                          Roll back
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  {item.steps.length > 0 && (
+                    <details className="job-steps">
+                      <summary className="small">Steps</summary>
+                      <ol>
+                        {item.steps.map((s, i) => (
+                          <li key={i} data-status={s.status}>
+                            {stepName(s)}: {s.status}
+                            {s.image_before && s.image_after && s.image_before !== s.image_after && (
+                              <span className="muted small">
+                                {" "}
+                                (image {shortId(s.image_before)} → {shortId(s.image_after)})
+                              </span>
+                            )}
+                            {s.error && <span> — {s.error}</span>}
+                            {s.output && <pre className="job-output">{s.output}</pre>}
+                          </li>
+                        ))}
+                      </ol>
+                    </details>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function PreviewDialog({
+  keys,
+  onClose,
+  onStarted,
+}: {
+  keys: string[];
+  onClose: () => void;
+  onStarted: (job: UpdateJob) => void;
+}) {
+  const [items, setItems] = useState<PreviewItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api
+      .previewUpdates(keys)
+      .then((r) => setItems(r.items))
+      .catch((err) => setError(err instanceof ApiError ? err.message : "Could not get a preview."));
+  }, [keys]);
+
+  const ready = (items ?? []).filter((i) => i.ok);
+
+  async function confirm() {
+    setBusy(true);
+    setError(null);
+    try {
+      onStarted(await api.applyUpdates(ready.map((i) => i.key)));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not start the update.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title="Preview update" onClose={onClose}>
+      <div className="preview">
+        {!items && !error && <p className="muted">Asking each node's executor what it would run…</p>}
+        {items && (
+          <p className="muted small">
+            Nothing has run yet. For each container, OpenMediaVault will pull the new image, then recreate just that
+            service. Ops then waits up to 2 minutes for it to be running and healthy. If the image changed, the old
+            one is kept so you can roll back.
+          </p>
+        )}
+        {items?.map((i) => (
+          <section key={i.key} className="preview-item" data-ok={i.ok}>
+            <h3>
+              {i.container ?? i.key}
+              <span className="muted small"> on {i.node}</span>
+            </h3>
+            {i.ok ? (
+              <>
+                <p className="small">
+                  Stack <strong>{i.stack}</strong>, service <strong>{i.service}</strong>
+                </p>
+                <pre className="job-output">{`${i.pull}\n${i.up}`}</pre>
+              </>
+            ) : (
+              <p className="banner" data-tone="warning">
+                Skipped: {i.error}
+              </p>
+            )}
+          </section>
+        ))}
+        {error && (
+          <p className="banner" data-tone="warning" role="status">
+            {error}
+          </p>
+        )}
+        <div className="form-actions">
+          <button className="button primary" disabled={!ready.length || busy} onClick={confirm}>
+            {ready.length > 1 ? `Update ${ready.length} containers` : "Update"}
+          </button>
+          <button className="button" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function RollbackDialog({
+  item,
+  onClose,
+  onStarted,
+}: {
+  item: JobItem;
+  onClose: () => void;
+  onStarted: (job: UpdateJob) => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const pull = item.steps.find((s) => s.command === "pull_image");
+
+  async function confirm() {
+    setBusy(true);
+    setError(null);
+    try {
+      onStarted(await api.rollback(item.key));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not start the rollback.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title={`Roll back ${item.container}`} onClose={onClose}>
+      <p>
+        Put <strong>{item.container}</strong> on {item.node} back on the image it ran before its last update
+        {pull?.image_before ? ` (${shortId(pull.image_before)})` : ""}, then recreate just that service.
+      </p>
+      <p className="muted small">
+        Data the newer version already changed (for example a database it migrated) is not rolled back.
+      </p>
+      {error && (
+        <p className="banner" data-tone="warning" role="status">
+          {error}
+        </p>
+      )}
+      <div className="form-actions">
+        <button className="button primary" disabled={busy} onClick={confirm}>
+          Roll back
+        </button>
+        <button className="button" onClick={onClose}>
+          Cancel
+        </button>
       </div>
     </Modal>
   );

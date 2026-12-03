@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package executor
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Config is read from /etc/ops-executor/config.json. It holds only public
+// keys: nothing in it is secret.
+type Config struct {
+	Node      string            `json:"node"`
+	HubKeys   map[string]string `json:"hub_keys"`
+	Socket    string            `json:"socket"`
+	SocketGID int               `json:"socket_gid"`
+	State     string            `json:"state"`
+	AuditLog  string            `json:"audit_log"`
+	Backend   string            `json:"backend"`
+	MaxSkew   int               `json:"max_skew_seconds"`
+}
+
+const (
+	DefaultConfig = "/etc/ops-executor/config.json"
+	defaultSocket = "/run/ops-executor/executor.sock"
+	defaultState  = "/var/lib/ops-executor/state.json"
+	defaultAudit  = "/var/log/ops-executor/audit.log"
+	// CommandTimeout bounds one pull or up, including OpenMediaVault's job.
+	CommandTimeout = 30 * time.Minute
+)
+
+// LoadConfig reads and checks the config file.
+func LoadConfig(path string) (*Config, map[string]ed25519.PublicKey, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	var c Config
+	if err := json.Unmarshal(b, &c); err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if c.Socket == "" {
+		c.Socket = defaultSocket
+	}
+	if c.State == "" {
+		c.State = defaultState
+	}
+	if c.AuditLog == "" {
+		c.AuditLog = defaultAudit
+	}
+	if c.Backend == "" {
+		c.Backend = "omv"
+	}
+	if c.MaxSkew == 0 {
+		c.MaxSkew = 120
+	}
+	if !reName.MatchString(c.Node) {
+		return nil, nil, fmt.Errorf("%s: node must be the node's name as the hub knows it", path)
+	}
+	if c.MaxSkew < 10 || c.MaxSkew > 600 {
+		return nil, nil, fmt.Errorf("%s: max_skew_seconds must be 10 to 600", path)
+	}
+	if c.Backend != "omv" {
+		return nil, nil, fmt.Errorf("%s: backend %q is not supported (only omv)", path, c.Backend)
+	}
+	if len(c.HubKeys) == 0 {
+		return nil, nil, fmt.Errorf("%s: hub_keys lists no hub", path)
+	}
+	keys := map[string]ed25519.PublicKey{}
+	for name, s := range c.HubKeys {
+		k, err := ParseKey(strings.TrimSpace(s))
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: hub %q: %w", path, name, err)
+		}
+		keys[name] = k
+	}
+	return &c, keys, nil
+}
+
+// Executor checks and runs commands, one at a time.
+type Executor struct {
+	Node    string
+	Keys    map[string]ed25519.PublicKey
+	Window  time.Duration
+	State   *State
+	Audit   *Audit
+	Backend Backend
+	Now     func() time.Time
+
+	run sync.Mutex
+}
+
+var reTagPart = regexp.MustCompile(`[^a-z0-9._-]+`)
+
+// RollbackTag is the extra tag that keeps a container's previous image from
+// being pruned, so a rollback has something to go back to.
+func RollbackTag(container string) string {
+	name := strings.Trim(reTagPart.ReplaceAllString(strings.ToLower(container), "-"), "._-")
+	if name == "" {
+		name = "container"
+	}
+	return "ops-rollback/" + name + ":previous"
+}
+
+func (e *Executor) now() time.Time {
+	if e.Now != nil {
+		return e.Now()
+	}
+	return time.Now()
+}
+
+// Handle checks one envelope and, if it passes, runs it. Every outcome,
+// refusals included, goes to the audit log.
+func (e *Executor) Handle(ctx context.Context, env Envelope) Result {
+	p, err := e.check(env)
+	if err != nil {
+		res := Result{Status: "refused", Error: err.Error()}
+		entry := Entry{Hub: env.Hub, Status: res.Status, Error: res.Error}
+		if p != nil {
+			res.ID, res.Command = p.ID, p.Command
+			entry.ID, entry.Term, entry.Command, entry.Container = p.ID, p.Term, p.Command, p.Container
+		}
+		e.audit(entry)
+		return res
+	}
+	e.run.Lock()
+	defer e.run.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, CommandTimeout)
+	defer cancel()
+	res := e.dispatch(ctx, p)
+	res.ID, res.Command = p.ID, p.Command
+	e.audit(Entry{
+		ID: p.ID, Hub: p.Hub, Term: p.Term, Command: p.Command, Container: p.Container,
+		Stack: res.Stack, Service: res.Service, Status: res.Status, Error: res.Error,
+		Preview: res.Preview, Before: res.ImageBefore, After: res.ImageAfter, Output: res.Output,
+	})
+	return res
+}
+
+func (e *Executor) audit(entry Entry) {
+	entry.Time = e.now().UTC().Format(time.RFC3339)
+	if err := e.Audit.Write(entry); err != nil {
+		fmt.Fprintf(os.Stderr, "ops-executor: can't write the audit log: %v\n", err)
+	}
+}
+
+// check runs every test before anything is executed. It returns the
+// payload, when it could be read, even on refusal, for the audit log.
+func (e *Executor) check(env Envelope) (*Payload, error) {
+	p, err := Open(env, e.Keys)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.validate(); err != nil {
+		return p, err
+	}
+	if p.Node != e.Node {
+		return p, refuse("command is for node %q, this is %q", p.Node, e.Node)
+	}
+	skew := math.Abs(e.now().Sub(p.issued()).Seconds())
+	if skew > e.Window.Seconds() {
+		return p, refuse("command is %.0f s away from this node's clock (limit %.0f s); check the clocks", skew, e.Window.Seconds())
+	}
+	if err := e.State.Admit(p, e.now(), e.Window); err != nil {
+		return p, err
+	}
+	return p, nil
+}
+
+func outcome(res Result, out string, err error) Result {
+	if len(out) > MaxOutput {
+		out = out[:MaxOutput] + "\n… (shortened)"
+	}
+	res.Output = out
+	if err != nil {
+		var r *Refusal
+		if errors.As(err, &r) {
+			res.Status = "refused"
+		} else {
+			res.Status = "failed"
+		}
+		res.Error = err.Error()
+		return res
+	}
+	res.Status = "done"
+	return res
+}
+
+func (e *Executor) dispatch(ctx context.Context, p *Payload) Result {
+	b := e.Backend
+	t, err := b.Resolve(ctx, p.Container)
+	if err != nil {
+		return outcome(Result{}, "", err)
+	}
+	res := Result{Stack: t.Stack, Service: t.Service, ImageBefore: t.ImageID}
+	switch p.Command {
+	case CmdPreview:
+		cmd, err := b.Preview(ctx, t, p.Action)
+		res.Preview = cmd
+		return outcome(res, "", err)
+
+	case CmdPull:
+		out, err := b.Pull(ctx, t)
+		if err != nil {
+			return outcome(res, out, err)
+		}
+		if strings.Contains(t.ImageRef, "@") {
+			return outcome(res, out, nil) // pinned by digest: nothing to keep
+		}
+		after, err := b.ImageID(ctx, t.ImageRef)
+		if err != nil {
+			return outcome(res, out, err)
+		}
+		res.ImageAfter = after
+		if after != t.ImageID {
+			// Keep the image the container runs now, for rollback.
+			tag := RollbackTag(t.Container)
+			if err := b.Tag(ctx, t.ImageID, tag); err != nil {
+				return outcome(res, out, fmt.Errorf("pulled, but couldn't keep the previous image: %w", err))
+			}
+			rp := RollbackPoint{ImageRef: t.ImageRef, ImageID: t.ImageID, Tag: tag, SavedAt: float64(e.now().Unix())}
+			if err := e.State.SetRollback(t.Container, rp); err != nil {
+				return outcome(res, out, fmt.Errorf("pulled, but couldn't record the rollback point: %w", err))
+			}
+		}
+		return outcome(res, out, nil)
+
+	case CmdRedeploy:
+		out, err := b.Up(ctx, t)
+		if err != nil {
+			return outcome(res, out, err)
+		}
+		return e.after(ctx, res, out, t.Container)
+
+	case CmdRollback:
+		rp, ok := e.State.GetRollback(t.Container)
+		if !ok {
+			return outcome(res, "", refuse("no earlier image is kept for %s", t.Container))
+		}
+		if rp.ImageRef != t.ImageRef {
+			return outcome(res, "", refuse("%s now uses %s, not %s; roll back in OpenMediaVault", t.Container, t.ImageRef, rp.ImageRef))
+		}
+		if rp.ImageID == t.ImageID {
+			return outcome(res, "", refuse("%s already runs the kept image", t.Container))
+		}
+		if err := b.Tag(ctx, rp.ImageID, t.ImageRef); err != nil {
+			return outcome(res, "", err)
+		}
+		out, err := b.Up(ctx, t)
+		if err != nil {
+			return outcome(res, out, err)
+		}
+		return e.after(ctx, res, out, t.Container)
+	}
+	return outcome(res, "", refuse("command %q is not allowed", p.Command))
+}
+
+// after records which image the container runs once it was recreated.
+func (e *Executor) after(ctx context.Context, res Result, out, container string) Result {
+	if t, err := e.Backend.Resolve(ctx, container); err == nil {
+		res.ImageAfter = t.ImageID
+	}
+	return outcome(res, out, nil)
+}

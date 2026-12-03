@@ -1,0 +1,9 @@
+{
+  "_comment": "Made by the hub's CommandBus with a fixed test seed; the executor must accept its format.",
+  "hub_public": "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+  "envelope": {
+    "payload": "eyJ2IjoxLCJpZCI6ImE3MGEyZTQyMGFjNTQ4ZmNhNjYwOGQwZmE5NThlYjIyIiwiaHViIjoiaHViLWEiLCJ0ZXJtIjo0LCJpc3N1ZWRfYXQiOjE3OTYzMTAyMDkuNDgzLCJub25jZSI6IkgwVzJBeE1EQWtxNmdOaUhIS2Izb1hTcSIsIm5vZGUiOiJub2RlLWEiLCJjb21tYW5kIjoicHJldmlldyIsImNvbnRhaW5lciI6ImFwcCIsImFjdGlvbiI6InB1bGwifQ==",
+    "sig": "WLaYSoTPyLycLMvaL/zp5Ei9q3mDiQtCqYukEy20oZ8dSLWaPweQaeSMbV8+e+E1i5Ydv9CwWpD2SLsBoGYlCg==",
+    "hub": "hub-a"
+  }
+}

@@ -6,7 +6,7 @@ Limits keep a misbehaving client from filling the database.
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Any, Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
@@ -86,6 +86,16 @@ class Hello(Strict):
     agent_version: Short = ""
     node_name: Short = ""
     address: Short = ""
+    # True when the node has an executor the agent can hand commands to.
+    executor: bool = False
+
+
+class ExecResult(Strict):
+    """An executor's answer to a signed command, carried by the agent."""
+
+    type: Literal["exec_result"]
+    request: Annotated[str, StringConstraints(min_length=1, max_length=64)]
+    result: dict[str, Any] = Field(default_factory=dict)
 
 
 class Snapshot(Strict):
@@ -276,3 +286,19 @@ class WidgetConfigBody(Strict):
         if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
             raise ValueError("url must start with http:// or https:// and hold no credentials")
         return v
+
+
+ContainerKey = Annotated[str, StringConstraints(min_length=1, max_length=300)]
+
+
+class KeysBody(Strict):
+    keys: list[ContainerKey] = Field(max_length=200)
+
+
+class ApplyBody(KeysBody):
+    confirm: bool = False
+
+
+class RollbackBody(Strict):
+    key: ContainerKey
+    confirm: bool = False

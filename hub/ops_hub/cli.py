@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 import re
 import secrets
@@ -242,6 +243,17 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_signing_key(settings: Settings, args: argparse.Namespace) -> int:
+    """Print what an executor's config needs to trust this hub's commands.
+    The private key stays in the data directory; this is the public half."""
+    from .commands import KEY_FILE, load_signing_key, public_key_b64
+
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    key = load_signing_key(settings.data_dir / KEY_FILE)
+    print(json.dumps({settings.hub_name: public_key_b64(key)}))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ops-hub", description="Ops hub")
     sub = parser.add_subparsers(dest="command")
@@ -255,6 +267,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("name")
     sub.add_parser("list-nodes", help="list nodes")
     sub.add_parser("fingerprint", help="print the agent endpoint's certificate fingerprint")
+    sub.add_parser("signing-key", help="print this hub's public command-signing key for executor configs")
     p = sub.add_parser("add-peer", help="let a standby hub check in and copy this hub's setup; prints its key")
     p.add_argument("name")
     p = sub.add_parser("rotate-peer-key", help="issue a new key for a standby hub")
@@ -277,6 +290,7 @@ def main(argv: list[str] | None = None) -> int:
         "remove-node": cmd_remove_node,
         "list-nodes": cmd_list_nodes,
         "fingerprint": cmd_fingerprint,
+        "signing-key": cmd_signing_key,
         "add-peer": cmd_add_peer,
         "rotate-peer-key": cmd_rotate_peer_key,
         "remove-peer": cmd_remove_peer,
