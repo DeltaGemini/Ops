@@ -139,13 +139,30 @@ func (o *OMV) rpc(ctx context.Context, service, method string, params any) ([]by
 	}
 	out, errb, err := o.Run.Run(ctx, "omv-rpc", "-u", "admin", service, method, string(b))
 	if err != nil {
-		msg := short(errb, 2000)
+		msg := omvMessage(errb)
 		if msg == "" {
-			msg = short(out, 2000)
+			msg = omvMessage(out)
 		}
 		return nil, fmt.Errorf("%s.%s failed: %s", service, method, msg)
 	}
 	return out, nil
+}
+
+// omvMessage keeps the message of an OpenMediaVault RPC error and drops
+// its PHP stack trace, which says nothing useful to the person updating.
+func omvMessage(b []byte) string {
+	s := strings.TrimSpace(string(b))
+	if i := strings.Index(s, "{"); i >= 0 {
+		var r struct {
+			Error *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if json.Unmarshal([]byte(s[i:]), &r) == nil && r.Error != nil && r.Error.Message != "" {
+			return short([]byte(r.Error.Message), 2000)
+		}
+	}
+	return short(b, 2000)
 }
 
 func (o *OMV) stacks(ctx context.Context) (map[string]bool, error) {
@@ -279,10 +296,12 @@ func (o *OMV) follow(ctx context.Context, job string) (string, error) {
 			pos = r.Pos
 		}
 		if !r.Running {
-			// isRunning raises the job's error, if any, and cleans up.
-			if _, err := o.rpc(ctx, "Exec", "isRunning", map[string]string{"filename": job}); err != nil {
-				return log.String(), err
-			}
+			// getOutput raises the job's error itself (as an RPC error,
+			// handled above), so reaching here means the job succeeded.
+			// OpenMediaVault may already have removed the job's status
+			// file once it reported the end; isRunning is only a tidy-up
+			// for versions that don't, and its answer is ignored.
+			_, _ = o.rpc(ctx, "Exec", "isRunning", map[string]string{"filename": job})
 			return log.String(), nil
 		}
 		select {

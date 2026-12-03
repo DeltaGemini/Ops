@@ -101,7 +101,7 @@ def test_why_commands_cannot_be_sent(state, make_state):
     assert "offline" in state.commands.can_send("node-a")
     _node(state, executor=False)
     state.connections["node-a"] = FakeAgent(state)
-    assert "no executor" in state.commands.can_send("node-a")
+    assert "No executor" in state.commands.can_send("node-a")
     state.db.set_agent_info("node-a", {"executor": True})
     assert state.commands.can_send("node-a") is None
 

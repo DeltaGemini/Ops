@@ -1298,6 +1298,16 @@ select {
   accent-color: var(--ops-color-accent);
 }
 
+.updates-select:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.updates-blocked {
+  display: block;
+  color: var(--ops-color-text-muted);
+}
+
 .modal:has(.preview) {
   width: min(48rem, calc(100vw - 2rem));
 }
