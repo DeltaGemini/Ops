@@ -2,7 +2,8 @@
 import type { ReactNode } from "react";
 import { ago, bytes, duration, number } from "../format";
 import { containerHealth, type Health, type Item } from "../layout";
-import type { Container, NodeView, Size, WidgetStat, WidgetView } from "../types";
+import type { Container, Link, NodeView, Size, WidgetStat, WidgetView } from "../types";
+import { AppIcon } from "./AppIcon";
 import { NodeChart } from "./NodeChart";
 
 const HEALTH_LABEL: Record<Health, string> = {
@@ -21,10 +22,6 @@ export function StatusBadge({ health, label }: { health: Health; label?: string 
   );
 }
 
-function initial(text: string): string {
-  return (text.match(/[A-Za-z0-9]/)?.[0] ?? "?").toUpperCase();
-}
-
 function stateLabel(c: Container, health: Health): string {
   if (health === "warning" && c.state !== "running") return c.state.charAt(0).toUpperCase() + c.state.slice(1);
   if (health === "stopped" && c.state && c.state !== "exited") return c.state.charAt(0).toUpperCase() + c.state.slice(1);
@@ -36,6 +33,7 @@ interface TileProps {
   title: string;
   size: Size;
   url: string | null;
+  icon?: string | null;
   hidden: boolean;
   editing: boolean;
   tools?: ReactNode;
@@ -43,14 +41,18 @@ interface TileProps {
   writable?: boolean;
 }
 
-export function Tile({ item, title, size, url, hidden, editing, tools, className = "", writable = false }: TileProps) {
-  const stale = !item.node.online;
-  const classes = ["tile", `size-${size}`, stale && "stale", hidden && "is-hidden", className].filter(Boolean).join(" ");
+export function Tile({ item, title, size, url, icon, hidden, editing, tools, className = "", writable = false }: TileProps) {
+  const stale = item.kind !== "link" && !item.node.online;
+  const classes = ["tile", `size-${size}`, item.kind === "link" && "link-tile", stale && "stale", hidden && "is-hidden", className]
+    .filter(Boolean)
+    .join(" ");
   const body =
     item.kind === "node" ? (
-      <NodeBody node={item.node} title={title} size={size} writable={writable} editing={editing} />
+      <NodeBody node={item.node} title={title} icon={icon} size={size} writable={writable} editing={editing} />
+    ) : item.kind === "container" ? (
+      <ContainerBody node={item.node} c={item.container} title={title} icon={icon} />
     ) : (
-      <ContainerBody node={item.node} c={item.container} title={title} />
+      <LinkBody link={item.link} title={title} icon={icon} />
     );
   const content = (
     <>
@@ -68,16 +70,39 @@ export function Tile({ item, title, size, url, hidden, editing, tools, className
   return <div className={classes}>{content}</div>;
 }
 
-function ContainerBody({ node, c, title }: { node: NodeView; c: Container; title: string }) {
+function hostOf(url: string): string {
+  try {
+    const u = new URL(url);
+    return u.host + (u.pathname !== "/" ? u.pathname : "");
+  } catch {
+    return url;
+  }
+}
+
+function LinkBody({ link, title, icon }: { link: Link; title: string; icon?: string | null }) {
+  return (
+    <div className="tile-row">
+      <AppIcon icon={icon} label={title} />
+      <div className="tile-text">
+        <p className="tile-title" title={title}>
+          {title}
+        </p>
+        <p className="tile-sub" title={link.url}>
+          {link.description || hostOf(link.url)}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function ContainerBody({ node, c, title, icon }: { node: NodeView; c: Container; title: string; icon?: string | null }) {
   const health = containerHealth(c, node.online);
   const ports = c.ports.filter((p) => p.public).map((p) => `${p.public}${p.type === "udp" ? "/udp" : ""}`);
   const sub = title === c.name ? node.name : `${c.name} · ${node.name}`;
   return (
     <>
       <div className="tile-row">
-        <span className="avatar" data-category={c.service?.category ?? "other"} aria-hidden="true">
-          {initial(title)}
-        </span>
+        <AppIcon icon={icon} label={title} category={c.service?.category} />
         <div className="tile-text">
           <p className="tile-title" title={title}>
             {title}
@@ -174,7 +199,21 @@ export function Bar({ value, label }: { value: number; label: string }) {
   );
 }
 
-function NodeBody({ node, title, size, writable, editing }: { node: NodeView; title: string; size: Size; writable: boolean; editing: boolean }) {
+function NodeBody({
+  node,
+  title,
+  icon,
+  size,
+  writable,
+  editing,
+}: {
+  node: NodeView;
+  title: string;
+  icon?: string | null;
+  size: Size;
+  writable: boolean;
+  editing: boolean;
+}) {
   const running = node.containers.filter((c) => c.state === "running").length;
   const host = node.host;
   const m = node.metrics;
@@ -184,9 +223,7 @@ function NodeBody({ node, title, size, writable, editing }: { node: NodeView; ti
   return (
     <>
       <div className="tile-row">
-        <span className="avatar" aria-hidden="true">
-          {initial(title)}
-        </span>
+        <AppIcon icon={icon} label={title} />
         <div className="tile-text">
           <p className="tile-title">{title}</p>
           <p className="tile-sub">{host?.os || "Node"}</p>

@@ -36,6 +36,8 @@ class Settings:
     data_dir: Path = Path("/data")
     web_dir: Path | None = None
     themes_dir: Path | None = None
+    # Where the browser loads tile icons from; None: no icons, letters only.
+    icon_cdn: str | None = "https://cdn.jsdelivr.net"
     admin_password_file: Path | None = None
     offline_after: float = 60.0
     agent_interval: int = 10
@@ -108,6 +110,7 @@ class Settings:
             data_dir=path("OPS_DATA_DIR") or Path("/data"),
             web_dir=path("OPS_WEB_DIR"),
             themes_dir=path("OPS_THEMES_DIR"),
+            icon_cdn=_icon_cdn(env.get("OPS_ICON_CDN", "https://cdn.jsdelivr.net")),
             admin_password_file=path("OPS_ADMIN_PASSWORD_FILE"),
             offline_after=float(env.get("OPS_OFFLINE_AFTER", "60")),
             agent_interval=int(env.get("OPS_AGENT_INTERVAL", "10")),
@@ -129,3 +132,15 @@ def _ntfy_url(value: str) -> str | None:
     if not value.startswith(("http://", "https://")):
         raise ConfigError(f"OPS_NTFY_URL must start with http:// or https://, got {value!r}")
     return value.rstrip("/")
+
+
+def _icon_cdn(value: str) -> str | None:
+    """`off` (or empty) switches icons off. Otherwise an https origin that
+    serves the same paths as jsDelivr, such as a self-hosted mirror."""
+    value = value.strip().rstrip("/")
+    if value.lower() in ("", "off", "none", "false"):
+        return None
+    m = re.fullmatch(r"https://[A-Za-z0-9.-]+(:[0-9]{1,5})?", value)
+    if not m:
+        raise ConfigError(f"OPS_ICON_CDN must be an https:// origin without a path, or off; got {value!r}")
+    return value

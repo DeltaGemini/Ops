@@ -8,7 +8,8 @@ import time
 from typing import Any
 
 from . import __version__
-from .discovery import container_url, service_for
+from .discovery import container_url, image_repository, service_for
+from .icons import container_icon, node_icon
 from .metrics import primary_temp, temp_max
 from .replication import peer_timeout
 from .state import HubState
@@ -47,6 +48,7 @@ def hub_info(state: HubState, detail: bool = True) -> dict[str, Any]:
     }
     if not detail:
         return info
+    info["icon_cdn"] = state.settings.icon_cdn
     if state.replicator is not None:
         info["primary"] = state.replicator.status()
     else:
@@ -84,6 +86,7 @@ def build_nodes(state: HubState, now: float | None = None, with_widgets: bool = 
                         else None
                     ),
                     "url": container_url(c, address, service),
+                    "icon": container_icon(c, service.icon if service else None, image_repository(c.get("image", ""))),
                 }
             )
             if with_widgets:
@@ -103,6 +106,7 @@ def build_nodes(state: HubState, now: float | None = None, with_widgets: bool = 
                 "address": address,
                 "agent_version": agent.get("agent_version") or None,
                 "host": snapshot.get("host"),
+                "icon": node_icon((snapshot.get("host") or {}).get("os")),
                 "docker": snapshot.get("docker"),
                 "containers": containers,
                 "metrics": row.metrics,
@@ -170,6 +174,11 @@ def build_alerts(nodes: list[dict[str, Any]], hub: dict[str, Any] | None = None)
     return alerts
 
 
+def saved_layout(state: HubState) -> dict[str, Any]:
+    layout = state.db.get_setting("layout") or {}
+    return {"version": 1, "groups": [], "hidden": [], "overrides": {}, "links": {}, **layout}
+
+
 def build_dashboard(state: HubState) -> dict[str, Any]:
     nodes = build_nodes(state)
     hub = hub_info(state)
@@ -178,6 +187,6 @@ def build_dashboard(state: HubState) -> dict[str, Any]:
         "generated_at": time.time(),
         "nodes": nodes,
         "alerts": build_alerts(nodes, hub),
-        "layout": state.db.get_setting("layout") or {"version": 1, "groups": [], "hidden": [], "overrides": {}},
+        "layout": saved_layout(state),
         "theme": state.db.get_setting("theme") or DEFAULT_THEME,
     }

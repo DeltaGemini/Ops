@@ -964,3 +964,119 @@ select {
 
 .table tr:last-child td { border-bottom: 0; }
 .table tr[data-open] td { color: var(--ops-color-critical); }
+
+/* --- tile icons ---------------------------------------------------------- */
+
+.avatar-icon {
+  padding: 0.3rem;
+}
+
+.avatar-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Single-colour icons (Material Design, Simple Icons) take the theme's
+   text colour through a mask, so they read on every theme. */
+.icon-mono {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background-color: var(--ops-color-text);
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
+}
+
+.avatar-small {
+  width: 1.75rem;
+  height: 1.75rem;
+  font-size: var(--ops-text-sm);
+}
+
+.avatar-small.avatar-icon {
+  padding: 0.2rem;
+}
+
+.link-tile .tile-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- icon picker --------------------------------------------------------- */
+
+.icon-picker {
+  border: var(--ops-border-width) solid var(--ops-color-border);
+  border-radius: var(--ops-control-radius);
+  padding: var(--ops-space-3);
+  margin: 0;
+  display: grid;
+  gap: var(--ops-space-3);
+  min-width: 0;
+}
+
+.icon-picker legend {
+  padding: 0 var(--ops-space-1);
+  font-weight: 600;
+}
+
+.icon-picker-current {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--ops-space-3);
+}
+
+.icon-picker-current label,
+.icon-picker-search label:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.icon-picker-search {
+  display: flex;
+  gap: var(--ops-space-3);
+  align-items: flex-end;
+}
+
+.icon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+  gap: var(--ops-space-2);
+  max-height: 16rem;
+  overflow-y: auto;
+  padding: var(--ops-space-1);
+}
+
+.icon-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ops-space-1);
+  padding: var(--ops-space-2) var(--ops-space-1);
+  border: var(--ops-border-width) solid var(--ops-color-border);
+  border-radius: var(--ops-control-radius);
+  background: var(--ops-color-surface);
+  color: var(--ops-color-text);
+  font: inherit;
+  font-size: var(--ops-text-xs);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.icon-choice span:last-child {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.icon-choice:hover,
+.icon-choice[aria-selected="true"] {
+  border-color: var(--ops-color-accent);
+}
+
+.icon-choice:focus-visible {
+  outline: none;
+  box-shadow: var(--ops-focus-ring);
+}

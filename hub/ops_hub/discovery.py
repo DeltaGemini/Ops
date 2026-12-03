@@ -2,7 +2,8 @@
 """Auto-discovery: match container images to known services and work out
 the address to open for each one.
 
-The catalogue only names services; it bundles no logos.
+The catalogue only names services; it bundles no logos. Icon names refer
+to the public icon sets the browser loads (see icons.py).
 """
 
 from __future__ import annotations
@@ -20,6 +21,12 @@ class Service:
     # Container ports that serve the web UI, best first. None: unknown, so
     # guess from the published ports. Empty: no web UI, so nothing to check.
     web_ports: tuple[int, ...] | None = None
+    # Icon name when it differs from the id; "" for none.
+    icon_name: str | None = None
+
+    @property
+    def icon(self) -> str:
+        return self.id if self.icon_name is None else self.icon_name
 
 
 # Matched against the last path segment of the image repository, so
@@ -46,8 +53,8 @@ _CATALOGUE: dict[str, Service] = {
         Service("transmission", "Transmission", "downloads", (9091,)),
         Service("sabnzbd", "SABnzbd", "downloads", (8080,)),
         Service("nzbget", "NZBGet", "downloads", (6789,)),
-        Service("adguardhome", "AdGuard Home", "network", (80, 3000)),
-        Service("pihole", "Pi-hole", "network", (80,)),
+        Service("adguardhome", "AdGuard Home", "network", (80, 3000), "adguard-home"),
+        Service("pihole", "Pi-hole", "network", (80,), "pi-hole"),
         Service("nginx-proxy-manager", "Nginx Proxy Manager", "network", (81,)),
         Service("traefik", "Traefik", "network"),
         Service("caddy", "Caddy", "network"),
@@ -64,7 +71,7 @@ _CATALOGUE: dict[str, Service] = {
         Service("homepage", "Homepage", "admin", (3000,)),
         Service("watchtower", "Watchtower", "admin", ()),
         Service("whats-up-docker", "What's Up Docker", "admin"),
-        Service("socket-proxy", "Docker socket proxy", "admin", ()),
+        Service("socket-proxy", "Docker socket proxy", "admin", (), "docker"),
         Service("nextcloud", "Nextcloud", "apps"),
         Service("vaultwarden", "Vaultwarden", "apps"),
         Service("paperless-ngx", "Paperless-ngx", "apps"),
@@ -76,7 +83,7 @@ _CATALOGUE: dict[str, Service] = {
         Service("mosquitto", "Mosquitto", "home", ()),
         Service("frigate", "Frigate", "home", (8971, 5000)),
         Service("zigbee2mqtt", "Zigbee2MQTT", "home", (8080,)),
-        Service("ops", "Ops", "admin", (8080,)),
+        Service("ops", "Ops", "admin", (8080,), ""),
     ]
 }
 

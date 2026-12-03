@@ -43,7 +43,7 @@ writing files by hand.
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.2.0
+    image: ghcr.io/OWNER/ops-hub:0.3.0
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -104,7 +104,7 @@ services:
       - "127.0.0.1:2375:2375"   # reachable from this host only
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.2.0
+    image: ghcr.io/OWNER/ops-agent:0.3.0
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
@@ -350,6 +350,7 @@ Hub:
 | `OPS_DATA_DIR` | `/data` | database, keys, certificate |
 | `OPS_ADMIN_PASSWORD_FILE` | – | file holding the admin password |
 | `OPS_THEMES_DIR` | – | folder of custom theme token files |
+| `OPS_ICON_CDN` | `https://cdn.jsdelivr.net` | where browsers load tile icons from: an `https://` origin serving jsDelivr's paths (for example a mirror), or `off` for letters only |
 | `OPS_OFFLINE_AFTER` | `60` | seconds of silence before a node shows offline and an outage is recorded |
 | `OPS_AGENT_INTERVAL` | `10` | seconds between agent checks |
 | `OPS_SECRET_KEY_FILE` | `/data/widget-secrets.key` | key that encrypts widget credentials |
@@ -378,7 +379,29 @@ Agent:
 | `OPS_METRICS_INTERVAL` | `30` | seconds between metrics (10 to 60) |
 
 Container labels Ops reads: `ops.name` (tile title), `ops.url` (link),
-`ops.widget` (service type, for images it does not recognise).
+`ops.icon` (icon name), `ops.widget` (service type, for images it does not
+recognise).
+
+### Icons and links
+
+Tiles show icons from four public icon sets, loaded by the browser from the
+icon CDN (Ops bundles none). Names follow the convention other homelab
+dashboards use, so names from an existing dashboard config work unchanged:
+
+| Name | Set |
+|---|---|
+| `sonarr`, `sonarr.svg`, `sonarr.webp` | [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) (PNG unless a format is given) |
+| `sh-immich`, `sh-immich.svg` | [selfh.st icons](https://github.com/selfhst/icons) (PNG unless a format is given) |
+| `mdi-router` | [Material Design Icons](https://pictogrammers.com/library/mdi/), drawn in the theme's colour |
+| `si-github` | [Simple Icons](https://simpleicons.org/), drawn in the theme's colour |
+
+Each container gets a default icon from the service Ops recognised or its
+image name; nodes get one from their operating system. A tile shows its
+first letter when no icon by that name exists. To change a tile's name, icon
+or the address it opens, use **Edit layout** and the pencil button on the
+tile. **Add link** (or the + beside a group's name) creates a link tile with
+a name, address, optional description and icon. Links are saved with the
+layout, so the standby shows them too.
 
 Without `ops.url`, the link (and the "Not responding" check) uses the node's
 address and a published port: the service's known web port if Ops recognises

@@ -17,9 +17,23 @@ import { rectSortingStrategy, SortableContext, sortableKeyboardCoordinates, useS
 import { CSS } from "@dnd-kit/utilities";
 import { api, ApiError } from "../api";
 import { ago } from "../format";
-import { collectItems, displayName, findGroup, mergeLayout, moveItem, toLayout, type Item } from "../layout";
-import type { Dashboard as DashboardData, Group, Layout, Size } from "../types";
-import { EditIcon, EyeIcon, GripIcon, KeyIcon, ResizeIcon, TrashIcon } from "./Icons";
+import {
+  collectItems,
+  displayName,
+  findGroup,
+  iconOf,
+  LINKS_GROUP,
+  mergeLayout,
+  moveItem,
+  newLinkKey,
+  toLayout,
+  urlOf,
+  type Item,
+} from "../layout";
+import type { Dashboard as DashboardData, Group, ItemOverride, Layout, Link, Size } from "../types";
+import { IconCdn } from "./AppIcon";
+import { EditIcon, EyeIcon, GripIcon, KeyIcon, PlusIcon, ResizeIcon, TrashIcon } from "./Icons";
+import { LinkDialog, TileSettingsDialog } from "./TileDialog";
 import { Tile } from "./Tiles";
 import { WidgetDialog } from "./WidgetDialog";
 
@@ -29,7 +43,11 @@ interface Draft {
   groups: Group[];
   hidden: string[];
   overrides: Layout["overrides"];
+  links: Record<string, Link>;
 }
+
+/** Which tile's settings are open: an existing tile, or a new link for a group. */
+type Editing = { key: string } | { newLinkIn: string } | null;
 
 interface Props {
   data: DashboardData;
@@ -43,9 +61,11 @@ export function sizeOf(item: Item, layout: Layout): Size {
 }
 
 export function Dashboard({ data, onSaved, onRefresh }: Props) {
-  const items = useMemo(() => collectItems(data.nodes), [data.nodes]);
-  const groups = useMemo(() => mergeLayout(data.layout, items), [data.layout, items]);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const links = draft ? draft.links : data.layout.links;
+  const items = useMemo(() => collectItems(data.nodes, links), [data.nodes, links]);
+  const groups = useMemo(() => mergeLayout(data.layout, items), [data.layout, items]);
+  const [tileEdit, setTileEdit] = useState<Editing>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +89,34 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
       groups: groups.map(({ id, title, collapsed, items }) => ({ id, title, collapsed, items: [...items] })),
       hidden: [...data.layout.hidden],
       overrides: { ...data.layout.overrides },
+      links: { ...(data.layout.links ?? {}) },
+    });
+  }
+
+  function addLink(groupId: string, link: Link) {
+    update((d) => {
+      const key = newLinkKey(d.links);
+      let groups = d.groups;
+      if (!groups.some((g) => g.id === groupId)) groups = [...groups, { id: groupId, title: "Links", items: [] }];
+      return {
+        ...d,
+        links: { ...d.links, [key]: link },
+        groups: groups.map((g) => (g.id === groupId ? { ...g, items: [...g.items, key] } : g)),
+      };
+    });
+  }
+
+  function deleteLink(key: string) {
+    update((d) => {
+      const { [key]: _gone, ...links } = d.links;
+      const { [key]: _o, ...overrides } = d.overrides;
+      return {
+        ...d,
+        links,
+        overrides,
+        hidden: d.hidden.filter((k) => k !== key),
+        groups: d.groups.map((g) => ({ ...g, items: g.items.filter((k) => k !== key) })),
+      };
     });
   }
 
@@ -77,7 +125,7 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
     setSaving(true);
     setError(null);
     try {
-      const saved = await api.saveLayout(toLayout(draft.groups, draft.hidden, draft.overrides));
+      const saved = await api.saveLayout(toLayout(draft.groups, draft.hidden, draft.overrides, draft.links));
       onSaved(saved);
       setDraft(null);
     } catch (err) {
@@ -118,160 +166,236 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
   const activeItem = activeId ? items.get(activeId) : undefined;
 
   return (
-    <main className={`page${editing ? " editing" : ""}`}>
-      <HubBanners hub={data.hub} />
-      {offline.map((n) => (
-        <div key={n.name} className="banner" data-tone="critical" role="status">
-          {n.name} is offline (last seen {ago(n.last_seen)}). Its tiles show the last known data.
-        </div>
-      ))}
-      {(data.alerts ?? [])
-        .filter((a) => a.kind === "hot")
-        .map((a) => (
-          <div key={`hot-${a.node}`} className="banner" data-tone="warning" role="status">
-            {a.node} is running hot: {Math.round(a.value ?? 0)} °C of {Math.round(a.max ?? 0)} °C.
+    <IconCdn.Provider value={data.hub.icon_cdn ?? null}>
+      <main className={`page${editing ? " editing" : ""}`}>
+        <HubBanners hub={data.hub} />
+        {offline.map((n) => (
+          <div key={n.name} className="banner" data-tone="critical" role="status">
+            {n.name} is offline (last seen {ago(n.last_seen)}). Its tiles show the last known data.
           </div>
         ))}
+        {(data.alerts ?? [])
+          .filter((a) => a.kind === "hot")
+          .map((a) => (
+            <div key={`hot-${a.node}`} className="banner" data-tone="warning" role="status">
+              {a.node} is running hot: {Math.round(a.value ?? 0)} °C of {Math.round(a.max ?? 0)} °C.
+            </div>
+          ))}
 
-      <div className="toolbar">
-        {editing ? (
-          <>
-            <button className="button primary" onClick={save} disabled={saving}>
-              {saving ? "Saving…" : "Save layout"}
-            </button>
-            <button className="button" onClick={() => setDraft(null)} disabled={saving}>
-              Cancel
-            </button>
-            <button
-              className="button"
-              onClick={() =>
-                update((d) => ({
-                  ...d,
-                  groups: [...d.groups, { id: `g-${Date.now().toString(36)}`, title: "New group", items: [] }],
-                }))
-              }
-            >
-              Add group
-            </button>
-            <span className="group-count">Drag tiles by their handle. Hidden tiles are shown faded while editing.</span>
-          </>
-        ) : (
-          <>
-            <button
-              className="button"
-              onClick={startEditing}
-              disabled={!data.hub.writable}
-              title={data.hub.writable ? undefined : "Edit the layout on the primary hub"}
-            >
-              <EditIcon /> Edit layout
-            </button>
-            {hidden.size > 0 && <span className="group-count">{hidden.size} hidden</span>}
-          </>
-        )}
-        {error && (
-          <span className="error-text" role="alert">
-            {error}
-          </span>
-        )}
-      </div>
-
-      {items.size === 0 ? (
-        <div className="empty">
-          <p>No nodes yet.</p>
-          <p>
-            Register one on the hub with <code>ops-hub add-node NAME</code>, then start its agent.
-          </p>
-        </div>
-      ) : (
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCorners}
-          onDragStart={onDragStart}
-          onDragOver={onDragOver}
-          onDragEnd={onDragEnd}
-          onDragCancel={() => setActiveId(null)}
-        >
-          {shownGroups.map((group) => {
-            const visible = editing ? group.items : group.items.filter((k) => !hidden.has(k));
-            if (!editing && visible.length === 0) return null;
-            return (
-              <GroupSection
-                key={group.id}
-                group={group}
-                editing={editing}
-                onRename={(title) =>
-                  update((d) => ({ ...d, groups: d.groups.map((g) => (g.id === group.id ? { ...g, title } : g)) }))
-                }
-                onDelete={
-                  group.items.length === 0
-                    ? () => update((d) => ({ ...d, groups: d.groups.filter((g) => g.id !== group.id) }))
-                    : undefined
+        <div className="toolbar">
+          {editing ? (
+            <>
+              <button className="button primary" onClick={save} disabled={saving}>
+                {saving ? "Saving…" : "Save layout"}
+              </button>
+              <button className="button" onClick={() => setDraft(null)} disabled={saving}>
+                Cancel
+              </button>
+              <button
+                className="button"
+                onClick={() =>
+                  update((d) => ({
+                    ...d,
+                    groups: [...d.groups, { id: `g-${Date.now().toString(36)}`, title: "New group", items: [] }],
+                  }))
                 }
               >
-                <SortableContext items={visible} strategy={rectSortingStrategy}>
-                  {visible.map((key) => {
-                    const item = items.get(key);
-                    if (!item) return null;
-                    return (
-                      <SortableTile
-                        key={key}
-                        item={item}
-                        layout={layout}
-                        editing={editing}
-                        hidden={hidden.has(key)}
-                        onToggleHidden={() =>
-                          update((d) => ({
-                            ...d,
-                            hidden: d.hidden.includes(key) ? d.hidden.filter((k) => k !== key) : [...d.hidden, key],
-                          }))
-                        }
-                        writable={data.hub.writable}
-                        onConfigure={item.kind === "container" ? () => setConfiguring(key) : undefined}
-                        onResize={() =>
-                          update((d) => {
-                            const current = sizeOf(item, { ...layout, overrides: d.overrides });
-                            return { ...d, overrides: { ...d.overrides, [key]: { ...d.overrides[key], size: NEXT_SIZE[current] } } };
-                          })
-                        }
-                      />
-                    );
-                  })}
-                </SortableContext>
-              </GroupSection>
-            );
-          })}
-          <DragOverlay>
-            {activeItem ? (
-              <Tile
-                item={activeItem}
-                title={displayName(activeItem, layout)}
-                size={sizeOf(activeItem, layout)}
-                url={null}
-                hidden={false}
-                editing
-                className="drag-overlay"
+                Add group
+              </button>
+              <button className="button" onClick={() => setTileEdit({ newLinkIn: LINKS_GROUP })}>
+                <PlusIcon /> Add link
+              </button>
+              <span className="group-count">Drag tiles by their handle. Hidden tiles are shown faded while editing.</span>
+            </>
+          ) : (
+            <>
+              <button
+                className="button"
+                onClick={startEditing}
+                disabled={!data.hub.writable}
+                title={data.hub.writable ? undefined : "Edit the layout on the primary hub"}
+              >
+                <EditIcon /> Edit layout
+              </button>
+              {hidden.size > 0 && <span className="group-count">{hidden.size} hidden</span>}
+            </>
+          )}
+          {error && (
+            <span className="error-text" role="alert">
+              {error}
+            </span>
+          )}
+        </div>
+
+        {items.size === 0 ? (
+          <div className="empty">
+            <p>No nodes yet.</p>
+            <p>
+              Register one on the hub with <code>ops-hub add-node NAME</code>, then start its agent.
+            </p>
+          </div>
+        ) : (
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCorners}
+            onDragStart={onDragStart}
+            onDragOver={onDragOver}
+            onDragEnd={onDragEnd}
+            onDragCancel={() => setActiveId(null)}
+          >
+            {shownGroups.map((group) => {
+              const visible = editing ? group.items : group.items.filter((k) => !hidden.has(k));
+              if (!editing && visible.length === 0) return null;
+              return (
+                <GroupSection
+                  key={group.id}
+                  group={group}
+                  editing={editing}
+                  onRename={(title) =>
+                    update((d) => ({ ...d, groups: d.groups.map((g) => (g.id === group.id ? { ...g, title } : g)) }))
+                  }
+                  onDelete={
+                    group.items.length === 0
+                      ? () => update((d) => ({ ...d, groups: d.groups.filter((g) => g.id !== group.id) }))
+                      : undefined
+                  }
+                  onAddLink={() => setTileEdit({ newLinkIn: group.id })}
+                >
+                  <SortableContext items={visible} strategy={rectSortingStrategy}>
+                    {visible.map((key) => {
+                      const item = items.get(key);
+                      if (!item) return null;
+                      return (
+                        <SortableTile
+                          key={key}
+                          item={item}
+                          layout={layout}
+                          editing={editing}
+                          hidden={hidden.has(key)}
+                          onToggleHidden={() =>
+                            update((d) => ({
+                              ...d,
+                              hidden: d.hidden.includes(key) ? d.hidden.filter((k) => k !== key) : [...d.hidden, key],
+                            }))
+                          }
+                          writable={data.hub.writable}
+                          onConfigure={item.kind === "container" ? () => setConfiguring(key) : undefined}
+                          onEdit={() => setTileEdit({ key })}
+                          onResize={() =>
+                            update((d) => {
+                              const current = sizeOf(item, { ...layout, overrides: d.overrides });
+                              return { ...d, overrides: { ...d.overrides, [key]: { ...d.overrides[key], size: NEXT_SIZE[current] } } };
+                            })
+                          }
+                        />
+                      );
+                    })}
+                  </SortableContext>
+                </GroupSection>
+              );
+            })}
+            <DragOverlay>
+              {activeItem ? (
+                <Tile
+                  item={activeItem}
+                  title={displayName(activeItem, layout)}
+                  size={sizeOf(activeItem, layout)}
+                  icon={iconOf(activeItem, layout)}
+                  url={null}
+                  hidden={false}
+                  editing
+                  className="drag-overlay"
+                />
+              ) : null}
+            </DragOverlay>
+          </DndContext>
+        )}
+        {configuring &&
+          (() => {
+            const item = items.get(configuring);
+            if (!item || item.kind !== "container") return null;
+            return (
+              <WidgetDialog
+                container={item.container}
+                title={displayName(item, layout)}
+                onClose={() => setConfiguring(null)}
+                onSaved={() => {
+                  setConfiguring(null);
+                  onRefresh();
+                }}
               />
-            ) : null}
-          </DragOverlay>
-        </DndContext>
-      )}
-      {configuring &&
-        (() => {
-          const item = items.get(configuring);
-          if (!item || item.kind !== "container") return null;
-          return (
-            <WidgetDialog
-              container={item.container}
-              title={displayName(item, layout)}
-              onClose={() => setConfiguring(null)}
-              onSaved={() => {
-                setConfiguring(null);
-                onRefresh();
-              }}
-            />
-          );
-        })()}
-    </main>
+            );
+          })()}
+        {tileEdit && draft && (
+          <TileEditor
+            edit={tileEdit}
+            items={items}
+            layout={layout}
+            draft={draft}
+            onClose={() => setTileEdit(null)}
+            onLink={(key, link) => {
+              if (key) update((d) => ({ ...d, links: { ...d.links, [key]: link } }));
+              else if ("newLinkIn" in tileEdit) addLink(tileEdit.newLinkIn, link);
+              setTileEdit(null);
+            }}
+            onDeleteLink={(key) => {
+              deleteLink(key);
+              setTileEdit(null);
+            }}
+            onOverride={(key, o) => {
+              update((d) => {
+                const overrides = { ...d.overrides };
+                if (Object.keys(o).length) overrides[key] = o;
+                else delete overrides[key];
+                return { ...d, overrides };
+              });
+              setTileEdit(null);
+            }}
+          />
+        )}
+      </main>
+    </IconCdn.Provider>
+  );
+}
+
+interface TileEditorProps {
+  edit: NonNullable<Editing>;
+  items: Map<string, Item>;
+  layout: Layout;
+  draft: Draft;
+  onClose: () => void;
+  onLink: (key: string | null, link: Link) => void;
+  onDeleteLink: (key: string) => void;
+  onOverride: (key: string, override: ItemOverride) => void;
+}
+
+function TileEditor({ edit, items, layout, draft, onClose, onLink, onDeleteLink, onOverride }: TileEditorProps) {
+  if ("newLinkIn" in edit) {
+    return <LinkDialog link={null} onSave={(l) => onLink(null, l)} onClose={onClose} />;
+  }
+  const item = items.get(edit.key);
+  if (!item) return null;
+  if (item.kind === "link") {
+    return (
+      <LinkDialog
+        link={draft.links[edit.key] ?? item.link}
+        onSave={(l) => onLink(edit.key, l)}
+        onDelete={() => onDeleteLink(edit.key)}
+        onClose={onClose}
+      />
+    );
+  }
+  const defaults: Layout = { ...layout, overrides: {} };
+  return (
+    <TileSettingsDialog
+      name={displayName(item, defaults)}
+      kind={item.kind}
+      override={draft.overrides[edit.key]}
+      defaultIcon={iconOf(item, defaults)}
+      defaultUrl={urlOf(item, defaults)}
+      onSave={(o) => onOverride(edit.key, o)}
+      onClose={onClose}
+    />
   );
 }
 
@@ -280,10 +404,11 @@ interface GroupProps {
   editing: boolean;
   onRename: (title: string) => void;
   onDelete?: () => void;
+  onAddLink: () => void;
   children: React.ReactNode;
 }
 
-function GroupSection({ group, editing, onRename, onDelete, children }: GroupProps) {
+function GroupSection({ group, editing, onRename, onDelete, onAddLink, children }: GroupProps) {
   const { setNodeRef } = useDroppable({ id: group.id });
   return (
     <section className="group" aria-label={group.title || "Group"}>
@@ -300,6 +425,14 @@ function GroupSection({ group, editing, onRename, onDelete, children }: GroupPro
               maxLength={80}
               onChange={(e) => onRename(e.target.value)}
             />
+            <button
+              className="icon-button"
+              onClick={onAddLink}
+              aria-label={`Add a link to ${group.title || "this group"}`}
+              title="Add a link to this group"
+            >
+              <PlusIcon />
+            </button>
             {onDelete && (
               <button className="icon-button" onClick={onDelete} aria-label="Delete empty group" title="Delete empty group">
                 <TrashIcon />
@@ -326,15 +459,15 @@ interface SortableTileProps {
   onToggleHidden: () => void;
   onResize: () => void;
   onConfigure?: () => void;
+  onEdit: () => void;
 }
 
-function SortableTile({ item, layout, editing, hidden, writable, onToggleHidden, onResize, onConfigure }: SortableTileProps) {
+function SortableTile({ item, layout, editing, hidden, writable, onToggleHidden, onResize, onConfigure, onEdit }: SortableTileProps) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: item.key,
     disabled: !editing,
   });
-  const override = layout.overrides[item.key];
-  const url = override?.url ?? (item.kind === "container" ? item.container.url : null);
+  const url = urlOf(item, layout);
   const title = displayName(item, layout);
 
   return (
@@ -354,6 +487,7 @@ function SortableTile({ item, layout, editing, hidden, writable, onToggleHidden,
         size={sizeOf(item, layout)}
         writable={writable}
         url={url}
+        icon={iconOf(item, layout)}
         hidden={hidden}
         editing={editing}
         className={isDragging ? "dragging" : ""}
@@ -371,6 +505,14 @@ function SortableTile({ item, layout, editing, hidden, writable, onToggleHidden,
               </button>
               <button className="icon-button" onClick={onResize} aria-label={`Change size of ${title}`} title="Change size">
                 <ResizeIcon />
+              </button>
+              <button
+                className="icon-button"
+                onClick={onEdit}
+                aria-label={`Settings for ${title}`}
+                title={item.kind === "link" ? "Edit link" : "Name, icon and address"}
+              >
+                <EditIcon />
               </button>
               {onConfigure && (
                 <button

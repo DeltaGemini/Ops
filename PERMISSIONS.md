@@ -163,7 +163,8 @@ _Not built yet (phase 6)._
 | Hub | each discovered service's address on your network | service widgets (reachability, and stats once credentials are set) |
 | Hub | your ntfy server (`OPS_NTFY_URL`), if configured | alerts |
 | Standby hub | the primary's agent endpoint (`OPS_PRIMARY_URL`) | copy the database (TLS, pinned) |
-| Web UI | the hub it was loaded from | API calls; no third-party scripts, fonts or images (the console theme's font is bundled) |
+| Web UI | the hub it was loaded from | API calls |
+| Web UI (your browser) | the icon CDN, `https://cdn.jsdelivr.net` by default (`OPS_ICON_CDN`; `off` switches it off) | tile icons, and the icon lists the icon picker searches. Requests carry no cookies and no referrer, but the CDN can see your browser's IP address and which icons it asks for. Nothing else is loaded from outside: no third-party scripts or fonts (the console theme's font is bundled), and the page's Content-Security-Policy allows only this one origin for images and fetches |
 
 ## What Ops never does
 
@@ -173,3 +174,5 @@ _Not built yet (phase 6)._
   variables, and installs no exporter.
 - No phoning home, no update checks to servers other than the ones listed above.
 - No data leaves your network except the outbound calls listed in the table above.
+  The hub itself never contacts the icon CDN; only browsers showing the
+  dashboard do, as with other homelab dashboards.

@@ -101,3 +101,9 @@ export const KeyIcon = () => (
     <path d="m15 8 2 2" />
   </Svg>
 );
+
+export const PlusIcon = () => (
+  <Svg>
+    <path d="M12 5v14M5 12h14" />
+  </Svg>
+);

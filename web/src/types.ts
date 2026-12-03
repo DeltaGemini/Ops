@@ -29,6 +29,8 @@ export interface HubInfo {
   version: string;
   primary?: PrimaryStatus;
   standbys?: StandbyStatus[];
+  /** Where the browser loads icons from; null when icons are switched off. */
+  icon_cdn?: string | null;
 }
 
 export interface Port {
@@ -56,6 +58,7 @@ export interface Container {
   labels: Record<string, string>;
   service: Service | null;
   url: string | null;
+  icon?: string | null;
   widget?: WidgetView;
 }
 
@@ -174,6 +177,7 @@ export interface DockerInfo {
 export interface NodeView {
   name: string;
   key: string;
+  icon?: string | null;
   online: boolean;
   last_seen: number | null;
   snapshot_at: number | null;
@@ -202,6 +206,15 @@ export interface ItemOverride {
   title?: string;
   url?: string;
   size?: Size;
+  icon?: string;
+}
+
+/** A tile that only opens an address. Keys look like "link:abc". */
+export interface Link {
+  title: string;
+  url: string;
+  icon?: string;
+  description?: string;
 }
 
 export interface Layout {
@@ -209,6 +222,7 @@ export interface Layout {
   groups: Group[];
   hidden: string[];
   overrides: Record<string, ItemOverride>;
+  links?: Record<string, Link>;
 }
 
 export interface Dashboard {

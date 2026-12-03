@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
 from . import metrics as history
-from .dashboard import build_alerts, build_dashboard, build_nodes, hub_info
+from .dashboard import build_alerts, build_dashboard, build_nodes, hub_info, saved_layout
 from .models import Layout, LoginBody, NodePatch, ThemeBody, WidgetConfigBody
 from .security import SESSION_COOKIE
 from .state import HubState
@@ -235,7 +235,7 @@ def delete_widget_config(item: str = Query(..., max_length=300), state: HubState
 
 @router.get("/layout", tags=["layout"], dependencies=[Depends(require_admin)])
 def get_layout(state: HubState = Depends(get_state)) -> dict[str, Any]:
-    return state.db.get_setting("layout") or Layout().model_dump()
+    return saved_layout(state)
 
 
 @router.put("/layout", tags=["layout"], dependencies=[Depends(require_admin), Depends(require_writable)])
