@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"ops/agent/internal/hostreport"
 )
 
 // Config is read from /etc/ops-executor/config.json. It holds only public
@@ -94,7 +96,9 @@ type Executor struct {
 	State   *State
 	Audit   *Audit
 	Backend Backend
-	Now     func() time.Time
+	// Host reads the host report; nil refuses host_report.
+	Host *hostreport.Reader
+	Now  func() time.Time
 
 	run sync.Mutex
 }
@@ -130,6 +134,22 @@ func (e *Executor) Handle(ctx context.Context, env Envelope) Result {
 			entry.ID, entry.Term, entry.Command, entry.Container = p.ID, p.Term, p.Command, p.Container
 		}
 		e.audit(entry)
+		return res
+	}
+	if p.Command == CmdHostReport {
+		// Read-only, so it doesn't wait for an update in progress.
+		res := Result{ID: p.ID, Command: p.Command}
+		if e.Host == nil {
+			res.Status, res.Error = "refused", "this executor doesn't read host reports"
+		} else {
+			rep := e.Host.Read(ctx)
+			res.Status, res.Report = "done", &rep
+			if len(rep.Problems) > 0 {
+				res.Note = strings.Join(rep.Problems, "; ")
+			}
+		}
+		e.audit(Entry{ID: p.ID, Hub: p.Hub, Term: p.Term, Command: p.Command, Status: res.Status,
+			Error: res.Error, Note: res.Note})
 		return res
 	}
 	e.run.Lock()

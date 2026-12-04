@@ -67,9 +67,9 @@ Ops never sends telemetry or phones home.
 - **Agents are read-only:** Docker access only through a socket proxy limited
   to GET. Agents, workers and executors open no listening ports; they connect
   out to the hub. The only listeners are the hubs' web UI and agent endpoints.
-- **Executor:** only allowlisted named commands (`preview`, which is
-  read-only, then `pull_image`, `redeploy_stack`, `rollback`), each with a
-  valid hub signature (Ed25519),
+- **Executor:** only allowlisted named commands (`preview` and
+  `host_report`, which are read-only, then `pull_image`, `redeploy_stack`,
+  `rollback`), each with a valid hub signature (Ed25519),
   nonce, timestamp and a term number at least as high as the highest seen.
   No shell passthrough, no arbitrary Docker API calls. Every command and result
   goes to a local audit log no hub can modify.

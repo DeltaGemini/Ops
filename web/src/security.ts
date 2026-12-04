@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { ago } from "./format";
-import type { Finding, ScannerStatus } from "./types";
+import type { Finding, HostReportStatus, ScannerStatus } from "./types";
 
 /** One line about the scanner worker, for the Security findings section. */
 export function scannerText(
@@ -57,4 +57,18 @@ export function portScanText(s: ScannerStatus | null, now = Date.now() / 1000): 
     return `${p.node}: ${p.open} open, ${when}${stale}`;
   });
   return `Port scans from the worker: ${parts.join("; ")}.`;
+}
+
+/** One line about the host reports (failed logins, updates, firewall). */
+export function hostReportText(hosts: HostReportStatus[] | undefined, now = Date.now() / 1000): string {
+  if (!hosts || hosts.length === 0) {
+    return "No host reports yet: nodes with an executor (0.7 or later) send one every 6 hours, as do agents running directly on the host.";
+  }
+  const parts = hosts.map((h) => {
+    const when = h.collected_at ? ago(h.collected_at) : "never";
+    const stale = h.collected_at && now - h.collected_at > 86400 ? ", out of date" : "";
+    const gaps = h.problems.length ? `, ${h.problems.length} part${h.problems.length === 1 ? "" : "s"} unreadable` : "";
+    return `${h.node} ${when} (${h.source === "executor" ? "executor" : "agent"}${gaps}${stale})`;
+  });
+  return `Host reports: ${parts.join("; ")}.`;
 }

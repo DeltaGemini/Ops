@@ -464,6 +464,14 @@ export interface ScannerStatus {
   port_scans?: PortScanStatus[];
 }
 
+export interface HostReportStatus {
+  node: string;
+  collected_at: number | null;
+  /** "executor" (read as root) or "agent" (an agent running on the host). */
+  source: string;
+  problems: string[];
+}
+
 export interface PortScanStatus {
   node: string;
   address: string;

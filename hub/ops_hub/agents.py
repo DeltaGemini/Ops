@@ -17,17 +17,17 @@ from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
 from pydantic import Field, TypeAdapter, ValidationError
 
 from . import __version__
-from . import control
+from . import control, hostcheck
 from . import metrics as history
 from . import scans as scanning
-from .models import ExecResult, Heartbeat, Hello, Metrics, OutageReport, PortScanResult, ScanResult, Snapshot, WorkerPoll
+from .models import ExecResult, Heartbeat, Hello, HostReportMessage, Metrics, OutageReport, PortScanResult, ScanResult, Snapshot, WorkerPoll
 from .replication import CHECKIN_PATH, COPY_PATH, MAX_SETUP, MIN_REQUEST_GAP, SETUP_PATH
 from .state import HubState
 
 log = logging.getLogger("ops.agents")
 
 AgentMessage = TypeAdapter(
-    Annotated[Union[Hello, Snapshot, Heartbeat, Metrics, OutageReport, ExecResult], Field(discriminator="type")]
+    Annotated[Union[Hello, Snapshot, Heartbeat, Metrics, OutageReport, ExecResult, HostReportMessage], Field(discriminator="type")]
 )
 
 MAX_MESSAGES_PER_MINUTE = 120
@@ -117,6 +117,9 @@ def create_agent_app(state: HubState) -> FastAPI:
                     continue
                 if isinstance(msg, OutageReport):
                     record_agent_outages(state, name, msg)
+                    continue
+                if isinstance(msg, HostReportMessage):
+                    hostcheck.store(state.db, name, msg.report)
                     continue
                 if isinstance(msg, ExecResult):
                     if state.commands is not None:

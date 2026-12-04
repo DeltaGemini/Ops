@@ -1,0 +1,128 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Host reports and the host findings."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+
+from ops_hub import audit, hostcheck
+from ops_hub.models import HostReport, HostReportMessage
+
+KEY = "opsn_test-key"
+NOW = 1_800_000_000.0
+
+
+def _report(**kw):
+    base = {"collected_at": NOW, "source": "executor", "problems": []}
+    base.update(kw)
+    return HostReport.model_validate(base)
+
+
+def _host_findings(state, now=NOW):
+    rules = ("ssh_failures", "security_updates", "pending_updates", "stale_package_lists", "reboot_required",
+             "no_firewall", "host_report_incomplete")
+    nodes = [{"name": "node-a", "online": True, "containers": []}]
+    return {f["rule"]: f for f in hostcheck.node_findings(nodes[0], hostcheck.reports(state.db), now=now)
+            if f["rule"] in rules}
+
+
+def test_apt_node(state):
+    state.db.add_node("node-a", KEY)
+    hostcheck.store(state.db, "node-a", _report(
+        ssh={"failed_24h": 1, "failed_7d": 3, "invalid_users_7d": 1,
+             "sources": [{"address": "10.0.0.9", "count": 3}]},
+        updates={"manager": "apt", "pending": 69, "security": 3, "packages": ["libssl3t64", "openssh-server"],
+                 "lists_at": NOW - 3600},
+        firewall={"tool": "iptables", "active": False, "input_policy": "ACCEPT", "docker_user": 0},
+        reboot_required=True))
+    f = _host_findings(state)
+    assert f["ssh_failures"]["severity"] == "low" and "10.0.0.9 (3)" in f["ssh_failures"]["detail"]
+    assert f["security_updates"]["severity"] == "high" and "libssl3t64" in f["security_updates"]["detail"]
+    assert f["reboot_required"]["severity"] == "medium"
+    assert f["no_firewall"]["severity"] == "low" and f["no_firewall"]["key"] == "node:node-a"
+    assert "stale_package_lists" not in f and "pending_updates" not in f
+
+
+def test_attempts_from_the_internet_and_stale_lists(state):
+    state.db.add_node("node-a", KEY)
+    hostcheck.store(state.db, "node-a", _report(
+        ssh={"failed_24h": 2, "failed_7d": 2, "sources": [{"address": "203.0.113.7", "count": 2}]},
+        updates={"manager": "apt", "pending": 2, "security": 0, "packages": ["tzdata"], "lists_at": NOW - 9 * 86400}))
+    f = _host_findings(state)
+    # 203.0.113.0/24 is documentation space, not global; a real internet
+    # address makes this high.
+    assert f["ssh_failures"]["severity"] == "low"
+    hostcheck.store(state.db, "node-a", _report(
+        ssh={"failed_24h": 2, "failed_7d": 2, "sources": [{"address": "8.8.8.8", "count": 2}]}))
+    assert _host_findings(state)["ssh_failures"]["severity"] == "high"
+    hostcheck.store(state.db, "node-a", _report(
+        updates={"manager": "apt", "pending": 2, "security": 0, "packages": ["tzdata"], "lists_at": NOW - 9 * 86400}))
+    f = _host_findings(state)
+    assert f["pending_updates"]["severity"] == "low" and f["stale_package_lists"]["title"].startswith(
+        "Package lists not refreshed for 9 days")
+
+
+def test_arch_agent_report(state):
+    state.db.add_node("node-a", KEY)
+    hostcheck.store(state.db, "node-a", _report(
+        source="agent",
+        updates={"manager": "pacman", "pending": 250, "packages": ["linux"], "upgraded_at": NOW - 40 * 86400},
+        firewall={"tool": "ufw", "active": True, "input_policy": "DROP"},
+        problems=["failed logins: couldn't read the journal (the agent's user needs the systemd-journal group)"]))
+    f = _host_findings(state)
+    assert f["pending_updates"]["severity"] == "medium" and "40 days ago" in f["pending_updates"]["detail"]
+    assert "no_firewall" not in f
+    assert "SupplementaryGroups=systemd-journal" in f["host_report_incomplete"]["detail"]
+    assert "its agent" in f["pending_updates"]["detail"]
+
+
+def test_findings_appear_in_the_audit(state):
+    state.db.add_node("node-a", KEY)
+    state.db.set_snapshot("node-a", {"collected_at": time.time(), "host": {}, "containers": []})
+    hostcheck.store(state.db, "node-a", _report(reboot_required=True))
+    assert any(f["rule"] == "reboot_required" for f in audit.findings(state))
+
+
+def test_agent_message_validates():
+    msg = HostReportMessage.model_validate({"type": "host_report", "report": {"collected_at": 1, "problems": None}})
+    assert msg.report.problems == []
+
+
+class FakeBus:
+    def __init__(self, result):
+        self.result, self.sent = result, []
+
+    async def send(self, node, command, container, action=None, timeout=0):
+        self.sent.append((node, command, container))
+        return self.result
+
+
+def test_the_hub_asks_executors_every_six_hours(state):
+    state.db.add_node("node-a", KEY)
+    state.db.set_agent_info("node-a", {"executor": True})
+    state.db.add_node("node-b", "opsn_other")  # no executor: its agent reports by itself
+    state.connections["node-a"] = object()
+    state.connections["node-b"] = object()
+    state.commands = FakeBus({"status": "done", "report": {"collected_at": NOW, "source": "executor",
+                                                          "reboot_required": True}})
+    checks = hostcheck.HostChecks(state)
+    assert checks.due(NOW) == ["node-a"]
+
+    async def run():
+        checks.tick(NOW)
+        await asyncio.gather(*checks.tasks)
+
+    asyncio.run(run())
+    assert state.commands.sent == [("node-a", "host_report", "")]
+    assert hostcheck.reports(state.db)["node-a"]["reboot_required"]
+    assert checks.due(NOW + 3600) == []  # fresh
+    assert checks.due(NOW + hostcheck.EVERY + 1) == ["node-a"]
+
+
+def test_a_standby_asks_nothing(make_state):
+    standby = make_state(role="standby")
+    standby.db.add_node("node-a", KEY)
+    standby.db.set_agent_info("node-a", {"executor": True})
+    standby.connections["node-a"] = object()
+    assert hostcheck.HostChecks(standby).due(NOW) == []

@@ -178,7 +178,7 @@ def findings(state: Any, nodes: list[dict[str, Any]] | None = None) -> list[dict
         from .dashboard import build_nodes  # dashboard imports this module
 
         nodes = build_nodes(state, with_widgets=False)
-    from . import exposure, scans
+    from . import exposure, hostcheck, scans
     from .updates import SETTING as UPDATES_SETTING
     from .updates import node_arch
 
@@ -188,9 +188,12 @@ def findings(state: Any, nodes: list[dict[str, Any]] | None = None) -> list[dict
     done = scans.scans(state.db)
     out: list[dict[str, Any]] = []
     ports = exposure.scans(state.db)
+    hosts = hostcheck.reports(state.db)
     for n in nodes:
         arch = node_arch({"host": n.get("host")})
         node_items = exposure.node_findings(n, ports) if ports else []
+        if hosts:
+            node_items.extend(hostcheck.node_findings(n, hosts))
         for c in n["containers"]:
             items = check_container(n["name"], c)
             cves = scans.container_finding(n["name"], arch, c, updates, done) if done else None

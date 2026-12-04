@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -17,6 +18,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"ops/agent/internal/hostreport"
 )
 
 var now = time.Unix(1_800_000_000, 0)
@@ -154,18 +157,19 @@ func TestRefusals(t *testing.T) {
 	ctx := context.Background()
 
 	cases := map[string]Envelope{
-		"unknown hub":     seal(stranger, payload(stranger, CmdPull, "app")),
-		"wrong node":      seal(hubA, payload(hubA, CmdPull, "app", func(p *Payload) { p.Node = "node-b" })),
-		"old":             seal(hubA, payload(hubA, CmdPull, "app", func(p *Payload) { p.IssuedAt -= 600 })),
-		"future":          seal(hubA, payload(hubA, CmdPull, "app", func(p *Payload) { p.IssuedAt += 600 })),
-		"not allowed":     seal(hubA, payload(hubA, "shell", "app")),
-		"bad container":   seal(hubA, payload(hubA, CmdPull, "../etc")),
-		"preview action":  seal(hubA, payload(hubA, CmdPreview, "app", func(p *Payload) { p.Action = "down -v" })),
-		"action on pull":  seal(hubA, payload(hubA, CmdPull, "app", func(p *Payload) { p.Action = "up" })),
-		"hub name swap":   seal(hubA, payload(hubA, CmdPull, "app", func(p *Payload) { p.Hub = "hub-b" })),
-		"bad version":     seal(hubA, payload(hubA, CmdPull, "app", func(p *Payload) { p.V = 2 })),
-		"short nonce":     seal(hubA, payload(hubA, CmdPull, "app", func(p *Payload) { p.Nonce = "abc" })),
-		"signed by other": func() Envelope { e := seal(hubB, payload(hubA, CmdPull, "app")); e.Hub = "hub-a"; return e }(),
+		"unknown hub":           seal(stranger, payload(stranger, CmdPull, "app")),
+		"wrong node":            seal(hubA, payload(hubA, CmdPull, "app", func(p *Payload) { p.Node = "node-b" })),
+		"old":                   seal(hubA, payload(hubA, CmdPull, "app", func(p *Payload) { p.IssuedAt -= 600 })),
+		"future":                seal(hubA, payload(hubA, CmdPull, "app", func(p *Payload) { p.IssuedAt += 600 })),
+		"not allowed":           seal(hubA, payload(hubA, "shell", "app")),
+		"bad container":         seal(hubA, payload(hubA, CmdPull, "../etc")),
+		"preview action":        seal(hubA, payload(hubA, CmdPreview, "app", func(p *Payload) { p.Action = "down -v" })),
+		"action on pull":        seal(hubA, payload(hubA, CmdPull, "app", func(p *Payload) { p.Action = "up" })),
+		"hub name swap":         seal(hubA, payload(hubA, CmdPull, "app", func(p *Payload) { p.Hub = "hub-b" })),
+		"bad version":           seal(hubA, payload(hubA, CmdPull, "app", func(p *Payload) { p.V = 2 })),
+		"short nonce":           seal(hubA, payload(hubA, CmdPull, "app", func(p *Payload) { p.Nonce = "abc" })),
+		"report with container": seal(hubA, payload(hubA, CmdHostReport, "app")),
+		"signed by other":       func() Envelope { e := seal(hubB, payload(hubA, CmdPull, "app")); e.Hub = "hub-a"; return e }(),
 	}
 	for name, env := range cases {
 		res := ex.Handle(ctx, env)
@@ -555,5 +559,36 @@ func TestDockerHasImage(t *testing.T) {
 	}
 	if _, err := dockerHasImage(ctx, &fakeRunner{}, "not-an-id"); err == nil {
 		t.Error("a bad id must be refused")
+	}
+}
+
+type reportRun struct{}
+
+func (reportRun) Run(_ context.Context, name string, args ...string) ([]byte, error) {
+	if name == "iptables" && len(args) == 2 && args[1] == "INPUT" {
+		return []byte("-P INPUT ACCEPT\n"), nil
+	}
+	return nil, errors.New("exit status 1")
+}
+
+func TestHostReportIsReadOnlyAndAudited(t *testing.T) {
+	hub := newHub(t, "hub-a")
+	ex, fb, auditPath := setup(t, hub)
+	ctx := context.Background()
+	if res := ex.Handle(ctx, seal(hub, payload(hub, CmdHostReport, ""))); res.Status != "refused" {
+		t.Fatalf("without a reader: %+v", res)
+	}
+	ex.Host = &hostreport.Reader{Run: reportRun{}, Root: t.TempDir(), Source: "executor", AsRoot: true,
+		Now: func() time.Time { return now }}
+	res := ex.Handle(ctx, seal(hub, payload(hub, CmdHostReport, "")))
+	if res.Status != "done" || res.Report == nil || res.Report.Firewall == nil || res.Report.Firewall.InputPolicy != "ACCEPT" {
+		t.Fatalf("%+v", res)
+	}
+	if len(fb.calls) != 0 {
+		t.Fatalf("host_report touched the deploy backend: %v", fb.calls)
+	}
+	b, _ := os.ReadFile(auditPath)
+	if !strings.Contains(string(b), `"command":"host_report","status":"done"`) {
+		t.Fatalf("audit log: %s", b)
 	}
 }
