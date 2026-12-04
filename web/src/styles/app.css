@@ -243,6 +243,11 @@ a {
   color: var(--ops-color-warning);
 }
 
+.banner[data-tone="healthy"] {
+  background: var(--ops-color-healthy-bg);
+  color: var(--ops-color-healthy);
+}
+
 .banner[data-tone="critical"] {
   background: var(--ops-color-critical-bg);
   color: var(--ops-color-critical);
@@ -1512,4 +1517,45 @@ select {
 .severity-bar [data-severity="medium"] {
   color: var(--ops-color-warning);
   background: var(--ops-color-warning-bg);
+}
+
+/* --- actions ------------------------------------------------------------- */
+
+.actions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+  gap: var(--ops-space-3);
+  margin-bottom: var(--ops-space-4);
+}
+
+.action-card[data-available="false"] {
+  opacity: 0.75;
+}
+
+.action-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ops-space-2);
+  color: var(--ops-color-accent);
+}
+
+.action-head h2 {
+  margin: 0;
+  color: var(--ops-color-text);
+}
+
+.action-runs {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: var(--ops-space-1);
+}
+
+.action-runs li[data-status="failed"] {
+  color: var(--ops-color-critical);
+}
+
+.action-runs span {
+  color: var(--ops-color-text-muted);
 }

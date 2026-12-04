@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"ops/agent/internal/hostreport"
+	"ops/agent/internal/wol"
 )
 
 // Config is read from /etc/ops-executor/config.json. It holds only public
@@ -98,6 +99,8 @@ type Executor struct {
 	Backend Backend
 	// Host reads the host report; nil refuses host_report.
 	Host *hostreport.Reader
+	// Wake sends a Wake-on-LAN packet; nil means wol.Send.
+	Wake func(mac, broadcast string) error
 	Now  func() time.Time
 
 	run sync.Mutex
@@ -134,6 +137,21 @@ func (e *Executor) Handle(ctx context.Context, env Envelope) Result {
 			entry.ID, entry.Term, entry.Command, entry.Container = p.ID, p.Term, p.Command, p.Container
 		}
 		e.audit(entry)
+		return res
+	}
+	if p.Command == CmdWake {
+		// One UDP datagram; it doesn't wait for an update in progress.
+		send := e.Wake
+		if send == nil {
+			send = wol.Send
+		}
+		res := Result{ID: p.ID, Command: p.Command, Status: "done"}
+		res.Note = "wake-up packet for " + p.Wake.MAC + " sent to " + p.Wake.Broadcast + ":9"
+		if err := send(p.Wake.MAC, p.Wake.Broadcast); err != nil {
+			res.Status, res.Error, res.Note = "failed", err.Error(), ""
+		}
+		e.audit(Entry{ID: p.ID, Hub: p.Hub, Term: p.Term, Command: p.Command, Status: res.Status,
+			Error: res.Error, Note: res.Note})
 		return res
 	}
 	if p.Command == CmdHostReport {

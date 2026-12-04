@@ -68,8 +68,9 @@ Ops never sends telemetry or phones home.
   to GET. Agents, workers and executors open no listening ports; they connect
   out to the hub. The only listeners are the hubs' web UI and agent endpoints.
 - **Executor:** only allowlisted named commands (`preview` and
-  `host_report`, which are read-only, then `pull_image`, `redeploy_stack`,
-  `rollback`), each with a valid hub signature (Ed25519),
+  `host_report`, which are read-only, `wake`, which sends one Wake-on-LAN
+  packet to a private broadcast address, then `pull_image`,
+  `redeploy_stack`, `rollback`), each with a valid hub signature (Ed25519),
   nonce, timestamp and a term number at least as high as the highest seen.
   No shell passthrough, no arbitrary Docker API calls. Every command and result
   goes to a local audit log no hub can modify.

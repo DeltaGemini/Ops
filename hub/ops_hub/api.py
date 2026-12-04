@@ -12,6 +12,7 @@ from .dashboard import build_alerts, build_dashboard, build_nodes, hub_info, sav
 from .commands import MAX_ITEMS, policy_fixed, policy_warning, split_key
 from .models import (
     AcceptBody,
+    ActionBody,
     ApplyBody,
     ConfirmBody,
     KeysBody,
@@ -525,3 +526,53 @@ def put_theme(body: ThemeBody, state: HubState = Depends(get_state)) -> dict[str
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such theme")
     state.db.set_setting("theme", body.theme)
     return {"theme": body.theme}
+
+
+# --- actions ------------------------------------------------------------------
+
+
+@router.get("/actions", tags=["actions"], dependencies=[Depends(require_admin)])
+def get_actions(state: HubState = Depends(get_state)) -> dict[str, Any]:
+    from . import actions
+
+    return {"actions": [actions.public(a, state) for a in actions.list_actions(state.db)],
+            "runs": actions.runs(state.db)[:20], "writable": state.writable}
+
+
+@router.put("/actions", tags=["actions"], dependencies=[Depends(require_admin), Depends(require_writable)])
+def put_action(body: ActionBody, state: HubState = Depends(get_state)) -> dict[str, Any]:
+    from . import actions
+
+    known = {n.name for n in state.db.list_nodes()}
+    unknown = [n for n in body.senders if n not in known]
+    if unknown:
+        raise HTTPException(422, f"Unknown node: {', '.join(unknown)}")
+    try:
+        action = actions.put_action(state.db, body.model_dump())
+    except KeyError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such action") from None
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    return actions.public(action, state)
+
+
+@router.delete("/actions/{action_id}", tags=["actions"], dependencies=[Depends(require_admin), Depends(require_writable)])
+def delete_action(action_id: str, state: HubState = Depends(get_state)) -> dict[str, bool]:
+    from . import actions
+
+    if not actions.delete_action(state.db, action_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such action")
+    return {"ok": True}
+
+
+@router.post("/actions/{action_id}/run", tags=["actions"], dependencies=[Depends(require_admin)])
+async def run_action(action_id: str, request: Request, state: HubState = Depends(get_state)) -> dict[str, Any]:
+    from . import actions
+
+    try:
+        entry = await actions.run(state, action_id, who=f"admin ({_client(request)})")
+    except KeyError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such action") from None
+    except actions.ActionError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
+    return entry

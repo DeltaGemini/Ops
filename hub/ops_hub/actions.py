@@ -1,0 +1,174 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Named actions: buttons on the dashboard and in companion apps.
+
+The first kind is Wake-on-LAN. A hub runs in a container on Docker's own
+network, and Linux doesn't pass broadcasts from there onto the LAN, so the
+hub asks a node's executor (host network) to send the packet: the signed,
+audited `wake` command, with the MAC address and broadcast address set
+here. Senders are tried in order; the first whose executor is online sends.
+
+Actions are a setting, so a standby has them after a takeover. Only the
+hub in control runs them, like every other command.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import re
+import secrets
+import time
+from typing import Any
+
+SETTING = "actions"
+RUNS_SETTING = "action_runs"
+MAX_ACTIONS = 50
+MAX_RUNS = 50
+WAKE_TIMEOUT = 20.0
+
+_MAC = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
+
+
+def parse_mac(value: str) -> str:
+    m = value.strip().lower().replace("-", ":")
+    if not _MAC.fullmatch(m) or m in ("00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff"):
+        raise ValueError("not a MAC address (aa:bb:cc:dd:ee:ff)")
+    return m
+
+
+def check_broadcast(value: str) -> str:
+    try:
+        ip = ipaddress.IPv4Address(value.strip())
+    except ValueError:
+        raise ValueError("broadcast must be an IPv4 address") from None
+    if str(ip) != "255.255.255.255" and not ip.is_private:
+        raise ValueError("broadcast must be 255.255.255.255 or a private address such as 192.168.0.255")
+    return str(ip)
+
+
+def list_actions(db: Any) -> list[dict[str, Any]]:
+    raw = db.get_setting(SETTING) or []
+    return [a for a in raw if isinstance(a, dict)] if isinstance(raw, list) else []
+
+
+def get_action(db: Any, action_id: str) -> dict[str, Any] | None:
+    return next((a for a in list_actions(db) if a.get("id") == action_id), None)
+
+
+def _slug(name: str, taken: set[str]) -> str:
+    base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:30] or "action"
+    slug = base
+    while slug in taken:
+        slug = f"{base}-{secrets.token_hex(2)}"
+    return slug
+
+
+def put_action(db: Any, body: dict[str, Any], now: float | None = None) -> dict[str, Any]:
+    now = time.time() if now is None else now
+    items = list_actions(db)
+    taken = {a["id"] for a in items}
+    action_id = body.get("id")
+    old = next((a for a in items if a["id"] == action_id), None) if action_id else None
+    if action_id and old is None:
+        raise KeyError(action_id)
+    if old is None and len(items) >= MAX_ACTIONS:
+        raise ValueError(f"at most {MAX_ACTIONS} actions")
+    action = {
+        "id": action_id or _slug(body["name"], taken),
+        "name": body["name"],
+        "kind": body.get("kind", "wake"),
+        "icon": body.get("icon") or None,
+        "mac": body["mac"],
+        "broadcast": body.get("broadcast") or "255.255.255.255",
+        "senders": list(dict.fromkeys(body["senders"])),
+        "created_at": (old or {}).get("created_at", now),
+        "updated_at": now,
+    }
+    items = [action if a["id"] == action["id"] else a for a in items] if old else items + [action]
+    db.set_setting(SETTING, items)
+    return action
+
+
+def delete_action(db: Any, action_id: str) -> bool:
+    items = list_actions(db)
+    kept = [a for a in items if a.get("id") != action_id]
+    if len(kept) == len(items):
+        return False
+    db.set_setting(SETTING, kept)
+    return True
+
+
+def runs(db: Any) -> list[dict[str, Any]]:
+    raw = db.get_setting(RUNS_SETTING) or []
+    return raw if isinstance(raw, list) else []
+
+
+def _record(db: Any, entry: dict[str, Any]) -> None:
+    db.set_setting(RUNS_SETTING, ([entry] + runs(db))[:MAX_RUNS])
+
+
+def public(action: dict[str, Any], state: Any, full: bool = True) -> dict[str, Any]:
+    """An action as the API shows it. Companion apps (full=False) don't get
+    the MAC address or broadcast address: they only need to run it."""
+    sender = available_sender(state, action)
+    out = {"id": action["id"], "name": action["name"], "kind": action["kind"], "icon": action.get("icon"),
+           "available": sender is not None, "why_not": None if sender else why_not(state, action)}
+    if full:
+        out.update({"mac": action["mac"], "broadcast": action["broadcast"], "senders": action["senders"]})
+    last = next((r for r in runs(state.db) if r.get("action") == action["id"]), None)
+    out["last_run"] = last
+    return out
+
+
+def available_sender(state: Any, action: dict[str, Any]) -> str | None:
+    bus = getattr(state, "commands", None)
+    if bus is None:
+        return None
+    return next((n for n in action.get("senders") or [] if bus.can_send(n) is None), None)
+
+
+def why_not(state: Any, action: dict[str, Any]) -> str:
+    bus = getattr(state, "commands", None)
+    if bus is None:
+        return "This hub can't sign commands"
+    reasons = [bus.can_send(n) for n in action.get("senders") or []]
+    reasons = [r for r in reasons if r]
+    if reasons and all(r == reasons[0] for r in reasons) and "hub" in reasons[0]:
+        return reasons[0]  # read-only hub: the same reason for every sender
+    return "; ".join(reasons) or "No sender set"
+
+
+class ActionError(Exception):
+    pass
+
+
+async def run(state: Any, action_id: str, who: str) -> dict[str, Any]:
+    """Run an action from the first sender that can send it."""
+    from .commands import CommandError
+
+    action = get_action(state.db, action_id)
+    if action is None:
+        raise KeyError(action_id)
+    if not state.writable:
+        raise ActionError(why_not(state, action))
+    entry: dict[str, Any] = {"action": action_id, "name": action["name"], "at": time.time(), "by": who,
+                             "node": None, "status": "failed", "error": None}
+    tried: list[str] = []
+    for node in action["senders"]:
+        if state.commands.can_send(node) is not None:
+            continue
+        try:
+            result = await state.commands.send(node, "wake", "", wake={"mac": action["mac"],
+                                                                        "broadcast": action["broadcast"]},
+                                               timeout=WAKE_TIMEOUT)
+        except CommandError as exc:
+            tried.append(f"{node}: {exc}")
+            continue
+        entry["node"] = node
+        if result.get("status") == "done":
+            entry["status"] = "done"
+            break
+        tried.append(f"{node}: {str(result.get('error') or result.get('status'))[:200]}")
+    if entry["status"] != "done":
+        entry["error"] = "; ".join(tried) or why_not(state, action)
+    _record(state.db, entry)
+    return entry

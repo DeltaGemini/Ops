@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type {
+  ActionInput,
+  ActionRun,
+  ActionsResponse,
+  OpsAction,
   Alert,
   ChartData,
   ControlStatus,
@@ -57,6 +61,10 @@ export const api = {
   login: (password: string) => request<{ ok: boolean }>("POST", "/auth/login", { password }),
   logout: () => request<{ ok: boolean }>("POST", "/auth/logout"),
   dashboard: () => request<Dashboard>("GET", "/dashboard"),
+  actions: () => request<ActionsResponse>("GET", "/actions"),
+  saveAction: (a: ActionInput) => request<OpsAction>("PUT", "/actions", a),
+  deleteAction: (id: string) => request<{ ok: boolean }>("DELETE", `/actions/${encodeURIComponent(id)}`),
+  runAction: (id: string) => request<ActionRun>("POST", `/actions/${encodeURIComponent(id)}/run`),
   updates: () => request<UpdatesResponse>("GET", "/updates"),
   releaseNotes: (key: string) => request<ReleaseNotes>("GET", `/updates/notes?key=${encodeURIComponent(key)}`),
   previewUpdates: (keys: string[]) => request<{ items: PreviewItem[] }>("POST", "/updates/preview", { keys }),

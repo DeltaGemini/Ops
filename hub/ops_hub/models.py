@@ -361,6 +361,34 @@ class RollbackBody(Strict):
     confirm: bool = False
 
 
+class ActionBody(Strict):
+    """A named action. Only Wake-on-LAN for now. Without id a new action is
+    made; with one, that action is replaced."""
+
+    id: Annotated[str, StringConstraints(pattern=r"^[a-z0-9-]{1,40}$")] | None = None
+    name: Annotated[str, StringConstraints(min_length=1, max_length=60, strip_whitespace=True)]
+    kind: Literal["wake"] = "wake"
+    icon: Annotated[str, StringConstraints(max_length=120)] | None = None
+    mac: Annotated[str, StringConstraints(max_length=17)]
+    broadcast: Annotated[str, StringConstraints(max_length=15)] = "255.255.255.255"
+    # Nodes whose executor may send it, tried in this order.
+    senders: Annotated[list[Label], Field(min_length=1, max_length=8)]
+
+    @field_validator("mac")
+    @classmethod
+    def _mac(cls, v: str) -> str:
+        from .actions import parse_mac
+
+        return parse_mac(v)
+
+    @field_validator("broadcast")
+    @classmethod
+    def _broadcast(cls, v: str) -> str:
+        from .actions import check_broadcast
+
+        return check_broadcast(v)
+
+
 # --- scanner worker -----------------------------------------------------------
 
 Digest = Annotated[str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")]

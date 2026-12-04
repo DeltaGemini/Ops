@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "./api";
+import { ActionsPage } from "./components/ActionsPage";
 import { AlertsPage } from "./components/AlertsPage";
 import { Dashboard } from "./components/Dashboard";
 import { Header } from "./components/Header";
@@ -12,11 +13,12 @@ import type { Dashboard as DashboardData, HubInfo, Layout, Theme } from "./types
 const REFRESH_MS = 10_000;
 
 type Status = "loading" | "login" | "ready" | "error";
-type View = "dashboard" | "alerts" | "updates";
+type View = "dashboard" | "alerts" | "updates" | "actions";
 
 function viewFromHash(): View {
   if (window.location.hash === "#/alerts") return "alerts";
   if (window.location.hash === "#/updates") return "updates";
+  if (window.location.hash === "#/actions") return "actions";
   return "dashboard";
 }
 
@@ -113,6 +115,8 @@ export function App() {
         updates={data?.updates?.waiting ?? 0}
         onUpdates={data ? () => go(view === "updates" ? "dashboard" : "updates") : undefined}
         updatesOpen={view === "updates"}
+        onActions={data ? () => go(view === "actions" ? "dashboard" : "actions") : undefined}
+        actionsOpen={view === "actions"}
         onHome={() => go("dashboard")}
         onLogout={status === "ready" || status === "error" ? logout : undefined}
       />
@@ -145,6 +149,8 @@ export function App() {
             <AlertsPage data={data} />
           ) : view === "updates" ? (
             <UpdatesPage data={data} />
+          ) : view === "actions" ? (
+            <ActionsPage data={data} />
           ) : (
             <Dashboard data={data} onRefresh={load} onSaved={(layout: Layout) => setData((d) => (d ? { ...d, layout } : d))} />
           )}

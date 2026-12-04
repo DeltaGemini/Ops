@@ -169,7 +169,20 @@ func TestRefusals(t *testing.T) {
 		"bad version":           seal(hubA, payload(hubA, CmdPull, "app", func(p *Payload) { p.V = 2 })),
 		"short nonce":           seal(hubA, payload(hubA, CmdPull, "app", func(p *Payload) { p.Nonce = "abc" })),
 		"report with container": seal(hubA, payload(hubA, CmdHostReport, "app")),
-		"signed by other":       func() Envelope { e := seal(hubB, payload(hubA, CmdPull, "app")); e.Hub = "hub-a"; return e }(),
+		"wake without target":   seal(hubA, payload(hubA, CmdWake, "")),
+		"wake with container": seal(hubA, payload(hubA, CmdWake, "app", func(p *Payload) {
+			p.Wake = &WakeTarget{MAC: "aa:bb:cc:00:11:22", Broadcast: "192.168.0.255"}
+		})),
+		"wake public address": seal(hubA, payload(hubA, CmdWake, "", func(p *Payload) {
+			p.Wake = &WakeTarget{MAC: "aa:bb:cc:00:11:22", Broadcast: "8.8.8.8"}
+		})),
+		"wake bad mac": seal(hubA, payload(hubA, CmdWake, "", func(p *Payload) {
+			p.Wake = &WakeTarget{MAC: "aa:bb:cc", Broadcast: "192.168.0.255"}
+		})),
+		"target on pull": seal(hubA, payload(hubA, CmdPull, "app", func(p *Payload) {
+			p.Wake = &WakeTarget{MAC: "aa:bb:cc:00:11:22", Broadcast: "192.168.0.255"}
+		})),
+		"signed by other": func() Envelope { e := seal(hubB, payload(hubA, CmdPull, "app")); e.Hub = "hub-a"; return e }(),
 	}
 	for name, env := range cases {
 		res := ex.Handle(ctx, env)
@@ -589,6 +602,33 @@ func TestHostReportIsReadOnlyAndAudited(t *testing.T) {
 	}
 	b, _ := os.ReadFile(auditPath)
 	if !strings.Contains(string(b), `"command":"host_report","status":"done"`) {
+		t.Fatalf("audit log: %s", b)
+	}
+}
+
+func TestWakeSendsOnePacketAndIsAudited(t *testing.T) {
+	hub := newHub(t, "hub-a")
+	ex, fb, auditPath := setup(t, hub)
+	var sent []string
+	ex.Wake = func(mac, bc string) error { sent = append(sent, mac+" "+bc); return nil }
+	res := ex.Handle(context.Background(), seal(hub, payload(hub, CmdWake, "", func(p *Payload) {
+		p.Wake = &WakeTarget{MAC: "aa:bb:cc:00:11:22", Broadcast: "192.168.0.255"}
+	})))
+	if res.Status != "done" || len(sent) != 1 || sent[0] != "aa:bb:cc:00:11:22 192.168.0.255" {
+		t.Fatalf("%+v %v", res, sent)
+	}
+	if len(fb.calls) != 0 {
+		t.Fatalf("wake touched the deploy backend: %v", fb.calls)
+	}
+	ex.Wake = func(string, string) error { return errors.New("network is unreachable") }
+	res = ex.Handle(context.Background(), seal(hub, payload(hub, CmdWake, "", func(p *Payload) {
+		p.Wake = &WakeTarget{MAC: "aa:bb:cc:00:11:22", Broadcast: "192.168.0.255"}
+	})))
+	if res.Status != "failed" || !strings.Contains(res.Error, "unreachable") {
+		t.Fatalf("%+v", res)
+	}
+	b, _ := os.ReadFile(auditPath)
+	if !strings.Contains(string(b), `"command":"wake","status":"done"`) || !strings.Contains(string(b), `"command":"wake","status":"failed"`) {
 		t.Fatalf("audit log: %s", b)
 	}
 }

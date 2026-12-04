@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ago } from "../format";
 import type { HubInfo, Theme } from "../types";
-import { AlertsIcon, LogoutIcon, ThemeIcon, UpdatesIcon } from "./Icons";
+import { AlertsIcon, LogoutIcon, PowerIcon, ThemeIcon, UpdatesIcon } from "./Icons";
 
 interface Props {
   hub: HubInfo | null;
@@ -16,11 +16,13 @@ interface Props {
   updates: number;
   onUpdates?: () => void;
   updatesOpen?: boolean;
+  onActions?: () => void;
+  actionsOpen?: boolean;
   onHome: () => void;
   onLogout?: () => void;
 }
 
-export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, onAlerts, alertsOpen, updates, onUpdates, updatesOpen, onHome, onLogout }: Props) {
+export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, onAlerts, alertsOpen, updates, onUpdates, updatesOpen, onActions, actionsOpen, onHome, onLogout }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const anchor = useRef<HTMLDivElement>(null);
 
@@ -51,6 +53,16 @@ export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, on
         </span>
       )}
       <span className="spacer" />
+      <button
+        className="icon-button"
+        title="Actions"
+        aria-label="Actions"
+        aria-pressed={actionsOpen}
+        disabled={!onActions}
+        onClick={onActions}
+      >
+        <PowerIcon />
+      </button>
       <button
         className="icon-button"
         title={updates ? `${updates} image update${updates === 1 ? "" : "s"} waiting` : "Image updates"}

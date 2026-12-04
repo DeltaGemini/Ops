@@ -732,6 +732,32 @@ awkward for a server you reach over Tailscale.
 Devices shared into your tailnet from someone else's are skipped. The
 Alerts page shows when the last check ran, or why it failed.
 
+## 11. Actions (Wake-on-LAN)
+
+The power button in the header opens **Actions**: named buttons that do
+one thing. The first kind is **Wake-on-LAN**, which starts a machine on
+your network.
+
+The hub runs in a container on Docker's own network, and Linux doesn't
+pass broadcasts from there onto your LAN, so a node's **executor** (0.8 or
+later) sends the wake-up packet: the signed, audited `wake` command. Each
+action lists the nodes that may send it, in order; the first whose
+executor is online sends it. Only the hub in control runs actions.
+
+1. On the machine to wake: switch on Wake-on-LAN in its firmware (BIOS or
+   UEFI) and for its network card (on Linux, for example,
+   `ethtool -s eth0 wol g`, made permanent with your network manager).
+   Note its MAC address (`ip link`).
+2. In Ops: **Actions → Add Wake-on-LAN action**. Give it a name, the MAC
+   address, the broadcast address (`255.255.255.255` works on most
+   networks; your network's own broadcast address, such as `192.0.2.255`,
+   also works) and the nodes that may send it.
+3. Press **Run**. The result, and every earlier run, shows on the page.
+
+The executor only sends to `255.255.255.255` or a private address, never to
+the internet. Executors installed before 0.8 refuse `wake`: install the new
+binary first.
+
 ## Node management
 
 ```bash

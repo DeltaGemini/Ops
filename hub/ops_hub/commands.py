@@ -115,7 +115,8 @@ class CommandBus:
     signer: Ed25519PrivateKey  # the hub's command-signing key
     pending: dict[str, asyncio.Future] = field(default_factory=dict)
 
-    def envelope(self, node: str, command: str, container: str, action: str | None = None) -> tuple[str, dict]:
+    def envelope(self, node: str, command: str, container: str, action: str | None = None,
+                 wake: dict[str, str] | None = None) -> tuple[str, dict]:
         payload: dict[str, Any] = {
             "v": 1,
             "id": uuid.uuid4().hex,
@@ -129,6 +130,8 @@ class CommandBus:
         }
         if action:
             payload["action"] = action
+        if wake:
+            payload["wake"] = {"mac": wake["mac"], "broadcast": wake["broadcast"]}
         raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
         return payload["id"], {
             "payload": base64.b64encode(raw).decode("ascii"),
@@ -156,11 +159,11 @@ class CommandBus:
         return None
 
     async def send(self, node: str, command: str, container: str, action: str | None = None,
-                   timeout: float = STEP_TIMEOUT) -> dict[str, Any]:
+                   timeout: float = STEP_TIMEOUT, wake: dict[str, str] | None = None) -> dict[str, Any]:
         why = self.can_send(node)
         if why:
             raise CommandError(why)
-        request, env = self.envelope(node, command, container, action)
+        request, env = self.envelope(node, command, container, action, wake)
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
         self.pending[request] = fut
         try:
