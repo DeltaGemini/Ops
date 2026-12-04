@@ -1162,6 +1162,60 @@ a {
 .bar[data-level="warning"]::after { background: var(--ops-color-warning); }
 .bar[data-level="critical"]::after { background: var(--ops-color-critical); }
 
+/* Update progress: one bar per container, and a larger one for the job.
+   A container still working shows a sweep across its bar. */
+.job-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--ops-space-3);
+  margin: var(--ops-space-2) 0;
+}
+
+.job-progress > .job-bar {
+  flex: 1 1 auto;
+}
+
+.job-bar {
+  margin: var(--ops-space-1) 0 var(--ops-space-2);
+  max-width: 40rem;
+}
+
+.job-bar-big {
+  max-width: none;
+  margin: 0;
+  height: calc(var(--ops-bar-height) * 1.5);
+}
+
+.job-bar::after {
+  transition: width 600ms ease;
+}
+
+.bar[data-level="skipped"]::after { background: var(--ops-color-stopped); }
+
+.job-bar[data-state="active"]::after {
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--ops-color-text) 45%, transparent) 50%,
+    transparent 100%
+  );
+  background-size: 50% 100%;
+  background-repeat: no-repeat;
+  animation: ops-job-sweep 1.6s linear infinite;
+}
+
+@keyframes ops-job-sweep {
+  from { background-position: -100% 0; }
+  to { background-position: 200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .job-bar[data-state="active"]::after {
+    animation: none;
+    background-image: none;
+  }
+}
+
 .outage-line {
   margin: 0;
   font-size: var(--ops-text-xs);
