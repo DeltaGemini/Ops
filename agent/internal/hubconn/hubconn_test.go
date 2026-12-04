@@ -35,6 +35,7 @@ type fakeHub struct {
 	auth     []string
 	messages []map[string]any
 	got      chan struct{}
+	after    []map[string]any // sent after the welcome
 }
 
 func (f *fakeHub) handler(t *testing.T) http.Handler {
@@ -53,6 +54,9 @@ func (f *fakeHub) handler(t *testing.T) http.Handler {
 		defer c.CloseNow()
 		ctx := r.Context()
 		wsjson.Write(ctx, c, map[string]any{"type": "welcome", "hub_name": "test", "role": "primary", "term": 1, "interval": 2})
+		for _, m := range f.after {
+			wsjson.Write(ctx, c, m)
+		}
 		for {
 			var m map[string]any
 			if err := wsjson.Read(ctx, c, &m); err != nil {
@@ -305,5 +309,46 @@ func TestSendsTheHostReport(t *testing.T) {
 			t.Fatal("no host report sent")
 		case <-time.After(20 * time.Millisecond):
 		}
+	}
+}
+
+func TestSendsLiveReadingsOnlyWhileAsked(t *testing.T) {
+	hub := &fakeHub{got: make(chan struct{}), after: []map[string]any{{"type": "live", "every": 1, "for": 1.5}}}
+	srv := httptest.NewTLSServer(hub.handler(t))
+	defer srv.Close()
+	cfg := &config.Config{
+		Key: "opsn_example", Interval: 10 * time.Second, MetricsInterval: time.Hour,
+		Hubs: []config.Hub{{URL: "wss://" + strings.TrimPrefix(srv.URL, "https://"), Fingerprint: fingerprintOf(srv)}},
+	}
+	a := &Agent{Config: cfg, Source: staticSource{}, Metrics: fakeMetrics{}, Log: quietLog(),
+		NetCheck: func() string { return "up" }}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	go a.session(ctx, cfg.Hubs[0], &link{})
+	count := func() int {
+		hub.mu.Lock()
+		defer hub.mu.Unlock()
+		n := 0
+		for _, m := range hub.messages {
+			if m["type"] == "live_metrics" {
+				n++
+			}
+		}
+		return n
+	}
+	time.Sleep(2500 * time.Millisecond)
+	n := count()
+	if n < 2 {
+		t.Fatalf("got %d live readings while asked", n)
+	}
+	time.Sleep(1200 * time.Millisecond)
+	if count() != n {
+		t.Fatal("live readings went on after the request ran out")
+	}
+	if _, ok := clampLive(hubMessage{Every: 0.01, For: 999}); !ok {
+		t.Fatal("clamp refused")
+	}
+	if r, _ := clampLive(hubMessage{Every: 0.01, For: 999}); r.every != liveMin || r.span != liveMaxSpan {
+		t.Fatalf("clamp %+v", r)
 	}
 }

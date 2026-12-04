@@ -200,6 +200,12 @@ class Metrics(Strict):
     errors: list[Annotated[str, StringConstraints(max_length=256)]] = Field(default_factory=list, max_length=20)
 
 
+class LiveMetrics(Metrics):
+    """A quick reading for live tiles; passed on to open dashboards, never stored."""
+
+    type: Literal["live_metrics"]  # type: ignore[assignment]
+
+
 class AgentOutage(Strict):
     start: Finite
     end: Finite

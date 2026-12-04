@@ -310,6 +310,18 @@ an API key (AdGuard Home: its username and password). The hub must be able
 to reach each service at the address shown; set another one on the tile if
 not. Credentials are stored encrypted and never shown again.
 
+### Live tiles
+
+While the dashboard is open, CPU, memory, temperature and disk readings on
+the tiles update every 2 seconds (`OPS_LIVE_INTERVAL` on the hub). The hub
+asks the agents for these quick readings only while someone is watching,
+over the connection they already hold, and passes them straight to the
+browser without storing them. Charts, outages and alerts keep using the
+stored metrics (`OPS_METRICS_INTERVAL` on the agent, 30 seconds by
+default). Agents before 0.16 ignore the request, so their tiles update
+with the stored metrics as before. Container CPU and memory still update
+with each container snapshot.
+
 ## 7. Image updates
 
 The primary hub checks every image your containers use against its
@@ -956,6 +968,7 @@ Hub:
 | `OPS_ICON_CDN` | `https://cdn.jsdelivr.net` | where browsers load tile icons from: an `https://` origin serving jsDelivr's paths (for example a mirror), or `off` for letters only |
 | `OPS_OFFLINE_AFTER` | `60` | seconds of silence before a node shows offline and an outage is recorded |
 | `OPS_AGENT_INTERVAL` | `10` | seconds between agent checks |
+| `OPS_LIVE_INTERVAL` | `2` | seconds between live tile readings while a dashboard is open (1 to 10; `0` turns live tiles off and the tiles update with the stored metrics) |
 | `OPS_SECRET_KEY_FILE` | `/data/widget-secrets.key` | key that encrypts widget credentials |
 | `OPS_NTFY_URL` | – | your ntfy server, for alerts |
 | `OPS_NTFY_TOPIC` | – | ntfy topic to post alerts to |

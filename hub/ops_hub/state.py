@@ -45,6 +45,8 @@ class HubState:
     tokens: Any = None
     # Open event streams.
     streams: Any = None
+    # Live tiles: quick readings while a dashboard is open.
+    live: Any = None
 
     @classmethod
     def create(cls, settings: Settings, db: Database | None = None) -> "HubState":
@@ -90,6 +92,9 @@ class HubState:
 
         state.tokens = TokenCache()
         state.streams = Streams()
+        from .live import Live
+
+        state.live = Live(state, every=settings.live_interval)
         return state
 
     @property

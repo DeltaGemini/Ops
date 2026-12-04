@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "./api";
 import { ActionsPage } from "./components/ActionsPage";
 import { AlertsPage } from "./components/AlertsPage";
@@ -9,6 +9,7 @@ import { AppBackground, BackgroundDialog } from "./components/Background";
 import { HistoryPage } from "./components/History";
 import { Login } from "./components/Login";
 import { UpdatesPage } from "./components/UpdatesPage";
+import { overlay, useLive } from "./live";
 import { applyTheme } from "./theme";
 import type { Dashboard as DashboardData, HubInfo, Layout, Theme } from "./types";
 
@@ -101,6 +102,9 @@ export function App() {
     setStatus("login");
   }
 
+  const live = useLive(status === "ready" && view === "dashboard");
+  const shown = useMemo(() => overlay(data, live), [data, live]);
+
   const alerts = data?.alerts ?? [];
 
   return (
@@ -184,7 +188,7 @@ export function App() {
             <ActionsPage data={data} />
           ) : (
             <Dashboard
-              data={data}
+              data={shown ?? data}
               query={query}
               onQuery={setQuery}
               onRefresh={load} onSaved={(layout: Layout) => setData((d) => (d ? { ...d, layout } : d))} />
