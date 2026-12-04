@@ -32,8 +32,14 @@ Runs on every node. **Read-only**: it never changes anything on the node.
   number of devices, and its mounts (type, host path, container path,
   writable). It never reads or sends environment variables (they are not
   even decoded), commands or logs.
-- **Host metrics**, every 30 s (`OPS_METRICS_INTERVAL`), only with `GET`
-  requests to addresses the node's owner configured:
+- **Host metrics**, every 30 s (`OPS_METRICS_INTERVAL`), from the kernel
+  or with `GET` requests to addresses the node's owner configured:
+  - **Built in** (`OPS_HOST_METRICS`: `auto`, the default, when Glances
+    doesn't answer or is `off`; `on` always; `off` never): reads
+    `/proc/stat`, `/proc/meminfo`, `/proc/loadavg`, `/proc/self/mountinfo`,
+    `/sys/class/hwmon/*` (temperatures, critical points, fan speeds) and
+    `/sys/class/thermal/thermal_zone*`, and calls `statfs` on each mount
+    under `OPS_HOST_ROOT` for its size. Read only; no programs run.
   - **Glances** REST API at `OPS_GLANCES_URL` (default
     `http://127.0.0.1:61208`, `off` to disable): `GET /api/4/{cpu,mem,load,fs,sensors}`
     (or `/api/3/…` on older Glances). Reported: CPU %, memory, load,
@@ -45,6 +51,11 @@ Runs on every node. **Read-only**: it never changes anything on the node.
     credentials. Redirects are not followed and replies are capped at 1 MB.
 - **Read-only mounts** (container deployment): the host's `/etc/hostname`
   and `/etc/os-release`, under `OPS_HOST_ROOT`. Its key file, read-only.
+  Optional: host folders mounted read-only under `OPS_HOST_ROOT` (for
+  example the host's `/` at `/host`) so built-in metrics can show those
+  disks' usage. The agent only reads their sizes; it never lists or reads
+  files in them, but whatever you mount is readable by the agent's user,
+  so mount only what you want charted.
 - **Host files read:** `/proc/uptime`, `/proc/sys/kernel/osrelease`, and,
   only while no hub is reachable, `/proc/net/route` and
   `/sys/class/net/*/operstate`, to record whether the node's own network was
@@ -99,8 +110,9 @@ Optional. Runs on nodes whose containers Ops may update, as a systemd
 service (`config/ops-executor.service`). Without it, Ops only looks.
 
 - **Runs as:** root, as a systemd service on the host (OpenMediaVault only
-  lets an administrator run compose commands; this way no OpenMediaVault
-  password is stored anywhere). The unit adds systemd sandboxing:
+  lets an administrator run compose commands, Docker Compose needs the
+  Docker socket, and the host report reads root-only logs; this way no
+  OpenMediaVault password is stored anywhere). The unit adds systemd sandboxing:
   `NoNewPrivileges`, `ProtectSystem=full`, `ProtectHome`, `PrivateTmp`.
 - **Command allowlist:** `preview` (read-only: the backend's dry run of the
   exact compose command), `pull_image`, `redeploy_stack` and `rollback`,
@@ -144,6 +156,19 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   executor builds these values itself and never takes them from a request.
   Containers whose compose file isn't an OpenMediaVault stack are refused.
   The executor never writes compose files.
+- **Deploy backend calls (plain Docker Compose, `"backend": "compose"`):**
+  `docker compose --project-name P --project-directory D --file F…
+  [--env-file E…] pull -- SERVICE` and `… up -d -- SERVICE`, plus the same
+  with `--dry-run` for previews. P, D, F, E and SERVICE come from the labels
+  Docker Compose put on the container, and are accepted only when every
+  folder and file lies under one of `compose_roots` in the executor's
+  config, the files exist, and the names pass strict patterns. Containers
+  outside those folders, or not started by Compose, are refused. Compose
+  reads the project's files itself; the executor never writes, edits or
+  generates them. Compose may read registry credentials and `.env` files
+  the project uses. Because the unit sets `ProtectHome=yes`, stacks under
+  `/home` and credentials in `/root/.docker` aren't visible unless you
+  relax that (see the deploy guide).
 - **Docker CLI calls:** `docker container inspect` (the container's compose
   labels and image), `docker image inspect` (image IDs), and `docker image
   tag`: before an update replaces an image, the old one is tagged
@@ -156,7 +181,7 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   point for that container is forgotten.
 - **Files:**
   - `/etc/ops-executor/config.json` (read): node name, hub public keys,
-    paths. No secrets.
+    paths, backend and (compose backend) `compose_roots`. No secrets.
   - `/var/lib/ops-executor/state.json` (mode 0600): highest term seen,
     recent nonces, one rollback point per container (image reference and
     old image ID).

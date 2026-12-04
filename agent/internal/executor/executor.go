@@ -29,7 +29,10 @@ type Config struct {
 	State     string            `json:"state"`
 	AuditLog  string            `json:"audit_log"`
 	Backend   string            `json:"backend"`
-	MaxSkew   int               `json:"max_skew_seconds"`
+	// ComposeRoots lists the folders whose compose projects the "compose"
+	// backend may deploy.
+	ComposeRoots []string `json:"compose_roots"`
+	MaxSkew      int      `json:"max_skew_seconds"`
 }
 
 const (
@@ -72,8 +75,22 @@ func LoadConfig(path string) (*Config, map[string]ed25519.PublicKey, error) {
 	if c.MaxSkew < 10 || c.MaxSkew > 600 {
 		return nil, nil, fmt.Errorf("%s: max_skew_seconds must be 10 to 600", path)
 	}
-	if c.Backend != "omv" {
-		return nil, nil, fmt.Errorf("%s: backend %q is not supported (only omv)", path, c.Backend)
+	switch c.Backend {
+	case "omv":
+		if len(c.ComposeRoots) > 0 {
+			return nil, nil, fmt.Errorf("%s: compose_roots is only used by the compose backend", path)
+		}
+	case "compose":
+		if len(c.ComposeRoots) == 0 || len(c.ComposeRoots) > 16 {
+			return nil, nil, fmt.Errorf("%s: the compose backend needs compose_roots: 1 to 16 folders whose stacks Ops may deploy", path)
+		}
+		for _, r := range c.ComposeRoots {
+			if !cleanAbs(r) || r == "/" {
+				return nil, nil, fmt.Errorf("%s: compose_roots entry %q must be an absolute, clean folder other than /", path, r)
+			}
+		}
+	default:
+		return nil, nil, fmt.Errorf("%s: backend %q is not supported (omv or compose)", path, c.Backend)
 	}
 	if len(c.HubKeys) == 0 {
 		return nil, nil, fmt.Errorf("%s: hub_keys lists no hub", path)
@@ -308,7 +325,7 @@ func (e *Executor) dispatch(ctx context.Context, p *Payload) Result {
 			return outcome(res, "", refuse("no earlier image is kept for %s", t.Container))
 		}
 		if rp.ImageRef != t.ImageRef {
-			return outcome(res, "", refuse("%s now uses %s, not %s; roll back in OpenMediaVault", t.Container, t.ImageRef, rp.ImageRef))
+			return outcome(res, "", refuse("%s now uses %s, not %s; roll back in your deploy tool", t.Container, t.ImageRef, rp.ImageRef))
 		}
 		if rp.ImageID == t.ImageID {
 			return outcome(res, "", refuse("%s already runs the kept image", t.Container))

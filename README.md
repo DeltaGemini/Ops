@@ -2,14 +2,15 @@
 
 A self-hosted homelab dashboard, update manager and security audit in one tool.
 
-> **Status: early development (phase 7: actions and the companion app API; the security audit of phase 6 is in place).** The hub, the read-only agent,
-> the dashboard with drag-and-drop layout, node health (metrics from Glances
+> **Status: early development (phase 8: getting ready to publish; actions, the companion app API and the security audit are in place).** The hub, the read-only agent,
+> the dashboard with drag-and-drop layout, node health (metrics read from the host itself or from Glances
 > and custom sources, temperature and fan charts with history, outage
 > history), ntfy alerts, the first service widgets and a read-only standby
 > hub that agents report to alongside the primary work, and the primary checks which
 > images have updates (every 6 hours or on Check now). Containers can be updated
 > and rolled back from Ops through a separate executor on each node, by hand or
-> automatically with a per-container update policy. The standby can take over
+> automatically with a per-container update policy, through OpenMediaVault's
+> compose plugin or plain Docker Compose. The standby can take over
 > when the primary is down, and control is handed back by hand. The security
 > audit covers container configuration, image vulnerabilities (scanner
 > worker), host checks, port scans and Tailscale key expiry. Named actions

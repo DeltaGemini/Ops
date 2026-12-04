@@ -23,12 +23,15 @@ type Hub struct {
 }
 
 type Config struct {
-	NodeName     string
-	Hubs         []Hub
-	Key          string
-	DockerHost   string // "" disables Docker collection
-	Address      string // address the hub uses for links to this node's containers
-	HostRoot     string // where the host's /etc is mounted, for os-release and hostname
+	NodeName   string
+	Hubs       []Hub
+	Key        string
+	DockerHost string // "" disables Docker collection
+	Address    string // address the hub uses for links to this node's containers
+	HostRoot   string // where host files are mounted (/etc for os-release and hostname, folders for disks)
+	// HostMetrics: "auto" reads the host directly when Glances doesn't
+	// answer, "on" always reads the host (Glances unused), "off" never.
+	HostMetrics  string
 	Interval     time.Duration
 	AllowPlainWS bool
 
@@ -76,6 +79,13 @@ func Load(getenv func(string) string) (*Config, error) {
 		c.GlancesURL = ""
 	} else if u, err := url.Parse(c.GlancesURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, fmt.Errorf("OPS_GLANCES_URL must be an http:// or https:// address, or off; got %q", c.GlancesURL)
+	}
+	c.HostMetrics = strings.ToLower(strings.TrimSpace(getenv("OPS_HOST_METRICS")))
+	if c.HostMetrics == "" {
+		c.HostMetrics = "auto"
+	}
+	if c.HostMetrics != "auto" && c.HostMetrics != "on" && c.HostMetrics != "off" {
+		return nil, fmt.Errorf("OPS_HOST_METRICS must be auto, on or off; got %q", c.HostMetrics)
 	}
 	c.MetricSources = getenv("OPS_METRIC_SOURCES")
 	c.MetricsInterval = 30 * time.Second
