@@ -58,6 +58,9 @@ type Updates struct {
 	// UpgradedAt when the last full upgrade ran (pacman); 0 if unknown.
 	ListsAt    float64 `json:"lists_at"`
 	UpgradedAt float64 `json:"upgraded_at"`
+	// Unread lists the configured apt sources ("site suite") that have no
+	// package list, so apt can't see their updates (apt only).
+	Unread []string `json:"unread,omitempty"`
 }
 
 type Firewall struct {
@@ -256,14 +259,72 @@ func (r *Reader) apt(ctx context.Context) (*Updates, error) {
 		}
 	}
 	u.Packages = names(append(sec, other...))
-	// The newest Release file shows when the lists were last refreshed.
-	matches, _ := filepath.Glob(r.path("/var/lib/apt/lists/*Release"))
-	for _, m := range matches {
-		if st, err := os.Stat(m); err == nil && float64(st.ModTime().Unix()) > u.ListsAt {
-			u.ListsAt = float64(st.ModTime().Unix())
+	u.ListsAt = r.listsAt()
+	u.Unread = r.unreadSources(ctx)
+	return u, nil
+}
+
+// listsAt is when apt last refreshed its lists. apt.systemd.daily touches
+// update-stamp after each successful refresh (update-success-stamp on some
+// systems). A Release file's time is only a lower bound: apt gives each
+// file the server's Last-Modified time and leaves unchanged files alone.
+func (r *Reader) listsAt() float64 {
+	var at float64
+	newer := func(p string) {
+		if st, err := os.Stat(p); err == nil && float64(st.ModTime().Unix()) > at {
+			at = float64(st.ModTime().Unix())
 		}
 	}
-	return u, nil
+	newer(r.path("/var/lib/apt/periodic/update-stamp"))
+	newer(r.path("/var/lib/apt/periodic/update-success-stamp"))
+	matches, _ := filepath.Glob(r.path("/var/lib/apt/lists/*Release"))
+	for _, m := range matches {
+		newer(m)
+	}
+	return at
+}
+
+// unreadSources lists the configured sources that have no package list.
+// apt-get update only warns when a source fails (a missing signing key, a
+// suite that no longer exists), so such a source can go unseen for months.
+// apt-get indextargets lists every file apt would download, and where it
+// keeps it; reading it changes nothing.
+func (r *Reader) unreadSources(ctx context.Context) []string {
+	out, err := r.Run.Run(ctx, "apt-get", "indextargets", "--no-release-info", "Created-By: Packages")
+	if err != nil {
+		return nil
+	}
+	found := map[string]bool{} // site suite → has at least one list
+	for _, rec := range strings.Split(string(out), "\n\n") {
+		f := map[string]string{}
+		for _, line := range strings.Split(rec, "\n") {
+			if k, v, ok := strings.Cut(line, ": "); ok {
+				f[k] = strings.TrimSpace(v)
+			}
+		}
+		name := f["Filename"]
+		if name == "" || f["Optional"] == "yes" || !strings.HasPrefix(name, "/var/lib/apt/lists/") ||
+			strings.Contains(name, "..") {
+			continue
+		}
+		site := strings.TrimSpace(f["Site"] + " " + f["Release"])
+		if found[site] {
+			continue
+		}
+		m, _ := filepath.Glob(r.path(name) + "*")
+		found[site] = len(m) > 0
+	}
+	var missing []string
+	for site, ok := range found {
+		if !ok {
+			missing = append(missing, site)
+		}
+	}
+	sort.Strings(missing)
+	if len(missing) > 20 {
+		missing = missing[:20]
+	}
+	return missing
 }
 
 var reUpgrade = regexp.MustCompile(`^\[([0-9T:+-]+)\] \[PACMAN\] starting full system upgrade`)

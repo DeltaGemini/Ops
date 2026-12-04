@@ -470,6 +470,7 @@ class UpdatesReport(BaseModel):
     packages: list[Annotated[str, StringConstraints(max_length=80)]] = Field(default_factory=list, max_length=30)
     lists_at: float = 0
     upgraded_at: float = 0
+    unread: list[Annotated[str, StringConstraints(max_length=300)]] = Field(default_factory=list, max_length=20)
 
 
 class FirewallReport(BaseModel):

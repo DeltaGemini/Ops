@@ -68,7 +68,7 @@ Runs on every node. **Read-only**: it never changes anything on the node.
   hours, the same fixed commands as the executor's `host_report` that an
   unprivileged user can run: `journalctl` for the SSH units (only with the
   `systemd-journal` supplementary group; otherwise the report says it
-  couldn't read them), `apt-get --simulate dist-upgrade` or `checkupdates`
+  couldn't read them), `apt-get --simulate dist-upgrade` and `apt-get indextargets` or `checkupdates`
   (which downloads the package databases from your mirrors into a private
   temporary copy and leaves the system's alone), and `systemctl is-active`
   for ufw, firewalld and nftables. It reads `/etc/ufw/ufw.conf`,
@@ -112,11 +112,14 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   --unit=ssh.service --unit=sshd.service` (failed logins: counts, and the 5
   busiest source addresses), `apt-get --simulate -o Debug::NoLocking=1
   dist-upgrade` (pending and security updates, at most 30 package names; it
-  installs nothing), or `checkupdates` on pacman systems, `iptables -S
+  installs nothing), `apt-get indextargets --no-release-info "Created-By:
+  Packages"` (which package lists apt is configured to download, to spot
+  sources it has no list for; it downloads nothing), or `checkupdates` on pacman systems, `iptables -S
   INPUT`, `iptables -S DOCKER-USER`, `ip6tables -S INPUT` (policies and rule
   counts only: no rules are sent) and `systemctl is-active` for ufw and
   firewalld. It reads the modification times of
-  `/var/lib/apt/lists/*Release`, `/var/log/pacman.log` and whether
+  `/var/lib/apt/periodic/update-stamp` and `update-success-stamp`,
+  `/var/lib/apt/lists/*Release` (and whether each configured list exists), `/var/log/pacman.log` and whether
   `/run/reboot-required` exists. `ops-executor host-report` prints the same
   report locally. The unit allows `AF_NETLINK` for `iptables`.
 - **Checks on every command:** an Ed25519 signature by a hub whose public

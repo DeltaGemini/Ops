@@ -21,7 +21,7 @@ def _report(**kw):
 
 def _host_findings(state, now=NOW):
     rules = ("ssh_failures", "security_updates", "pending_updates", "stale_package_lists", "reboot_required",
-             "no_firewall", "host_report_incomplete")
+             "no_firewall", "host_report_incomplete", "package_source_unread")
     nodes = [{"name": "node-a", "online": True, "containers": []}]
     return {f["rule"]: f for f in hostcheck.node_findings(nodes[0], hostcheck.reports(state.db), now=now)
             if f["rule"] in rules}
@@ -61,6 +61,21 @@ def test_attempts_from_the_internet_and_stale_lists(state):
     f = _host_findings(state)
     assert f["pending_updates"]["severity"] == "low" and f["stale_package_lists"]["title"].startswith(
         "Package lists not refreshed for 9 days")
+
+
+def test_unread_sources(state):
+    state.db.add_node("node-a", KEY)
+    hostcheck.store(state.db, "node-a", _report(
+        updates={"manager": "apt", "pending": 0, "security": 0, "lists_at": NOW - 3600,
+                 "unread": ["http://security.debian.org/debian-security trixie-security"]}))
+    f = _host_findings(state)["package_source_unread"]
+    assert f["severity"] == "high" and f["title"] == "Security updates can't be seen"
+    assert "trixie-security" in f["detail"] and "can't be trusted" in f["detail"]
+    hostcheck.store(state.db, "node-a", _report(
+        updates={"manager": "apt", "lists_at": NOW - 3600,
+                 "unread": ["https://example.internal/debian stable", "https://example.internal/extras stable"]}))
+    f = _host_findings(state)["package_source_unread"]
+    assert f["severity"] == "medium" and f["title"] == "2 package sources not read"
 
 
 def test_arch_agent_report(state):
