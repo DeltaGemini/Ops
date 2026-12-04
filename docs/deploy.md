@@ -191,9 +191,31 @@ OPS_DOCKER_HOST=tcp://127.0.0.1:2375 ops-agent -once
 
 ## 6. Node health, alerts and service widgets
 
-**Metrics.** The agent reads CPU, memory, disks, temperatures and fan speeds
-from [Glances](https://github.com/nicolargo/glances) if it runs on the node
-in web server mode (`glances -w`, port 61208). Check it answers:
+**Metrics.** The agent reads CPU, memory, load, disks, temperatures and fan
+speeds itself, from the kernel (`/proc` and `/sys`), so nothing else needs to
+run on the node. With the default `OPS_HOST_METRICS=auto` it uses
+[Glances](https://github.com/nicolargo/glances) instead when Glances answers
+at `OPS_GLANCES_URL`, and falls back to its own reading when it doesn't.
+`OPS_HOST_METRICS=on` always uses the built-in reading; `off` never does.
+
+In a container, the built-in reading sees the host's CPU, memory and
+sensors without extra mounts. To chart disks, mount the host folders whose
+disks you want under `OPS_HOST_ROOT`, read-only. The simplest is the whole
+host:
+
+```yaml
+    volumes:
+      - /:/host:ro
+```
+
+or only the mounts you care about, such as `- /srv:/host/srv:ro`. Disks
+are shown under their host paths (`/srv/data`, not `/host/srv/data`). The
+agent reads only each filesystem's size; whatever you mount is still
+readable by the agent's user, so mount no more than you want charted. An
+agent running directly on the host (section 4) sees every mount.
+
+If Glances runs on the node in web server mode (`glances -w`, port 61208),
+check it answers:
 
 ```bash
 curl -s http://127.0.0.1:61208/api/4/sensors
@@ -407,9 +429,27 @@ service, waits for it to be healthy, and keeps the old image so you can
 roll back. See `PERMISSIONS.md` for everything the executor can do.
 
 The executor is a host service, not a container: it runs as root under
-systemd so it can ask OpenMediaVault to run compose commands without a
-stored password. It currently supports OpenMediaVault's compose plugin
-only, and only containers that belong to one of its stacks.
+systemd so it can run the deploy tool without a stored password. It has two
+deploy backends, set with `backend` in its config:
+
+- `omv` (default): OpenMediaVault's compose plugin, for containers that
+  belong to one of its stacks.
+- `compose`: the plain Docker Compose command line (`docker compose`, v2.17
+  or newer for previews), for any node with Docker. It updates a container
+  through the project its compose labels name, using that project's own
+  files, and only when the project lies under one of the folders listed in
+  `compose_roots`:
+
+  ```json
+    "backend": "compose",
+    "compose_roots": ["/srv/stacks"],
+  ```
+
+  The executor never edits your compose files: keep editing them as you do
+  now; Ops only runs `pull` and `up -d` for one service. The unit sets
+  `ProtectHome=yes`, so for stacks under `/home`, or images from a private
+  registry whose login is in `/root/.docker`, add a drop-in
+  (`systemctl edit ops-executor`) with `ProtectHome=read-only`.
 
 On each node whose containers Ops should update:
 
@@ -445,7 +485,7 @@ On each node whose containers Ops should update:
    ```
 
    `preview` prints the stack, service and the two commands an update would
-   run. `host-report` prints what the hub will be sent every 6 hours:
+   run (with the compose backend, also Compose's own dry run). `host-report` prints what the hub will be sent every 6 hours:
    failed SSH logins, pending updates, whether a restart is needed, and the
    firewall's policy.
 
@@ -465,8 +505,9 @@ On each node whose containers Ops should update:
 
    The Updates page then shows tick boxes for that node's containers.
 
-Updates run one at a time per node; nodes run in parallel. A container whose
-compose file isn't an OpenMediaVault stack is refused with a reason. An
+Updates run one at a time per node; nodes run in parallel. A container the
+backend doesn't manage (not an OpenMediaVault stack, or outside
+`compose_roots`) is refused with a reason. An
 update that fails or leaves the container unhealthy is reported on the
 page (and through ntfy, if configured); use **Roll back** to return to the
 previous image. Data the newer version changed, such as a migrated
@@ -818,7 +859,8 @@ Agent:
 | `OPS_NODE_NAME` | – | informational; the hub identifies nodes by key |
 | `OPS_NODE_ADDRESS` | – | address for container links, if not set on the hub |
 | `OPS_DOCKER_HOST` | `tcp://127.0.0.1:2375` | socket proxy, or `off` |
-| `OPS_HOST_ROOT` | `/` | where the host's `/etc` is mounted |
+| `OPS_HOST_ROOT` | `/` | where host files are mounted: `/etc/hostname`, `/etc/os-release`, and folders whose disks to chart |
+| `OPS_HOST_METRICS` | `auto` | built-in metrics from `/proc` and `/sys`: `auto` (when Glances doesn't answer), `on` (always, Glances unused) or `off` |
 | `OPS_POLL_INTERVAL` | from the hub (10 s) | seconds between checks |
 | `OPS_GLANCES_URL` | `http://127.0.0.1:61208` | Glances web server, or `off` |
 | `OPS_METRIC_SOURCES` | – | JSON list of custom sensor sources (section 6) |

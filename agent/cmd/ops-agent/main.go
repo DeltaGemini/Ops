@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"ops/agent/internal/config"
@@ -55,7 +56,7 @@ func main() {
 		os.Exit(2)
 	}
 
-	mc, err := newMetrics(cfg.GlancesURL, cfg.MetricSources)
+	mc, err := newMetrics(cfg.GlancesURL, cfg.HostMetrics, cfg.HostRoot, cfg.MetricSources)
 	if err != nil {
 		logger.Error("configuration error", "error", err)
 		os.Exit(2)
@@ -90,10 +91,18 @@ func newCollector(dockerHost, hostRoot string) (*snapshot.Collector, error) {
 	return c, nil
 }
 
-func newMetrics(glancesURL, sources string) (*metrics.Collector, error) {
+func newMetrics(glancesURL, hostMetrics, hostRoot, sources string) (*metrics.Collector, error) {
 	mc := &metrics.Collector{}
-	if glancesURL != "" {
+	host := &metrics.Host{Root: hostRoot}
+	switch {
+	case hostMetrics == "on":
+		mc.Adapters = append(mc.Adapters, host)
+	case glancesURL != "" && hostMetrics == "auto":
+		mc.Adapters = append(mc.Adapters, &metrics.Fallback{Primary: &metrics.Glances{BaseURL: glancesURL}, Backup: host})
+	case glancesURL != "":
 		mc.Adapters = append(mc.Adapters, &metrics.Glances{BaseURL: glancesURL})
+	case hostMetrics == "auto":
+		mc.Adapters = append(mc.Adapters, host)
 	}
 	list, err := metrics.ParseHTTPSources(sources)
 	if err != nil {
@@ -130,7 +139,11 @@ func runOnce(logger *slog.Logger) int {
 	if glances == "off" {
 		glances = ""
 	}
-	mc, err := newMetrics(glances, os.Getenv("OPS_METRIC_SOURCES"))
+	hm := strings.ToLower(os.Getenv("OPS_HOST_METRICS"))
+	if hm == "" {
+		hm = "auto"
+	}
+	mc, err := newMetrics(glances, hm, root, os.Getenv("OPS_METRIC_SOURCES"))
 	if err != nil {
 		logger.Error("configuration error", "error", err)
 		return 2

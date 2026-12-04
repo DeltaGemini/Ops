@@ -62,7 +62,7 @@ Ops never sends telemetry or phones home.
 
 - **Compose files belong to the deploy backend.** Never write, edit or
   generate compose files on disk. Redeploys go through the backend adapter
-  (OpenMediaVault's RPC first, plain Docker Compose later).
+  (OpenMediaVault's RPC, or the plain Docker Compose command line).
 - **Hubs never hold the Docker socket or root.** Reading and changing are separate.
 - **Agents are read-only:** Docker access only through a socket proxy limited
   to GET. Agents, workers and executors open no listening ports; they connect

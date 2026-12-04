@@ -92,7 +92,7 @@ func TestMetricsSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.GlancesURL != "http://127.0.0.1:61208" || c.MetricsInterval != 30*time.Second {
+	if c.GlancesURL != "http://127.0.0.1:61208" || c.MetricsInterval != 30*time.Second || c.HostMetrics != "auto" {
 		t.Fatalf("defaults: %q %v", c.GlancesURL, c.MetricsInterval)
 	}
 	m["OPS_GLANCES_URL"] = "off"
@@ -100,7 +100,11 @@ func TestMetricsSettings(t *testing.T) {
 	if c, err = Load(env(m)); err != nil || c.GlancesURL != "" || c.MetricsInterval != time.Minute {
 		t.Fatalf("got %+v, %v", c, err)
 	}
-	for k, v := range map[string]string{"OPS_GLANCES_URL": "ftp://x", "OPS_METRICS_INTERVAL": "5"} {
+	m["OPS_HOST_METRICS"] = "ON"
+	if c, err = Load(env(m)); err != nil || c.HostMetrics != "on" {
+		t.Fatalf("host metrics: %+v, %v", c, err)
+	}
+	for k, v := range map[string]string{"OPS_GLANCES_URL": "ftp://x", "OPS_METRICS_INTERVAL": "5", "OPS_HOST_METRICS": "maybe"} {
 		bad := base()
 		bad[k] = v
 		if _, err := Load(env(bad)); err == nil {

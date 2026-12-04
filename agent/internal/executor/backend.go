@@ -40,6 +40,11 @@ type Target struct {
 	Service   string
 	ImageRef  string // the image reference the container was created from
 	ImageID   string // the image it runs
+	// Plain Docker Compose only: the project folder, its compose files and
+	// environment files, from the labels Compose put on the container.
+	Dir      string
+	Files    []string
+	EnvFiles []string
 }
 
 // Backend deploys through the node's deploy tool. Only the executor calls

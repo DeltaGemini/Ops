@@ -77,7 +77,7 @@ func main() {
 		os.Exit(2)
 	}
 	if os.Geteuid() != 0 {
-		log.Error("ops-executor must run as root: OpenMediaVault only lets an administrator run compose commands")
+		log.Error("ops-executor must run as root: it runs the deploy tool and reads root-only host files")
 		os.Exit(2)
 	}
 	state, err := executor.LoadState(cfg.State)
@@ -88,7 +88,7 @@ func main() {
 	ex := &executor.Executor{
 		Node: cfg.Node, Keys: keys, Window: time.Duration(cfg.MaxSkew) * time.Second,
 		State: state, Audit: executor.NewAudit(cfg.AuditLog),
-		Backend: &executor.OMV{Run: executor.ExecRunner{}},
+		Backend: executor.NewBackend(cfg, executor.ExecRunner{}),
 		Host:    &hostreport.Reader{Run: hostreport.ExecRunner{}, Root: "/", Source: "executor", AsRoot: true},
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -152,13 +152,14 @@ func check(path string) int {
 
 // preview shows, without running anything, what an update would run.
 func preview(path, container string) int {
-	if _, _, err := executor.LoadConfig(path); err != nil {
+	cfg, _, err := executor.LoadConfig(path)
+	if err != nil {
 		fmt.Println("config:", err)
 		return 1
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	b := &executor.OMV{Run: executor.ExecRunner{}}
+	b := executor.NewBackend(cfg, executor.ExecRunner{})
 	t, err := b.Resolve(ctx, container)
 	if err != nil {
 		fmt.Println(err)
