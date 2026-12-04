@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { ago } from "./format";
-import type { Finding, HostReportStatus, ScannerStatus } from "./types";
+import type { Finding, HostReportStatus, ScannerStatus, TailscaleStatus } from "./types";
 
 /** One line about the scanner worker, for the Security findings section. */
 export function scannerText(
@@ -71,4 +71,11 @@ export function hostReportText(hosts: HostReportStatus[] | undefined, now = Date
     return `${h.node} ${when} (${h.source === "executor" ? "executor" : "agent"}${gaps}${stale})`;
   });
   return `Host reports: ${parts.join("; ")}.`;
+}
+
+export function tailscaleText(ts: TailscaleStatus | null | undefined): string | null {
+  if (!ts) return null;
+  if (!ts.checked_at) return "Tailscale: not checked yet (every 4 hours, from the hub in control).";
+  if (!ts.ok) return `Tailscale: the last check ${ago(ts.checked_at)} failed: ${ts.error ?? "unknown error"}.`;
+  return `Tailscale: ${ts.devices} device${ts.devices === 1 ? "" : "s"}, checked ${ago(ts.checked_at)}.`;
 }

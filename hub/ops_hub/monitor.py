@@ -77,6 +77,8 @@ class Monitor:
         if self.state.writable:
             if self.state.hostchecks is not None:
                 self.state.hostchecks.tick(now)
+            if self.state.tailscale is not None:
+                self.state.tailscale.tick(now)
             await self.check_findings(now)
         if now - self.last_maintained >= MAINTAIN_EVERY:
             await asyncio.to_thread(maintain, self.state.db, now)

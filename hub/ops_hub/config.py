@@ -58,6 +58,10 @@ class Settings:
     scan_window: tuple[int, int] | None = (1, 6)
     # Hand the worker nightly port scans of the nodes' LAN addresses.
     port_scan: bool = True
+    # Tailscale device checks with a read-only OAuth client (optional).
+    tailscale_client_id: str | None = None
+    tailscale_secret_file: Path | None = None
+    tailscale_tailnet: str = "-"
 
     @property
     def secret_key_path(self) -> Path:
@@ -128,7 +132,17 @@ class Settings:
             update_interval=_update_interval(env.get("OPS_UPDATE_INTERVAL", "21600")),
             scan_window=_scan_window(env.get("OPS_SCAN_WINDOW", "01-06")),
             port_scan=_on_off(env.get("OPS_PORT_SCAN", "on"), "OPS_PORT_SCAN"),
+            tailscale_client_id=env.get("OPS_TAILSCALE_CLIENT_ID", "").strip() or None,
+            tailscale_secret_file=path("OPS_TAILSCALE_CLIENT_SECRET_FILE"),
+            tailscale_tailnet=_tailnet(env.get("OPS_TAILSCALE_TAILNET", "-")),
         )
+
+
+def _tailnet(value: str) -> str:
+    v = value.strip() or "-"
+    if not re.fullmatch(r"[A-Za-z0-9._@-]{1,100}", v):
+        raise ConfigError(f"OPS_TAILSCALE_TAILNET must be a tailnet name or -, got {value!r}")
+    return v
 
 
 def _on_off(value: str, name: str) -> bool:

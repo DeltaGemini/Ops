@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { findingPlace, hostReportText, portScanText, scannerText } from "./security";
+import { findingPlace, hostReportText, portScanText, scannerText, tailscaleText } from "./security";
 import type { ScannerStatus } from "./types";
 
 const base: ScannerStatus = {
@@ -102,5 +102,20 @@ describe("hostReportText", () => {
     expect(text).toContain("node-a");
     expect(text).toContain("(executor, out of date)");
     expect(text).toContain("1 part unreadable");
+  });
+});
+
+describe("tailscaleText", () => {
+  it("says nothing when Tailscale isn't set up", () => {
+    expect(tailscaleText(null)).toBeNull();
+    expect(tailscaleText(undefined)).toBeNull();
+  });
+  it("reports devices and failures", () => {
+    const now = Date.now() / 1000;
+    expect(tailscaleText({ checked_at: null, ok: null, error: null, devices: 0 })).toMatch(/not checked yet/);
+    expect(tailscaleText({ checked_at: now, ok: true, error: null, devices: 3 })).toMatch(/3 devices, checked/);
+    expect(tailscaleText({ checked_at: now, ok: false, error: "the OAuth client may not read devices", devices: 3 })).toMatch(
+      /failed: the OAuth client may not read devices/,
+    );
   });
 });
