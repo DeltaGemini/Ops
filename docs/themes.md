@@ -39,8 +39,9 @@ theme files aren't copied between hubs (the choice of theme is).
 - `label`: the name in the theme menu.
 - `base`: the built-in theme it builds on: `light`, `dark` (default),
   `jefferies` (a condensed font, uppercase titles and rounded colour-blocked
-  frames) or `occupation` (the same font, amber, with cut corners). Your
-  tokens override the base's. Themes written for 0.11 with the base
+  frames) or `occupation` (the same font; aqua and dusty-rose colour
+  blocks with black seams, angular tiles, segmented meters and chevron
+  section bars). Your tokens override the base's. Themes written for 0.11 with the base
   `console` get `jefferies`.
 - `swatches`: up to five colours shown in the menu.
 - `tokens`: design tokens, by their CSS variable name without `--ops-`.
@@ -70,6 +71,11 @@ Keep readable contrast for the healthy, warning and critical colours.
 | `tile-radius`, `tile-height` | tile corners, and the smallest tile height (tiles in a row share a height) |
 | `tile-clip`, `stat-clip`, `section-clip` | a CSS `clip-path` such as `polygon(…)` for cut corners on tiles, stat boxes and section bars and buttons; `none` by default |
 | `stat-bg`, `stat-radius`, `stat-value-color` | the boxes service stats sit in |
+| `tile-bg` | the tile background: a colour or a CSS gradient |
+| `tile-band`, `tile-band-height` | a band along each tile's top edge (a colour or gradient); `0px` high by default |
+| `bar-height`, `bar-radius`, `bar-mask` | meter bars; `bar-mask` is a CSS mask such as `repeating-linear-gradient(110deg, #000 0 7px, transparent 7px 10px)` that cuts track and fill into segments |
+| `group-head-mask`, `group-head-pattern-opacity` | a pattern in the section colour behind the section head, drawn through a CSS mask (shows beside the title when `group-title-grow` is `0 1 auto`) |
+| `header-band`, `header-band-height` | a band along the bottom of the header |
 
 Themes may use only fonts the browser already has or that Ops bundles
 (Antonio, through the jefferies or occupation base): Ops loads nothing from outside.
