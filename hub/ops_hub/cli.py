@@ -273,6 +273,9 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
     state = HubState.create(settings)
     web_app, agent_app = create_apps(state)
     cert, key = ensure_certificate(settings.data_dir)
+    from . import webtls
+
+    web_cert = webtls.certificate(settings)
     if not state.password.configured:
         log.warning("OPS_ADMIN_PASSWORD_FILE is not set or missing: nobody can log in.")
     if state.notifier.configured:
@@ -292,13 +295,21 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
     window = settings.scan_window
     log.info("image rescans: daily, %s", f"between {window[0]:02d}:00 and {window[1]:02d}:00" if window else "at any time")
     log.info(
-        "starting %s hub %r: web on %s:%d, agents on %s:%d (TLS, %s)",
-        settings.role, settings.hub_name, *settings.web_listen, *settings.agent_listen, fingerprint(cert),
+        "starting %s hub %r: web on %s:%d (%s), agents on %s:%d (TLS, %s)",
+        settings.role, settings.hub_name, *settings.web_listen,
+        "plain HTTP" if web_cert is None else f"HTTPS, {settings.web_tls} certificate",
+        *settings.agent_listen, fingerprint(cert),
     )
 
     common = {"log_level": "info", "proxy_headers": False, "server_header": False}
     web = uvicorn.Server(
-        uvicorn.Config(web_app, host=settings.web_listen[0], port=settings.web_listen[1], **common)
+        uvicorn.Config(
+            web_app,
+            host=settings.web_listen[0],
+            port=settings.web_listen[1],
+            **({"ssl_certfile": str(web_cert[0]), "ssl_keyfile": str(web_cert[1])} if web_cert else {}),
+            **common,
+        )
     )
     agents = uvicorn.Server(
         uvicorn.Config(

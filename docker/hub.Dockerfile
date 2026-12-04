@@ -34,6 +34,6 @@ USER 10001
 VOLUME /data
 EXPOSE 8080 8443
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
-  CMD ["python", "-c", "import os, urllib.request; p = os.environ.get('OPS_HUB_LISTEN', ':8080').rsplit(':', 1)[1]; urllib.request.urlopen(f'http://127.0.0.1:{p}/api/v1/health', timeout=4)"]
+  CMD ["python", "-c", "import os, ssl, urllib.request; p = os.environ.get('OPS_HUB_LISTEN', ':8080').rsplit(':', 1)[1]; t = os.environ.get('OPS_WEB_TLS', 'off').strip().lower() not in ('', 'off'); urllib.request.urlopen(f\"{'https' if t else 'http'}://127.0.0.1:{p}/api/v1/health\", timeout=4, context=ssl._create_unverified_context() if t else None)"]
 ENTRYPOINT ["ops-hub"]
 CMD ["serve"]

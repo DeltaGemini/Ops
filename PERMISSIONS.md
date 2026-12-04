@@ -199,8 +199,12 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
 ## Hubs (primary and standby)
 
 - **Listening ports:**
-  - web UI and API: `8080/tcp`, plain HTTP (`OPS_HUB_LISTEN`). Keep it to the
-    LAN or a VPN; put a TLS reverse proxy in front if you need HTTPS.
+  - web UI and API: `8080/tcp` (`OPS_HUB_LISTEN`). Plain HTTP by default:
+    keep it to the LAN or a VPN. With `OPS_WEB_TLS` it serves HTTPS instead,
+    with a self-signed certificate the hub makes or your own certificate
+    files (read at start, read-only mount). The security list shows a low
+    finding while it's plain HTTP, and warns before your own certificate
+    expires.
   - agent endpoint: `8443/tcp`, TLS with a self-signed certificate that
     agents pin by fingerprint (`OPS_AGENT_LISTEN`). It serves only
     `/agent/v1/connect`, the scanner worker's `/worker/v1/*` (answered only
@@ -231,6 +235,9 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
     commands.
   - `agent-tls.key` / `agent-tls.crt`: the agent endpoint's key (mode 0600)
     and certificate.
+  - `web-tls.key` / `web-tls.crt` (only with `OPS_WEB_TLS=self-signed`): the
+    dashboard's key (mode 0600) and certificate, remade when
+    `OPS_WEB_TLS_NAMES` changes.
 - **Stored hashed:** node agent keys, standby peer keys and device tokens
   (SHA-256). The plain key or token is shown once when it is issued and
   never stored or logged. Device tokens (with their names and scopes) are

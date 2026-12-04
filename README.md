@@ -15,10 +15,15 @@ A self-hosted homelab dashboard, update manager and security audit in one tool.
 > audit covers container configuration, image vulnerabilities (scanner
 > worker), host checks, port scans and Tailscale key expiry. Named actions
 > (Wake-on-LAN first) and a token-based API for companion apps are in place.
-> See [`docs/deploy.md`](docs/deploy.md) to try it, and
-> [`docs/companion-api.md`](docs/companion-api.md) for the companion API.
+> Start with [`docs/quickstart.md`](docs/quickstart.md) (one node, about ten
+> minutes); [`docs/deploy.md`](docs/deploy.md) covers everything else, and
+> [`docs/companion-api.md`](docs/companion-api.md) describes the companion API.
 
-## What it will do
+![The dashboard: two nodes with health charts and their containers, some with updates waiting](docs/screenshots/dashboard.png)
+
+<sub>Screenshots use made-up demo data (`scripts/demo_data.py`).</sub>
+
+## What it does
 
 - **Dashboard:** finds every container automatically and lays them out by drag
   and drop, with widgets for services and node health (CPU, memory, disks,
@@ -28,8 +33,12 @@ A self-hosted homelab dashboard, update manager and security audit in one tool.
 - **Updates:** shows which images have newer versions and the release notes in
   between, then updates one or more containers on request, with rollback and a
   per-container update policy.
-- **Security:** container configuration checks, image CVE scans, host and
-  network findings, grouped by severity.
+- **Security** ([screenshot](docs/screenshots/alerts.png)): container configuration checks, image CVE scans, failed
+  logins, pending updates, firewall and open-port findings, Tailscale key
+  expiry, grouped by severity.
+- **Actions:** Wake-on-LAN buttons, sent by a node's executor.
+- **Companion API:** device tokens, a compact status summary and a live
+  event stream for apps and scripts.
 - **Redundancy:** a primary hub and a read-only standby hub, so the dashboard
   stays up when one node is down. The standby only takes over when you tell it to.
 
@@ -40,7 +49,7 @@ A self-hosted homelab dashboard, update manager and security audit in one tool.
 | Primary hub | one node | Web UI, API, SQLite storage, update checks. The only hub that sends changes. |
 | Standby hub | another node | Gets live data from the agents too and copies its setup from the primary; read-only, with manual takeover. Also runs the image scanner. |
 | Agent | every node | Read-only. Reports containers, images, metrics and host findings. Connects out to the hub; opens no ports. |
-| Executor | nodes with containers | Runs a short allowlist of signed commands (pull, redeploy, roll back) through the deploy backend. |
+| Executor | nodes with containers | Runs a short allowlist of signed commands (pull, redeploy, roll back, Wake-on-LAN) through the deploy backend. |
 
 Stack: Python (FastAPI) and React for the hubs, Go for the agent and executor.
 
@@ -54,7 +63,7 @@ See [`PERMISSIONS.md`](PERMISSIONS.md) for exactly what each component may do.
 | `web/` | dashboard (React, TypeScript) |
 | `agent/` | node agent (Go, single static binary) |
 | `docker/` | container image definitions |
-| `docs/` | deployment guide |
+| `docs/` | quick start, deployment guide, companion API |
 | `scripts/` | repository checks (private terms, licences, SBOM, licence headers) |
 
 ## Development
@@ -74,7 +83,8 @@ cd agent && go test ./... && go build ./cmd/ops-agent
 
 ## Contributing
 
-Install the hooks once per clone (needs [pre-commit](https://pre-commit.com)):
+See [`CONTRIBUTING.md`](CONTRIBUTING.md). To report a vulnerability, see
+[`SECURITY.md`](SECURITY.md). Install the hooks once per clone (needs [pre-commit](https://pre-commit.com)):
 
 ```bash
 pre-commit install --hook-type pre-commit --hook-type commit-msg

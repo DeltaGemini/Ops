@@ -58,6 +58,12 @@ class Settings:
     scan_window: tuple[int, int] | None = (1, 6)
     # Hand the worker nightly port scans of the nodes' LAN addresses.
     port_scan: bool = True
+    # Dashboard TLS: "off", "self-signed" or "files" (owner's certificate).
+    web_tls: str = "off"
+    web_tls_cert_file: Path | None = None
+    web_tls_key_file: Path | None = None
+    # Extra names for the self-signed dashboard certificate.
+    web_tls_names: tuple[str, ...] = ()
     # Tailscale device checks with a read-only OAuth client (optional).
     tailscale_client_id: str | None = None
     tailscale_secret_file: Path | None = None
@@ -109,6 +115,23 @@ class Settings:
             if not re.fullmatch(r"sha256:[0-9a-f]{64}", primary_fp):
                 raise ConfigError("OPS_PRIMARY_FINGERPRINT must look like sha256: followed by 64 hex digits")
 
+        web_tls = env.get("OPS_WEB_TLS", "off").strip().lower() or "off"
+        if web_tls not in ("off", "self-signed", "files"):
+            raise ConfigError(f"OPS_WEB_TLS must be off, self-signed or files; got {web_tls!r}")
+        web_cert, web_key = path("OPS_WEB_TLS_CERT_FILE"), path("OPS_WEB_TLS_KEY_FILE")
+        if web_tls == "files":
+            if not web_cert or not web_key:
+                raise ConfigError("OPS_WEB_TLS=files needs OPS_WEB_TLS_CERT_FILE and OPS_WEB_TLS_KEY_FILE")
+            for name, f in (("OPS_WEB_TLS_CERT_FILE", web_cert), ("OPS_WEB_TLS_KEY_FILE", web_key)):
+                if not f.is_file():
+                    raise ConfigError(f"{name}: {f} doesn't exist or isn't a file")
+        elif web_cert or web_key:
+            raise ConfigError("OPS_WEB_TLS_CERT_FILE and OPS_WEB_TLS_KEY_FILE are only used with OPS_WEB_TLS=files")
+        web_names = tuple(n.strip() for n in env.get("OPS_WEB_TLS_NAMES", "").split(",") if n.strip())
+        for n in web_names:
+            if not re.fullmatch(r"[A-Za-z0-9.:-]{1,253}", n):
+                raise ConfigError(f"OPS_WEB_TLS_NAMES: {n!r} isn't a host name or address")
+
         return cls(
             role=role,
             hub_name=env.get("OPS_HUB_NAME", "hub").strip() or "hub",
@@ -135,6 +158,10 @@ class Settings:
             tailscale_client_id=env.get("OPS_TAILSCALE_CLIENT_ID", "").strip() or None,
             tailscale_secret_file=path("OPS_TAILSCALE_CLIENT_SECRET_FILE"),
             tailscale_tailnet=_tailnet(env.get("OPS_TAILSCALE_TAILNET", "-")),
+            web_tls=web_tls,
+            web_tls_cert_file=web_cert,
+            web_tls_key_file=web_key,
+            web_tls_names=web_names,
         )
 
 
