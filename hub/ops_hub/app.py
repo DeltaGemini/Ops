@@ -11,7 +11,8 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from .agents import create_agent_app
-from .api import router
+from .api import router, set_session_cookie
+from .security import SESSION_COOKIE
 from .state import HubState
 
 # FastAPI ships optional OpenTelemetry instrumentation. Ops sends no
@@ -57,6 +58,12 @@ def create_web_app(state: HubState) -> FastAPI:
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
         response = await call_next(request)
+        # Renew a session that is in use, so it doesn't run out while used.
+        if request.url.path.startswith("/api/") and request.url.path != "/api/v1/auth/logout" and response.status_code < 400:
+            renewed = state.sessions.renewal(request.cookies.get(SESSION_COOKIE))
+            if renewed:
+                token, remember = renewed
+                set_session_cookie(response, request, token, state.sessions.lifetime if remember else None)
         if not request.url.path.startswith("/api/docs"):
             for k, v in headers.items():
                 response.headers.setdefault(k, v)

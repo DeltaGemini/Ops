@@ -157,6 +157,8 @@ def main() -> int:
     for node, (addr, _, _) in NODES.items():
         if not db.get_node(node):
             db.add_node(node, f"demo-key-{node}", addr)
+        # Demo nodes have an executor, so the tiles show their container menu.
+        db.set_agent_info(node, {"agent_version": "demo", "executor": True})
         for i in range(24 * 120, 0, -1):  # the last 24 hours, every 30 s
             t = now - i * 30
             metrics.record(db, node, reading(node, t), now=t)

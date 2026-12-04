@@ -8,6 +8,8 @@ A custom theme is a JSON file such as `my-theme.json`:
      "tokens": {"color-bg": "#101010", "color-accent": "#ff9900"}}
 
 Token names are the design-token CSS variables without the `--ops-` prefix.
+`base` is the built-in theme it builds on: light, dark (the default) or
+console. See docs/themes.md for the tokens a theme can set.
 """
 
 from __future__ import annotations
@@ -54,7 +56,9 @@ def _custom(path: Path) -> dict[str, Any] | None:
         "id": theme_id,
         "label": str(data.get("label") or theme_id)[:64],
         "builtin": False,
-        "base": data.get("base") if data.get("base") in ("light", "dark") else "dark",
+        # A custom theme builds on a built-in one: its tokens override that
+        # theme's (the console base brings its condensed font and shapes).
+        "base": data.get("base") if data.get("base") in ("light", "dark", "console") else "dark",
         "swatches": swatches,
         "tokens": tokens,
     }

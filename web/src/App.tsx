@@ -5,6 +5,7 @@ import { ActionsPage } from "./components/ActionsPage";
 import { AlertsPage } from "./components/AlertsPage";
 import { Dashboard } from "./components/Dashboard";
 import { Header } from "./components/Header";
+import { HistoryPage } from "./components/History";
 import { Login } from "./components/Login";
 import { UpdatesPage } from "./components/UpdatesPage";
 import { applyTheme } from "./theme";
@@ -13,12 +14,13 @@ import type { Dashboard as DashboardData, HubInfo, Layout, Theme } from "./types
 const REFRESH_MS = 10_000;
 
 type Status = "loading" | "login" | "ready" | "error";
-type View = "dashboard" | "alerts" | "updates" | "actions";
+type View = "dashboard" | "alerts" | "updates" | "history" | "actions";
 
 function viewFromHash(): View {
   if (window.location.hash === "#/alerts") return "alerts";
   if (window.location.hash === "#/updates") return "updates";
   if (window.location.hash === "#/actions") return "actions";
+  if (window.location.hash === "#/history") return "history";
   return "dashboard";
 }
 
@@ -115,6 +117,8 @@ export function App() {
         updates={data?.updates?.waiting ?? 0}
         onUpdates={data ? () => go(view === "updates" ? "dashboard" : "updates") : undefined}
         updatesOpen={view === "updates"}
+        onHistory={data ? () => go(view === "history" ? "dashboard" : "history") : undefined}
+        historyOpen={view === "history"}
         onActions={data ? () => go(view === "actions" ? "dashboard" : "actions") : undefined}
         actionsOpen={view === "actions"}
         onHome={() => go("dashboard")}
@@ -149,6 +153,8 @@ export function App() {
             <AlertsPage data={data} />
           ) : view === "updates" ? (
             <UpdatesPage data={data} />
+          ) : view === "history" ? (
+            <HistoryPage data={data} />
           ) : view === "actions" ? (
             <ActionsPage data={data} />
           ) : (

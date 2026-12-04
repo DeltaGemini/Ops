@@ -352,3 +352,66 @@ def test_ops_never_updates_itself(state, admin):
     assert r.status_code == 409 and SELF_REASON in r.json()["detail"]
     r = admin.post("/api/v1/updates/preview", json={"keys": ["container:node-a/ops-agent"]})
     assert r.status_code == 409
+
+
+@pytest.mark.parametrize("action", ["start", "stop", "restart"])
+def test_container_control_job(state, monkeypatch, action):
+    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    _node(state, running=action != "start")
+    agent = FakeAgent(state)
+    state.connections["node-a"] = agent
+
+    async def go():
+        job = state.jobs.start(action, [CONTAINER])
+        if action == "stop":
+            # The agent reports the container stopped a moment later.
+            await asyncio.sleep(0.03)
+            snap = state.db.get_node("node-a").snapshot
+            snap["containers"][0]["state"] = "exited"
+            state.db.set_snapshot("node-a", snap)
+        elif action == "start":
+            await asyncio.sleep(0.03)
+            snap = state.db.get_node("node-a").snapshot
+            snap["containers"][0]["state"] = "running"
+            state.db.set_snapshot("node-a", snap)
+        return await _wait(state, job)
+
+    job = asyncio.run(go())
+    assert job["status"] == "done", job
+    assert [_payload(m["envelope"])["command"] for m in agent.sent] == [f"{action}_container"]
+    steps = [s["command"] for s in job["items"][0]["steps"]]
+    assert steps == [f"{action}_container", "stopped" if action == "stop" else "health"]
+
+
+def test_container_control_refusal_is_reported(state, monkeypatch):
+    _node(state)
+    state.connections["node-a"] = FakeAgent(state, {"restart_container": {
+        "status": "refused", "error": "starting and stopping containers is turned off on this node"}})
+    job = asyncio.run(_start_and_wait(state, "restart"))
+    assert job["status"] == "failed" and job["items"][0]["status"] == "refused"
+    assert "turned off" in job["items"][0]["steps"][0]["error"]
+
+
+def test_api_container_control(state, admin, monkeypatch):
+    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    _node(state)
+    body = {"key": CONTAINER, "action": "restart"}
+    assert admin.post("/api/v1/containers/control", json=body).status_code == 422  # not confirmed
+    assert admin.post("/api/v1/containers/control", json={**body, "action": "remove", "confirm": True}).status_code == 422
+    r = admin.post("/api/v1/containers/control", json={**body, "confirm": True})
+    assert r.status_code == 409 and "offline" in r.json()["detail"]
+    state.connections["node-a"] = FakeAgent(state)
+    r = admin.post("/api/v1/containers/control", json={**body, "confirm": True})
+    assert r.status_code == 202, r.text
+    assert r.json()["kind"] == "restart"
+    r = admin.post("/api/v1/containers/control", json={"key": "container:node-a/nope", "action": "stop", "confirm": True})
+    assert r.status_code == 404
+
+
+def test_container_control_spares_ops_itself():
+    from ops_hub.commands import control_why_not
+
+    assert control_why_not("ghcr.io/example/ops-hub:0.10", "restart")
+    assert control_why_not("ghcr.io/example/ops-agent:0.10", "stop")
+    assert control_why_not("ghcr.io/example/ops-agent:0.10", "restart") is None
+    assert control_why_not("example/app:1", "stop") is None

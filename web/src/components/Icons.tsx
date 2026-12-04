@@ -128,3 +128,38 @@ export const PowerIcon = () => (
     <path d="M6.3 7.2a8 8 0 1 0 11.4 0" />
   </Svg>
 );
+
+export const HistoryIcon = () => (
+  <Svg>
+    <path d="M3 12a9 9 0 1 0 3-6.7" />
+    <path d="M3 4v4h4" />
+    <path d="M12 7v5l3 2" />
+  </Svg>
+);
+
+export const PlayIcon = () => (
+  <Svg>
+    <path d="M7 5v14l11-7z" />
+  </Svg>
+);
+
+export const StopIcon = () => (
+  <Svg>
+    <rect x="6" y="6" width="12" height="12" rx="1.5" />
+  </Svg>
+);
+
+export const RestartIcon = () => (
+  <Svg>
+    <path d="M20 12a8 8 0 1 1-2.3-5.6" />
+    <path d="M20 4v5h-5" />
+  </Svg>
+);
+
+export const MenuIcon = () => (
+  <Svg>
+    <circle cx="12" cy="5" r="1.2" />
+    <circle cx="12" cy="12" r="1.2" />
+    <circle cx="12" cy="19" r="1.2" />
+  </Svg>
+);

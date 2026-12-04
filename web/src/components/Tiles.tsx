@@ -15,6 +15,7 @@ import type {
   WidgetView,
 } from "../types";
 import { AppIcon } from "./AppIcon";
+import { ContainerControls, ControlNote } from "./ContainerControls";
 import { ShieldIcon, UpdatesIcon } from "./Icons";
 import { NodeChart } from "./NodeChart";
 
@@ -142,7 +143,7 @@ export function Tile({ item, title, size, url, icon, hidden, editing, tools, cla
     item.kind === "node" ? (
       <NodeBody node={item.node} title={title} icon={icon} size={size} writable={writable} editing={editing} />
     ) : item.kind === "container" ? (
-      <ContainerBody node={item.node} c={item.container} title={title} icon={icon} />
+      <ContainerBody node={item.node} c={item.container} title={title} icon={icon} size={size} />
     ) : item.kind === "updates" ? (
       <UpdatesBody title={title} size={size} editing={editing} />
     ) : item.kind === "security" ? (
@@ -150,20 +151,17 @@ export function Tile({ item, title, size, url, icon, hidden, editing, tools, cla
     ) : (
       <LinkBody link={item.link} title={title} icon={icon} />
     );
-  const content = (
-    <>
+  // The link covers the whole tile (a "stretched" link), so buttons on the
+  // tile stay real buttons rather than sitting inside a link.
+  return (
+    <div className={`${classes}${url && !editing ? " has-link" : ""}`}>
+      {url && !editing && (
+        <a className="tile-link" href={url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${title}`} />
+      )}
       {tools && <div className="tile-row">{tools}</div>}
       {body}
-    </>
+    </div>
   );
-  if (url && !editing) {
-    return (
-      <a className={classes} href={url} target="_blank" rel="noopener noreferrer">
-        {content}
-      </a>
-    );
-  }
-  return <div className={classes}>{content}</div>;
 }
 
 function hostOf(url: string): string {
@@ -235,7 +233,19 @@ function UpdatesBody({ title, size, editing }: { title: string; size: Size; edit
   );
 }
 
-function ContainerBody({ node, c, title, icon }: { node: NodeView; c: Container; title: string; icon?: string | null }) {
+function ContainerBody({
+  node,
+  c,
+  title,
+  icon,
+  size,
+}: {
+  node: NodeView;
+  c: Container;
+  title: string;
+  icon?: string | null;
+  size: Size;
+}) {
   const health = containerHealth(c, node.online);
   const update = updateText(c.update);
   const ports = c.ports.filter((p) => p.public).map((p) => `${p.public}${p.type === "udp" ? "/udp" : ""}`);
@@ -253,7 +263,9 @@ function ContainerBody({ node, c, title, icon }: { node: NodeView; c: Container;
           </p>
         </div>
         <StatusBadge health={health} label={stateLabel(c, health)} />
+        <ContainerControls node={node} container={c} title={title} />
       </div>
+      <ControlNote container={c} />
       <dl className="tile-meta">
         {!node.online && (
           <div>
@@ -284,7 +296,7 @@ function ContainerBody({ node, c, title, icon }: { node: NodeView; c: Container;
           </div>
         )}
       </dl>
-      {c.widget && node.online && c.state === "running" && <WidgetBody w={c.widget} />}
+      {c.widget && node.online && c.state === "running" && <WidgetBody w={c.widget} max={size === "s" ? 4 : 6} />}
     </>
   );
 }
@@ -303,7 +315,7 @@ function statValue(s: WidgetStat): string {
   }
 }
 
-function WidgetBody({ w }: { w: WidgetView }) {
+function WidgetBody({ w, max }: { w: WidgetView; max: number }) {
   if (w.status === "down") {
     return <p className="widget-note" data-tone="critical">Not responding{w.error ? ` (${w.error})` : ""}</p>;
   }
@@ -322,7 +334,7 @@ function WidgetBody({ w }: { w: WidgetView }) {
   }
   return (
     <dl className="widget-stats">
-      {stats.slice(0, 6).map((s) => (
+      {stats.slice(0, max).map((s) => (
         <div key={s.label} data-kind={s.kind}>
           <dt>{s.label}</dt>
           <dd>{statValue(s)}</dd>

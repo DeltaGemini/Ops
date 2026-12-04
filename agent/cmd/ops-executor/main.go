@@ -6,7 +6,8 @@
 // It opens no network port: the local agent hands it commands over a Unix
 // socket that only root and the agent's group can open. It accepts only
 // preview, pull_image, redeploy_stack and rollback, each for one container,
-// the read-only host_report and wake (one Wake-on-LAN packet), each signed by a hub whose public key is in
+// start_container, stop_container and restart_container when the config
+// turns them on, the read-only host_report and wake (one Wake-on-LAN packet), each signed by a hub whose public key is in
 // its config, and it writes every command and result to a local audit log.
 //
 //	ops-executor                  run (as the systemd service does)
@@ -88,8 +89,9 @@ func main() {
 	ex := &executor.Executor{
 		Node: cfg.Node, Keys: keys, Window: time.Duration(cfg.MaxSkew) * time.Second,
 		State: state, Audit: executor.NewAudit(cfg.AuditLog),
-		Backend: executor.NewBackend(cfg, executor.ExecRunner{}),
-		Host:    &hostreport.Reader{Run: hostreport.ExecRunner{}, Root: "/", Source: "executor", AsRoot: true},
+		Backend:          executor.NewBackend(cfg, executor.ExecRunner{}),
+		Host:             &hostreport.Reader{Run: hostreport.ExecRunner{}, Root: "/", Source: "executor", AsRoot: true},
+		ContainerControl: cfg.ContainerControl,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -109,6 +111,11 @@ func check(path string) int {
 		return 1
 	}
 	fmt.Printf("config: ok (node %s, %d hub keys, socket %s, group %d)\n", cfg.Node, len(keys), cfg.Socket, cfg.SocketGID)
+	if cfg.ContainerControl {
+		fmt.Println("container control: on (start, stop and restart from the dashboard)")
+	} else {
+		fmt.Println("container control: off")
+	}
 	ok := true
 	r := executor.ExecRunner{}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

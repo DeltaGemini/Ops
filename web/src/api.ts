@@ -9,6 +9,7 @@ import type {
   OpsAction,
   Alert,
   ChartData,
+  ControlAction,
   ControlStatus,
   Dashboard,
   Finding,
@@ -61,7 +62,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 export const api = {
   hub: () => request<HubInfo>("GET", "/hub"),
-  login: (password: string) => request<{ ok: boolean }>("POST", "/auth/login", { password }),
+  login: (password: string, remember = true) => request<{ ok: boolean }>("POST", "/auth/login", { password, remember }),
   logout: () => request<{ ok: boolean }>("POST", "/auth/logout"),
   dashboard: () => request<Dashboard>("GET", "/dashboard"),
   actions: () => request<ActionsResponse>("GET", "/actions"),
@@ -76,7 +77,9 @@ export const api = {
   previewUpdates: (keys: string[]) => request<{ items: PreviewItem[] }>("POST", "/updates/preview", { keys }),
   applyUpdates: (keys: string[]) => request<UpdateJob>("POST", "/updates/apply", { keys, confirm: true }),
   rollback: (key: string) => request<UpdateJob>("POST", "/updates/rollback", { key, confirm: true }),
-  updateJobs: () => request<{ jobs: UpdateJob[] }>("GET", "/updates/jobs"),
+  updateJobs: (limit = 20) => request<{ jobs: UpdateJob[] }>("GET", `/updates/jobs?limit=${limit}`),
+  controlContainer: (key: string, action: ControlAction) =>
+    request<UpdateJob>("POST", "/containers/control", { key, action, confirm: true }),
   setPolicy: (key: string, policy: UpdatePolicy) =>
     request<{ key: string; policy: UpdatePolicy; policy_note: string | null; policy_warning?: string | null }>("PUT", "/updates/policy", {
       key,

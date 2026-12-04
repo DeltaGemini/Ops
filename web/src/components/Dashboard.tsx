@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   closestCorners,
+  type CollisionDetection,
   DndContext,
   DragOverlay,
   KeyboardSensor,
@@ -13,11 +14,19 @@ import {
   type DragOverEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import { rectSortingStrategy, SortableContext, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
+import {
+  arrayMove,
+  rectSortingStrategy,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { api, ApiError } from "../api";
 import { ago } from "../format";
 import { TakeOverButton, TakeoverBanner } from "./ControlBanners";
+import { ControlProvider } from "./ContainerControls";
 import {
   collectItems,
   displayName,
@@ -44,6 +53,30 @@ import { SecurityData, Tile, UpdatesData } from "./Tiles";
 import { WidgetDialog } from "./WidgetDialog";
 
 const NEXT_SIZE: Record<Size, Size> = { s: "m", m: "l", l: "s" };
+
+/** Sections are dragged by their own handle; their drag ids carry this prefix
+ * so they never mix with the tiles' drop targets. */
+const SECTION = "section:";
+export const sectionId = (groupId: string) => `${SECTION}${groupId}`;
+const isSection = (id: unknown) => String(id).startsWith(SECTION);
+
+/** A dragged section only lands on sections; a dragged tile only on tiles and groups. */
+export const collide: CollisionDetection = (args) =>
+  closestCorners({
+    ...args,
+    droppableContainers: args.droppableContainers.filter((c) => isSection(c.id) === isSection(args.active.id)),
+  });
+
+/** Moves a section to where another one is. Returns a new array. */
+export function moveSection(groups: Group[], from: string, to: string): Group[] {
+  const a = groups.findIndex((g) => g.id === from);
+  const b = groups.findIndex((g) => g.id === to);
+  if (a < 0 || b < 0 || a === b) return groups;
+  return arrayMove(groups, a, b);
+}
+
+/** Section colours repeat after this many sections. */
+const SECTION_COLOURS = 8;
 
 interface Draft {
   groups: Group[];
@@ -179,7 +212,7 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
   }
 
   function onDragOver({ active, over }: DragOverEvent) {
-    if (!over || !draft) return;
+    if (!over || !draft || isSection(active.id)) return;
     const from = findGroup(draft.groups, String(active.id));
     const to = findGroup(draft.groups, String(over.id));
     if (!from || !to || from.id === to.id) return;
@@ -190,6 +223,12 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
   function onDragEnd({ active, over }: DragEndEvent) {
     setActiveId(null);
     if (!over || !draft) return;
+    if (isSection(active.id)) {
+      const from = String(active.id).slice(SECTION.length);
+      const to = String(over.id).slice(SECTION.length);
+      update((d) => ({ ...d, groups: moveSection(d.groups, from, to) }));
+      return;
+    }
     const group = findGroup(draft.groups, String(active.id));
     if (!group) return;
     const index = over.id === group.id ? group.items.length - 1 : group.items.indexOf(String(over.id));
@@ -204,6 +243,7 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
     <IconCdn.Provider value={data.hub.icon_cdn ?? null}>
       <UpdatesData.Provider value={{ summary: data.updates ?? null, waiting }}>
       <SecurityData.Provider value={data.security ?? null}>
+      <ControlProvider enabled={data.hub.writable && data.hub.role === "primary" && !editing}>
       <main className={`page${editing ? " editing" : ""}`}>
         <HubBanners hub={data.hub} />
         {offline.map((n) => (
@@ -274,7 +314,9 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
                   <PlusIcon /> Add Security widget
                 </button>
               )}
-              <span className="group-count">Drag tiles by their handle. Hidden tiles are shown faded while editing.</span>
+              <span className="group-count">
+                Drag tiles and sections by their handles. Hidden tiles are shown faded while editing.
+              </span>
             </>
           ) : (
             <>
@@ -334,9 +376,16 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
             </p>
           </div>
         ) : (
+          <div className="dash">
+          <SectionNav
+            groups={shownGroups
+              .map((g, index) => ({ group: g, colour: (index % SECTION_COLOURS) + 1 }))
+              .filter(({ group }) => editing || group.items.some(shown))}
+          />
+          <div className="dash-main">
           <DndContext
             sensors={sensors}
-            collisionDetection={closestCorners}
+            collisionDetection={collide}
             onDragStart={onDragStart}
             onDragOver={onDragOver}
             onDragEnd={onDragEnd}
@@ -350,13 +399,15 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
                 </button>
               </div>
             )}
-            {shownGroups.map((group) => {
+            <SortableContext items={shownGroups.map((g) => sectionId(g.id))} strategy={verticalListSortingStrategy}>
+            {shownGroups.map((group, index) => {
               const visible = editing ? group.items : group.items.filter(shown);
               if (!editing && visible.length === 0) return null;
               return (
                 <GroupSection
                   key={group.id}
                   group={group}
+                  colour={(index % SECTION_COLOURS) + 1}
                   editing={editing}
                   onRename={(title) =>
                     update((d) => ({ ...d, groups: d.groups.map((g) => (g.id === group.id ? { ...g, title } : g)) }))
@@ -411,6 +462,7 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
                 </GroupSection>
               );
             })}
+            </SortableContext>
             <DragOverlay>
               {activeItem ? (
                 <Tile
@@ -426,6 +478,8 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
               ) : null}
             </DragOverlay>
           </DndContext>
+          </div>
+          </div>
         )}
         {configuring &&
           (() => {
@@ -471,6 +525,7 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
           />
         )}
       </main>
+      </ControlProvider>
       </SecurityData.Provider>
       </UpdatesData.Provider>
     </IconCdn.Provider>
@@ -518,8 +573,35 @@ function TileEditor({ edit, items, layout, draft, onClose, onLink, onDeleteLink,
   );
 }
 
+/** A column of section buttons beside the dashboard. Hidden unless the
+ * theme shows it (--ops-section-nav), and on narrow screens. */
+function SectionNav({ groups }: { groups: { group: Group; colour: number }[] }) {
+  if (groups.length < 2) return null;
+  return (
+    <nav className="section-nav" aria-label="Sections">
+      <ul>
+        {groups.map(({ group, colour }) => (
+          <li key={group.id}>
+            <button
+              className="section-nav-item"
+              data-section={colour}
+              onClick={() =>
+                document.getElementById(`section-${group.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" })
+              }
+            >
+              {group.title || "Untitled"}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
 interface GroupProps {
   group: Group;
+  /** Which section colour (1 to 8) the theme gives this section. */
+  colour: number;
   editing: boolean;
   onRename: (title: string) => void;
   onDelete?: () => void;
@@ -527,13 +609,36 @@ interface GroupProps {
   children: React.ReactNode;
 }
 
-function GroupSection({ group, editing, onRename, onDelete, onAddLink, children }: GroupProps) {
+function GroupSection({ group, colour, editing, onRename, onDelete, onAddLink, children }: GroupProps) {
   const { setNodeRef } = useDroppable({ id: group.id });
+  const sortable = useSortable({ id: sectionId(group.id), disabled: !editing });
   return (
-    <section className="group" aria-label={group.title || "Group"}>
+    <section
+      ref={(el) => {
+        sortable.setNodeRef(el);
+        if (el) {
+          el.style.transform = CSS.Translate.toString(sortable.transform) ?? "";
+          el.style.transition = sortable.transition ?? "";
+        }
+      }}
+      id={`section-${group.id}`}
+      className={`group${sortable.isDragging ? " dragging" : ""}`}
+      data-section={colour}
+      aria-label={group.title || "Group"}
+    >
       <div className="group-head">
         {editing ? (
           <>
+            <button
+              className="icon-button drag-handle"
+              ref={sortable.setActivatorNodeRef}
+              aria-label={`Move section ${group.title || ""}`.trim()}
+              title="Drag to move this section"
+              {...sortable.attributes}
+              {...sortable.listeners}
+            >
+              <GripIcon />
+            </button>
             <label className="visually-hidden" htmlFor={`title-${group.id}`}>
               Group name
             </label>

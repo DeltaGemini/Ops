@@ -114,6 +114,7 @@ def build_nodes(state: HubState, now: float | None = None, with_widgets: bool = 
                 "snapshot_at": row.snapshot_at,
                 "address": address,
                 "agent_version": agent.get("agent_version") or None,
+                "executor": bool(agent.get("executor")),
                 "host": snapshot.get("host"),
                 "icon": node_icon((snapshot.get("host") or {}).get("os")),
                 "docker": snapshot.get("docker"),

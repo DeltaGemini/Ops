@@ -154,7 +154,15 @@ export interface PreviewItem {
 }
 
 export interface JobStep {
-  command: "pull_image" | "redeploy_stack" | "rollback" | "health";
+  command:
+    | "pull_image"
+    | "redeploy_stack"
+    | "rollback"
+    | "health"
+    | "start_container"
+    | "stop_container"
+    | "restart_container"
+    | "stopped";
   status: "done" | "refused" | "failed";
   error?: string | null;
   output?: string;
@@ -186,9 +194,13 @@ export interface JobItem {
   note?: string | null;
 }
 
+/** Container actions from a tile. */
+export type ControlAction = "start" | "stop" | "restart";
+export type JobKind = "update" | "rollback" | ControlAction;
+
 export interface UpdateJob {
   id: string;
-  kind: "update" | "rollback";
+  kind: JobKind;
   /** Started by an update policy rather than by someone. */
   automatic?: boolean;
   /** Run by the standby while it was in control after a takeover. */
@@ -350,6 +362,8 @@ export interface NodeView {
   snapshot_at: number | null;
   address: string | null;
   agent_version: string | null;
+  /** The node has an executor, so containers can be changed from Ops. */
+  executor?: boolean;
   host: HostInfo | null;
   docker: DockerInfo | null;
   containers: Container[];

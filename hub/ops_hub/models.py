@@ -277,6 +277,8 @@ class Layout(Strict):
 
 class LoginBody(Strict):
     password: Annotated[str, StringConstraints(max_length=1024)]
+    # Keep the session cookie after the browser closes.
+    remember: bool = True
 
 
 class NodePatch(Strict):
@@ -354,6 +356,12 @@ class ConfirmBody(Strict):
 class PolicyBody(Strict):
     key: ContainerKey
     policy: Literal["manual", "auto-patch", "auto-all"]
+
+
+class ControlBody(Strict):
+    key: ContainerKey
+    action: Literal["start", "stop", "restart"]
+    confirm: bool = False
 
 
 class RollbackBody(Strict):

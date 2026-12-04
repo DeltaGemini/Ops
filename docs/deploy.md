@@ -43,7 +43,7 @@ writing files by hand.
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.9
+    image: ghcr.io/OWNER/ops-hub:0.11
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -141,7 +141,7 @@ services:
       - "127.0.0.1:2375:2375"   # reachable from this host only
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.9
+    image: ghcr.io/OWNER/ops-agent:0.11
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
@@ -385,7 +385,7 @@ way (same owner and mode).
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.9
+    image: ghcr.io/OWNER/ops-hub:0.11
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -553,6 +553,30 @@ versions. Each rollback copy is a tagged image
 (`ops-rollback/<container>:previous`) that uses disk space until you
 remove it.
 
+### Start, stop and restart from the dashboard (optional)
+
+Off by default. To turn it on for a node, add one line to its
+`/etc/ops-executor/config.json` and restart the executor:
+
+```json
+  "container_control": true,
+```
+
+```sh
+systemctl restart ops-executor && ops-executor check
+```
+
+`check` then says `container control: on`. Each container tile on that
+node gets a menu (⋮) with **Start**, **Stop** or **Restart**, depending on
+its state. Each one asks you to confirm, runs `docker container start`,
+`stop` or `restart` for that one container (nothing is pulled or
+recreated, and the compose file isn't touched), waits for the container to
+be healthy (or stopped), and appears on the History page. Only containers
+the deploy backend manages can be controlled. Ops won't stop its own agent
+(nothing could start it again from Ops) and doesn't control its own hub.
+A container you stop stays stopped, also after the node restarts, unless
+its restart policy is `always`.
+
 ### Update policies
 
 Each container on the Updates page has a policy:
@@ -634,7 +658,7 @@ services:
       - ops-scanner:/scanner
 
   ops-worker:
-    image: ghcr.io/OWNER/ops-worker:0.9
+    image: ghcr.io/OWNER/ops-worker:0.11
     container_name: ops-worker
     restart: unless-stopped
     depends_on:
@@ -870,7 +894,7 @@ Hub:
 | `OPS_WEB_TLS_NAMES` | – | extra host names and addresses for the `self-signed` certificate, comma-separated |
 | `OPS_DATA_DIR` | `/data` | database, keys, certificate |
 | `OPS_ADMIN_PASSWORD_FILE` | – | file holding the admin password |
-| `OPS_THEMES_DIR` | – | folder of custom theme token files |
+| `OPS_THEMES_DIR` | – | folder of custom theme token files (see [themes.md](themes.md)) |
 | `OPS_ICON_CDN` | `https://cdn.jsdelivr.net` | where browsers load tile icons from: an `https://` origin serving jsDelivr's paths (for example a mirror), or `off` for letters only |
 | `OPS_OFFLINE_AFTER` | `60` | seconds of silence before a node shows offline and an outage is recorded |
 | `OPS_AGENT_INTERVAL` | `10` | seconds between agent checks |

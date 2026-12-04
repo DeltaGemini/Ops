@@ -116,10 +116,22 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   `NoNewPrivileges`, `ProtectSystem=full`, `ProtectHome`, `PrivateTmp`.
 - **Command allowlist:** `preview` (read-only: the backend's dry run of the
   exact compose command), `pull_image`, `redeploy_stack` and `rollback`,
-  each for one container, resolved to one stack and service, and
+  each for one container, resolved to one stack and service,
+  `start_container`, `stop_container` and `restart_container` (only when
+  the config sets `"container_control": true`; refused otherwise),
   `host_report` (read-only, names no container) and `wake` (one
   Wake-on-LAN packet, names no container). Anything else is refused.
   There is no shell passthrough and no general Docker API.
+- **`start_container`, `stop_container`, `restart_container`** (off unless
+  `container_control` is true in the executor's config; same signature
+  checks as every command; audited) run `docker container start|stop|restart
+  -- NAME` for one container, and only for a container the deploy backend
+  manages (an OpenMediaVault stack, or a Compose project under
+  `compose_roots`), found the same way as for an update. Nothing is pulled,
+  recreated or written. The executor refuses to stop Ops's own agent or hub
+  (images named `ops-agent` or `ops-hub`): nothing could start them again
+  from Ops. A stopped container stays stopped until someone starts it,
+  unless its restart policy is `always`.
 - **`wake`** (only when someone runs a Wake-on-LAN action; same signature
   checks as every command; audited, with the MAC address) sends one UDP
   datagram, the 102-byte magic packet, to the action's broadcast address on
@@ -170,7 +182,8 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   `/home` and credentials in `/root/.docker` aren't visible unless you
   relax that (see the deploy guide).
 - **Docker CLI calls:** `docker container inspect` (the container's compose
-  labels and image), `docker image inspect` (image IDs), and `docker image
+  labels and image), `docker container start|stop|restart` (container
+  control only, see above), `docker image inspect` (image IDs), and `docker image
   tag`: before an update replaces an image, the old one is tagged
   `ops-rollback/<container>:previous` so it isn't pruned; a rollback tags it
   back to the container's image reference and redeploys. These copies use
@@ -181,7 +194,8 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   point for that container is forgotten.
 - **Files:**
   - `/etc/ops-executor/config.json` (read): node name, hub public keys,
-    paths, backend and (compose backend) `compose_roots`. No secrets.
+    paths, backend, (compose backend) `compose_roots` and whether container
+    control is on. No secrets.
   - `/var/lib/ops-executor/state.json` (mode 0600): highest term seen,
     recent nonces, one rollback point per container (image reference and
     old image ID).
@@ -358,6 +372,15 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   `ops-agent` or `ops-hub`): recreating them would cut the connection or
   process the update runs through, so those are updated in the deploy
   backend.
+- **Start, stop and restart (primary only):** when you confirm one of these
+  from a container tile's menu, the primary signs one `start_container`,
+  `stop_container` or `restart_container` command for that container, then
+  waits up to 2 minutes for the agent to report it running and healthy (or,
+  for a stop, no longer running). The job is kept in the same history as
+  updates (History page) and a failure sends an ntfy alert if ntfy is set
+  up. The hub refuses these for its own hub container and refuses to stop
+  its own agent; the executor refuses them all unless its config turns
+  container control on.
 - **Automatic updates (primary only, opt-in per container):** a container's
   update policy is `manual` by default, which never changes anything. With
   `auto-patch` (only tags that name a version, such as `10.11`) or
@@ -396,8 +419,15 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   database, and when you press "Send a test alert". A standby posts only
   when it can't reach the primary, and when the primary is back.
 - **Login:** one local admin. Sessions are signed, `HttpOnly`,
-  `SameSite=Strict` cookies valid for 30 days. Repeated failed logins lock the
-  client out for 60 s.
+  `SameSite=Lax` cookies (`Secure` over HTTPS) valid for 90 days and renewed,
+  at most once a day, while they are used; with "Keep me signed in" unticked
+  the browser drops the cookie when it closes. Lax (not Strict) lets the
+  browser send the cookie when you follow a link to the dashboard from
+  another page; other sites still can't make changes, because every change
+  is a POST, PUT, PATCH or DELETE request, which Lax never sends from
+  another site, and no GET request changes anything. Each hub signs its own
+  sessions, so you sign in to the primary and the standby separately.
+  Repeated failed logins lock the client out for 60 s.
 - **A standby hub** (and a primary made read-only by a takeover) serves
   everything read-only and refuses every change, including the node and
   peer commands of `ops-hub` (run those on the hub in control). Service widgets are still checked from the standby, so its tiles

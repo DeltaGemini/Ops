@@ -95,6 +95,19 @@ def test_sessions():
     assert not s.valid(None) and not s.valid("garbage")
 
 
+def test_session_renewal():
+    day = 86400
+    s = Sessions(b"k" * 32, lifetime=90 * day)
+    token = s.issue(now=0)
+    assert s.renewal(token, now=day // 2) is None  # less than a day old
+    fresh, remember = s.renewal(token, now=2 * day)
+    assert remember and s.valid(fresh, now=91 * day) and not s.valid(token, now=91 * day)
+    short = s.issue(now=0, remember=False)
+    assert s.renewal(short, now=2 * day)[1] is False
+    assert s.renewal(token, now=91 * day) is None  # expired: no renewal
+    assert s.renewal("garbage") is None
+
+
 def test_throttle():
     t = LoginThrottle(max_failures=2, lockout=10)
     t.failed("a", now=0)
