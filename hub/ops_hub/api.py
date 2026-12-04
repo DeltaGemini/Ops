@@ -785,6 +785,23 @@ async def get_events(request: Request, state: HubState = Depends(get_state)) -> 
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
+@router.get("/live", tags=["dashboard"], dependencies=[Depends(require_admin)])
+async def get_live(request: Request, state: HubState = Depends(get_state)) -> StreamingResponse:
+    """Server-Sent Events for live tiles: a `live` event per node reading
+    ({node, metrics}, the metrics in the same shape as the stored ones)
+    while the stream is open. The hub asks agents for readings only while
+    someone is watching. 404 when live tiles are off (OPS_LIVE_INTERVAL=0)."""
+    from .live import MAX_STREAMS
+
+    live = state.live
+    if live is None or not live.enabled:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Live tiles are off on this hub")
+    if len(live.queues) >= MAX_STREAMS:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many open live streams")
+    return StreamingResponse(live.stream(request.is_disconnected), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
 @router.get("/tokens", tags=["companion"], dependencies=[Depends(require_admin)])
 def get_tokens(state: HubState = Depends(get_state)) -> dict[str, Any]:
     from . import tokens

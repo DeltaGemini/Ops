@@ -41,6 +41,8 @@ class Settings:
     admin_password_file: Path | None = None
     offline_after: float = 60.0
     agent_interval: int = 10
+    # Seconds between live readings while a dashboard is open; 0 turns live tiles off.
+    live_interval: float = 2.0
     ntfy_url: str | None = None
     ntfy_topic: str | None = None
     ntfy_token_file: Path | None = None
@@ -144,6 +146,7 @@ class Settings:
             admin_password_file=path("OPS_ADMIN_PASSWORD_FILE"),
             offline_after=float(env.get("OPS_OFFLINE_AFTER", "60")),
             agent_interval=int(env.get("OPS_AGENT_INTERVAL", "10")),
+            live_interval=_live_interval(env.get("OPS_LIVE_INTERVAL", "2")),
             ntfy_url=_ntfy_url(env.get("OPS_NTFY_URL", "")),
             ntfy_topic=env.get("OPS_NTFY_TOPIC", "").strip() or None,
             ntfy_token_file=path("OPS_NTFY_TOKEN_FILE"),
@@ -211,6 +214,16 @@ def _ntfy_url(value: str) -> str | None:
     if not value.startswith(("http://", "https://")):
         raise ConfigError(f"OPS_NTFY_URL must start with http:// or https://, got {value!r}")
     return value.rstrip("/")
+
+
+def _live_interval(value: str) -> float:
+    """OPS_LIVE_INTERVAL: 0 (off) or 1 to 10 seconds."""
+    v = float(value.strip() or "2")
+    if v == 0:
+        return 0.0
+    if not 1 <= v <= 10:
+        raise ValueError("OPS_LIVE_INTERVAL must be 0 (off) or 1 to 10 seconds")
+    return v
 
 
 def _icon_cdn(value: str) -> str | None:

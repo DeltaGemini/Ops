@@ -150,6 +150,8 @@ type shared struct {
 	snapAt    time.Time
 	reading   metrics.Metrics
 	readingAt time.Time
+	live      metrics.Metrics // quick readings for live tiles
+	liveAt    time.Time
 
 	report *hostreport.Report // latest host report, nil until read
 }
@@ -173,6 +175,19 @@ func (s *shared) snapshot(ctx context.Context) snapshot.Snapshot {
 		s.snap, s.snapAt = s.source.Collect(ctx), time.Now()
 	}
 	return s.snap
+}
+
+// collectLive takes a quick reading for live tiles. Readings are shared
+// between hubs for a second, so two dashboards don't double the work.
+func (s *shared) collectLive(ctx context.Context) metrics.Metrics {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.liveAt.IsZero() || time.Since(s.liveAt) >= liveShare {
+		s.live, s.liveAt = s.metrics.Collect(ctx), time.Now()
+	}
+	m := s.live
+	m.Type = "live_metrics"
+	return m
 }
 
 func (s *shared) collectMetrics(ctx context.Context) metrics.Metrics {
@@ -346,6 +361,10 @@ func (a *Agent) session(ctx context.Context, h config.Hub, l *link) error {
 	// Reader: keeps the connection's control frames flowing, notices when
 	// the hub goes away, and carries signed commands to the executor.
 	readErr := make(chan error, 1)
+	liveReqs := make(chan liveRequest, 1)
+	if a.Metrics != nil && a.Metrics.Enabled() {
+		go a.liveLoop(ctx, data, liveReqs, send)
+	}
 	go func() {
 		for {
 			var msg hubMessage
@@ -356,6 +375,13 @@ func (a *Agent) session(ctx context.Context, h config.Hub, l *link) error {
 			switch msg.Type {
 			case "exec":
 				go a.relay(ctx, msg, send)
+			case "live":
+				if r, ok := clampLive(msg); ok {
+					select {
+					case liveReqs <- r:
+					default: // one is already waiting
+					}
+				}
 			default:
 				a.Log.Debug("message from hub", "type", msg.Type)
 			}
@@ -452,12 +478,65 @@ func (a *Agent) wait(ctx context.Context, conn *websocket.Conn, readErr <-chan e
 	}
 }
 
-// hubMessage is a message from a hub. Only "exec" carries anything the
-// agent acts on: a signed envelope for the executor.
+// hubMessage is a message from a hub: "exec" carries a signed envelope for
+// the executor; "live" asks for quick readings every Every seconds for the
+// next For seconds (a dashboard is open), and is renewed while it stays
+// open.
 type hubMessage struct {
 	Type     string          `json:"type"`
 	Request  string          `json:"request"`
 	Envelope json.RawMessage `json:"envelope"`
+	Every    float64         `json:"every"`
+	For      float64         `json:"for"`
+}
+
+// Live readings: how long a reading is shared between hubs, the fastest
+// and slowest rate a hub may ask for, and the longest a request lasts.
+const (
+	liveShare   = time.Second
+	liveMin     = time.Second
+	liveMax     = 10 * time.Second
+	liveMaxSpan = 60 * time.Second
+)
+
+type liveRequest struct{ every, span time.Duration }
+
+// liveLoop sends quick readings while a hub keeps asking for them. They
+// are read the same way as the regular metrics and never stored here.
+func (a *Agent) liveLoop(ctx context.Context, data *shared, reqs <-chan liveRequest, send func(any) error) {
+	var until time.Time
+	every := 2 * time.Second
+	timer := time.NewTimer(time.Hour)
+	timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case r := <-reqs:
+			wasOff := time.Now().After(until)
+			every, until = r.every, time.Now().Add(r.span)
+			if wasOff {
+				timer.Reset(0)
+			}
+		case <-timer.C:
+			if time.Now().After(until) {
+				continue // nobody is watching any more
+			}
+			if err := send(data.collectLive(ctx)); err != nil {
+				return
+			}
+			timer.Reset(every)
+		}
+	}
+}
+
+func clampLive(msg hubMessage) (liveRequest, bool) {
+	if msg.Every <= 0 || msg.For <= 0 {
+		return liveRequest{}, false
+	}
+	every := time.Duration(msg.Every * float64(time.Second))
+	span := time.Duration(msg.For * float64(time.Second))
+	return liveRequest{every: min(max(every, liveMin), liveMax), span: min(span, liveMaxSpan)}, true
 }
 
 // relay hands one signed command to the local executor and returns its

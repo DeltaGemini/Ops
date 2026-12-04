@@ -20,17 +20,17 @@ from . import __version__
 from . import control, hostcheck
 from . import metrics as history
 from . import scans as scanning
-from .models import ExecResult, Heartbeat, Hello, HostReportMessage, Metrics, OutageReport, PortScanResult, ScanResult, Snapshot, WorkerPoll
+from .models import ExecResult, Heartbeat, Hello, HostReportMessage, LiveMetrics, Metrics, OutageReport, PortScanResult, ScanResult, Snapshot, WorkerPoll
 from .replication import CHECKIN_PATH, COPY_PATH, MAX_SETUP, MIN_REQUEST_GAP, SETUP_PATH
 from .state import HubState
 
 log = logging.getLogger("ops.agents")
 
 AgentMessage = TypeAdapter(
-    Annotated[Union[Hello, Snapshot, Heartbeat, Metrics, OutageReport, ExecResult, HostReportMessage], Field(discriminator="type")]
+    Annotated[Union[Hello, Snapshot, Heartbeat, Metrics, LiveMetrics, OutageReport, ExecResult, HostReportMessage], Field(discriminator="type")]
 )
 
-MAX_MESSAGES_PER_MINUTE = 120
+MAX_MESSAGES_PER_MINUTE = 200  # live readings add up to 60 a minute
 
 
 def _bearer(ws: WebSocket | Request) -> str | None:
@@ -121,6 +121,10 @@ def create_agent_app(state: HubState) -> FastAPI:
                 if isinstance(msg, HostReportMessage):
                     hostcheck.store(state.db, name, msg.report)
                     continue
+                if isinstance(msg, LiveMetrics):
+                    if state.live is not None:
+                        state.live.publish(name, msg.model_dump(exclude={"type"}))
+                    continue
                 if isinstance(msg, ExecResult):
                     if state.commands is not None:
                         state.commands.resolve(msg.request, msg.result)
@@ -145,6 +149,8 @@ def create_agent_app(state: HubState) -> FastAPI:
         finally:
             if state.connections.get(name) is ws:
                 del state.connections[name]
+                if state.live is not None:
+                    state.live.forget(name)
                 log.info("node %s disconnected", name)
 
     last_call: dict[tuple[str, str], float] = {}

@@ -37,7 +37,12 @@ Runs on every node. **Read-only**: it never changes anything on the node.
   and its limit, and network bytes received and sent per second. It never reads or sends environment variables (they are not
   even decoded), commands or logs.
 - **Host metrics**, every 30 s (`OPS_METRICS_INTERVAL`), from the kernel
-  or with `GET` requests to addresses the node's owner configured:
+  or with `GET` requests to addresses the node's owner configured. While a
+  hub asks for live readings (someone has its dashboard open), the agent
+  also reads the same sources every 1 to 10 seconds, as the hub asks
+  (2 by default), and sends them over its existing connection; a request
+  lasts at most 60 seconds unless renewed, so the readings stop by
+  themselves. Nothing new is opened or read:
   - **Built in** (`OPS_HOST_METRICS`: `auto`, the default, when Glances
     doesn't answer or is `off`; `on` always; `off` never): reads
     `/proc/stat`, `/proc/meminfo`, `/proc/loadavg`, `/proc/self/mountinfo`,
@@ -250,6 +255,12 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
     `/agent/v1/connect`, the scanner worker's `/worker/v1/*` (answered only
     by the hub in control; see Scanner worker) and, on the primary,
     `/peer/v1/checkin` and `/peer/v1/setup` (below).
+- **Live tiles:** while a browser has the dashboard open (the
+  `/api/v1/live` event stream, admin login only), the hub asks each
+  connected agent for readings every `OPS_LIVE_INTERVAL` seconds (2 by
+  default, `0` turns it off), renewing the request every 10 seconds. The
+  readings go straight to the open dashboards and only the latest one per
+  node is kept, in memory; they are never written to `ops.db`.
 - **Docker socket and root:** none. The hub never touches Docker and runs as a
   non-root user (uid 10001 in the image).
 - **Data directory** (`OPS_DATA_DIR`, `/data` in the image):
