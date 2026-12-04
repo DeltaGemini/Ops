@@ -34,7 +34,8 @@ A self-hosted homelab dashboard, update manager and security audit in one tool.
   started, stopped and restarted from their tile, once you turn that on.
 - **Themes:** Light, Dark, the original sci-fi Jefferies theme and the
   industrial Occupation theme, all with a section sidebar, section colours
-  and health dots, plus your own
+  and health dots, collapsible sections and an optional background image,
+  plus your own
   ([custom themes](docs/themes.md)): colours, section colours, a section
   sidebar, title bars and corner shapes are all design tokens.
 - **Updates:** shows which images have newer versions and the release notes in

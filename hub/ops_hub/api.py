@@ -14,6 +14,7 @@ from .commands import MAX_ITEMS, control_why_not, policy_fixed, policy_warning, 
 from .models import (
     AcceptBody,
     AcceptManyBody,
+    OpacityBody,
     ActionBody,
     ApplyBody,
     ConfirmBody,
@@ -28,7 +29,7 @@ from .models import (
     TokenBody,
     WidgetConfigBody,
 )
-from . import audit, control
+from . import audit, background, control
 from .policies import auto_note, get_policies, policy_for, set_policy
 from .security import SESSION_COOKIE
 from .state import HubState
@@ -216,7 +217,7 @@ def patch_node(name: str, body: NodePatch, state: HubState = Depends(get_state))
             else:
                 names.pop(key, None)
         if len(names) > 200:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Too many names")
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Too many names")
         if names:
             prefs["names"] = names
         else:
@@ -615,6 +616,52 @@ def put_layout(body: Layout, state: HubState = Depends(get_state)) -> dict[str, 
     layout = body.model_dump(exclude_none=True)
     state.db.set_setting("layout", layout)
     return layout
+
+
+@router.get("/background", tags=["theme"], dependencies=[Depends(require_admin)])
+def get_background(state: HubState = Depends(get_state)) -> Response:
+    """The dashboard's background image. Its address carries its version, so
+    browsers may keep it."""
+    found = background.load(state.db)
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No background image")
+    data, mime, version = found
+    return Response(data, media_type=mime, headers={
+        "Cache-Control": "private, max-age=31536000, immutable",
+        "ETag": f'"{version}"',
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
+@router.put("/background", tags=["theme"], dependencies=[Depends(require_admin), Depends(require_writable)])
+async def put_background(request: Request, state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """Upload the background image: the raw PNG, JPEG or WebP file as the
+    request body, at most 3 MB."""
+    length = request.headers.get("content-length")
+    if length and length.isdigit() and int(length) > background.MAX_BYTES:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "The image is larger than 3 MB.")
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > background.MAX_BYTES:
+            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "The image is larger than 3 MB.")
+    try:
+        stored = background.store(state.db, bytes(data))
+    except background.BadImage as err:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(err)) from None
+    return {**stored, "opacity": background.opacity(state.db)}
+
+
+@router.delete("/background", tags=["theme"], dependencies=[Depends(require_admin), Depends(require_writable)])
+def delete_background(state: HubState = Depends(get_state)) -> dict[str, bool]:
+    state.db.set_setting(background.IMAGE_SETTING, None)
+    return {"ok": True}
+
+
+@router.put("/background/opacity", tags=["theme"], dependencies=[Depends(require_admin), Depends(require_writable)])
+def put_background_opacity(body: OpacityBody, state: HubState = Depends(get_state)) -> dict[str, float]:
+    state.db.set_setting(background.OPACITY_SETTING, body.opacity)
+    return {"opacity": body.opacity}
 
 
 @router.get("/themes", tags=["theme"], dependencies=[Depends(require_admin)])

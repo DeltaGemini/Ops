@@ -48,7 +48,7 @@ import {
 } from "../layout";
 import type { Dashboard as DashboardData, Group, ItemOverride, Layout, Link, Size } from "../types";
 import { IconCdn } from "./AppIcon";
-import { EditIcon, EyeIcon, GripIcon, KeyIcon, PlusIcon, ResizeIcon, TrashIcon } from "./Icons";
+import { EditIcon, EyeIcon, GripIcon, KeyIcon, PlusIcon, ResizeIcon, TrashIcon, ChevronIcon } from "./Icons";
 import { LinkDialog, TileSettingsDialog } from "./TileDialog";
 import { SecurityData, Tile, UpdatesData } from "./Tiles";
 import { WidgetDialog } from "./WidgetDialog";
@@ -116,6 +116,16 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [configuring, setConfiguring] = useState<string | null>(null);
+
+  const [collapsed, setCollapsed] = useState<Set<string>>(loadCollapsed);
+  const toggleCollapsed = (id: string, open?: boolean) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (open ?? next.has(id)) next.delete(id);
+      else next.add(id);
+      saveCollapsed(next);
+      return next;
+    });
 
   const editing = draft !== null;
   const layout = editing ? { ...data.layout, ...draft, version: 1 as const } : data.layout;
@@ -341,6 +351,7 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
         ) : (
           <div className="dash">
           <SectionNav
+            onOpen={(id) => toggleCollapsed(id, true)}
             groups={shownGroups
               .map((g, index) => ({
                 group: g,
@@ -376,6 +387,12 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
                   group={group}
                   colour={(index % SECTION_COLOURS) + 1}
                   editing={editing}
+                  // Searching and editing show every section open, so matches
+                  // and drop targets are never hidden.
+                  collapsed={!editing && !searching && collapsed.has(group.id)}
+                  onToggle={() => toggleCollapsed(group.id)}
+                  count={visible.length}
+                  health={sectionHealth(visible.filter((k) => !hidden.has(k)).map((k) => items.get(k)))}
                   onRename={(title) =>
                     update((d) => ({ ...d, groups: d.groups.map((g) => (g.id === group.id ? { ...g, title } : g)) }))
                   }
@@ -544,8 +561,10 @@ function TileEditor({ edit, items, layout, draft, onClose, onLink, onDeleteLink,
  * theme shows it (--ops-section-nav), and on narrow screens. */
 function SectionNav({
   groups,
+  onOpen,
 }: {
   groups: { group: Group; colour: number; health: "critical" | "warning" | null }[];
+  onOpen: (id: string) => void;
 }) {
   if (groups.length < 2) return null;
   return (
@@ -556,9 +575,13 @@ function SectionNav({
             <button
               className="section-nav-item"
               data-section={colour}
-              onClick={() =>
-                document.getElementById(`section-${group.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" })
-              }
+              onClick={() => {
+                // A collapsed section opens when its button is used.
+                onOpen(group.id);
+                requestAnimationFrame(() =>
+                  document.getElementById(`section-${group.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }),
+                );
+              }}
             >
               <span className="section-nav-label">{group.title || "Untitled"}</span>
               {health && (
@@ -579,13 +602,30 @@ interface GroupProps {
   /** Which section colour (1 to 8) the theme gives this section. */
   colour: number;
   editing: boolean;
+  collapsed: boolean;
+  onToggle: () => void;
+  /** Tiles in the section, and its worst problem, shown while collapsed. */
+  count: number;
+  health: "critical" | "warning" | null;
   onRename: (title: string) => void;
   onDelete?: () => void;
   onAddLink: () => void;
   children: React.ReactNode;
 }
 
-function GroupSection({ group, colour, editing, onRename, onDelete, onAddLink, children }: GroupProps) {
+function GroupSection({
+  group,
+  colour,
+  editing,
+  collapsed,
+  onToggle,
+  count,
+  health,
+  onRename,
+  onDelete,
+  onAddLink,
+  children,
+}: GroupProps) {
   const { setNodeRef } = useDroppable({ id: group.id });
   const sortable = useSortable({ id: sectionId(group.id), disabled: !editing });
   return (
@@ -598,7 +638,7 @@ function GroupSection({ group, colour, editing, onRename, onDelete, onAddLink, c
         }
       }}
       id={`section-${group.id}`}
-      className={`group${sortable.isDragging ? " dragging" : ""}`}
+      className={`group${sortable.isDragging ? " dragging" : ""}${collapsed ? " collapsed" : ""}`}
       data-section={colour}
       aria-label={group.title || "Group"}
     >
@@ -640,10 +680,37 @@ function GroupSection({ group, colour, editing, onRename, onDelete, onAddLink, c
             )}
           </>
         ) : (
-          <h2 className="group-title">{group.title}</h2>
+          <h2 className="group-title">
+            <button
+              className="group-toggle"
+              aria-expanded={!collapsed}
+              aria-controls={`grid-${group.id}`}
+              title={collapsed ? "Show this section" : "Hide this section"}
+              onClick={onToggle}
+            >
+              <span className="group-chevron">
+                <ChevronIcon />
+              </span>
+              <span className="group-title-text">{group.title || "Untitled"}</span>
+              {collapsed && (
+                <span className="group-folded">
+                  {count} tile{count === 1 ? "" : "s"}
+                  {health && (
+                    <span
+                      className="section-dot"
+                      data-health={health}
+                      title={health === "critical" ? "Something here is unhealthy" : "Something here needs a look"}
+                    >
+                      <span className="visually-hidden">{health === "critical" ? "(unhealthy)" : "(warning)"}</span>
+                    </span>
+                  )}
+                </span>
+              )}
+            </button>
+          </h2>
         )}
       </div>
-      <div className="grid" ref={setNodeRef}>
+      <div className="grid" id={`grid-${group.id}`} ref={setNodeRef} hidden={collapsed}>
         {children}
       </div>
     </section>
@@ -795,4 +862,25 @@ function HubBanners({ hub }: { hub: DashboardData["hub"] }) {
         ))}
     </>
   );
+}
+
+/** Which sections are collapsed is kept in this browser, so it survives
+ * reloads and new sessions without needing the right to edit the layout. */
+const COLLAPSED_KEY = "ops.collapsed-sections";
+
+function loadCollapsed(): Set<string> {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(COLLAPSED_KEY) ?? "[]");
+    return new Set(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveCollapsed(ids: Set<string>) {
+  try {
+    window.localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...ids]));
+  } catch {
+    // Storage may be off (private browsing); collapsing still works for now.
+  }
 }

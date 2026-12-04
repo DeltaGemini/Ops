@@ -428,6 +428,8 @@ export interface Dashboard {
   updates?: UpdateSummary;
   layout: Layout;
   theme: string;
+  /** The owner's background image, if any: its version and how strongly it shows (0 to 1). */
+  background?: { version: string; opacity: number } | null;
   security?: SecuritySummary;
 }
 

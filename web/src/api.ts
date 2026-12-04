@@ -94,6 +94,27 @@ export const api = {
     request<{ id: string; accepted: boolean }>("PUT", "/security/accept", { id, accepted }),
   acceptFindings: (ids: string[], accepted: boolean) =>
     request<{ ids: string[]; accepted: boolean }>("PUT", "/security/accept-many", { ids, accepted }),
+  uploadBackground: async (file: Blob) => {
+    const res = await fetch("/api/v1/background", {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "Content-Type": file.type || "application/octet-stream" },
+      body: file,
+    });
+    if (!res.ok) {
+      let message = res.statusText;
+      try {
+        const data = await res.json();
+        if (typeof data.detail === "string") message = data.detail;
+      } catch {
+        /* not JSON */
+      }
+      throw new ApiError(res.status, message);
+    }
+    return (await res.json()) as { version: string; opacity: number };
+  },
+  removeBackground: () => request<{ ok: boolean }>("DELETE", "/background"),
+  backgroundOpacity: (opacity: number) => request<{ opacity: number }>("PUT", "/background/opacity", { opacity }),
   takeOver: () => request<ControlStatus>("POST", "/control/take-over", { confirm: true }),
   handBack: () => request<ControlStatus>("POST", "/control/hand-back", { confirm: true }),
   updateJob: (id: string) => request<UpdateJob>("GET", `/updates/jobs/${encodeURIComponent(id)}`),

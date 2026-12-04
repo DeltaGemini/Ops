@@ -51,6 +51,17 @@
      bar), and whether the title stretches across the section (1) or not (0). */
   --ops-group-title-section: 0%;
   --ops-group-title-grow: 0 1 auto;
+  /* The whole section head (title and buttons): how much of the section
+     colour fills it, its shape, how far it reaches left over the group's
+     padding to join the frame, and the inside curve where it meets the
+     frame's left bar. Off by default. */
+  --ops-group-head-section: 0%;
+  --ops-group-head-padding: 0;
+  --ops-group-head-radius: 0;
+  --ops-group-head-inset: 0px;
+  --ops-group-head-color: inherit;
+  --ops-group-elbow: 0px;
+  --ops-group-title-spacing: var(--ops-display-spacing);
 
   /* A column of section buttons beside the dashboard. Off by default:
      a theme turns it on with --ops-section-nav: block and a width. */
@@ -253,14 +264,23 @@
   --ops-control-radius: 999px;
   --ops-chart-radius: 2px 14px 14px 2px;
   --ops-group-radius: 34px 0 0 0;
-  --ops-group-frame-top: 10px;
+  /* The section title is the top bar of the frame: a filled head joined to
+     the left bar by a rounded elbow, with a rounded end on the right. */
+  --ops-group-frame-top: 0;
   --ops-group-frame-left: 26px;
-  --ops-group-padding: var(--ops-space-3) 0 0 var(--ops-space-4);
-  --ops-group-title-bg: var(--ops-color-bg);
+  --ops-group-padding: 0 0 0 var(--ops-space-4);
+  --ops-group-head-section: 100%;
+  --ops-group-head-padding: var(--ops-space-1) var(--ops-space-4);
+  --ops-group-head-radius: 0 999px 999px 0;
+  --ops-group-head-inset: var(--ops-space-4);
+  --ops-group-head-color: #000000;
+  --ops-group-elbow: 18px;
+  --ops-group-title-spacing: 0.3em;
+  --ops-group-title-bg: transparent;
   --ops-group-title-color: #000000;
-  --ops-group-title-padding: var(--ops-space-1) var(--ops-space-4);
-  --ops-group-title-radius: 999px;
-  --ops-group-title-section: 100%;
+  --ops-group-title-padding: var(--ops-space-1) 0;
+  --ops-group-title-radius: 0;
+  --ops-group-title-section: 0%;
   --ops-group-title-grow: 1 1 auto;
   --ops-border-width: 0;
   --ops-section-nav: block;
