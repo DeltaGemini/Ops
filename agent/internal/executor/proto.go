@@ -2,7 +2,8 @@
 
 // Package executor runs a short allowlist of signed commands from a hub:
 // preview, pull_image, redeploy_stack and rollback, each for one container,
-// and host_report, which only reads the host's security facts.
+// host_report, which only reads the host's security facts, and wake, which
+// sends one Wake-on-LAN packet.
 //
 // Every command arrives as an envelope: the raw JSON payload, the hub's
 // Ed25519 signature over exactly those bytes, and the hub's name. The
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"ops/agent/internal/hostreport"
+	"ops/agent/internal/wol"
 )
 
 // Command names. Anything else is refused.
@@ -35,6 +37,9 @@ const (
 	// firewall's state, with fixed commands. It names no container and
 	// changes nothing.
 	CmdHostReport = "host_report"
+	// CmdWake sends one Wake-on-LAN magic packet to a MAC address through a
+	// private broadcast address. It names no container.
+	CmdWake = "wake"
 )
 
 // ProtocolVersion is the payload format this executor understands.
@@ -60,6 +65,15 @@ type Payload struct {
 	Container string  `json:"container"`
 	// Action is for preview only: which step to preview ("pull" or "up").
 	Action string `json:"action,omitempty"`
+	// Wake is for wake only: the machine to wake.
+	Wake *WakeTarget `json:"wake,omitempty"`
+}
+
+// WakeTarget is a Wake-on-LAN target: a MAC address and the broadcast
+// address to send the packet to.
+type WakeTarget struct {
+	MAC       string `json:"mac"`
+	Broadcast string `json:"broadcast"`
 }
 
 // Result is the executor's answer.
@@ -139,6 +153,21 @@ func (p *Payload) validate() error {
 		return refuse("bad nonce")
 	case p.Term < 1:
 		return refuse("bad term %d", p.Term)
+	}
+	if p.Command == CmdWake {
+		if p.Container != "" || p.Action != "" || p.Wake == nil {
+			return refuse("wake takes a target and no container or action")
+		}
+		if _, err := wol.ParseMAC(p.Wake.MAC); err != nil {
+			return refuse("wake: %v", err)
+		}
+		if _, err := wol.Broadcast(p.Wake.Broadcast); err != nil {
+			return refuse("wake: %v", err)
+		}
+		return nil
+	}
+	if p.Wake != nil {
+		return refuse("only wake takes a wake target")
 	}
 	if p.Command == CmdHostReport {
 		if p.Container != "" || p.Action != "" {

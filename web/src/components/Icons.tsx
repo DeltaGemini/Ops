@@ -121,3 +121,10 @@ export const SearchIcon = () => (
     <path d="m16 16 4.5 4.5" />
   </Svg>
 );
+
+export const PowerIcon = () => (
+  <Svg>
+    <path d="M12 3v8" />
+    <path d="M6.3 7.2a8 8 0 1 0 11.4 0" />
+  </Svg>
+);

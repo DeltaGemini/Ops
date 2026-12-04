@@ -2,7 +2,7 @@
 
 A self-hosted homelab dashboard, update manager and security audit in one tool.
 
-> **Status: early development (phase 6: security audit, with container checks, image scans, port scans, host checks and optional Tailscale key-expiry checks).** The hub, the read-only agent,
+> **Status: early development (phase 7: actions and the companion app API; the security audit of phase 6 is in place).** The hub, the read-only agent,
 > the dashboard with drag-and-drop layout, node health (metrics from Glances
 > and custom sources, temperature and fan charts with history, outage
 > history), ntfy alerts, the first service widgets and a read-only standby

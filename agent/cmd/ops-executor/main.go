@@ -6,7 +6,7 @@
 // It opens no network port: the local agent hands it commands over a Unix
 // socket that only root and the agent's group can open. It accepts only
 // preview, pull_image, redeploy_stack and rollback, each for one container,
-// and the read-only host_report, each signed by a hub whose public key is in
+// the read-only host_report and wake (one Wake-on-LAN packet), each signed by a hub whose public key is in
 // its config, and it writes every command and result to a local audit log.
 //
 //	ops-executor                  run (as the systemd service does)

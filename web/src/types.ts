@@ -498,3 +498,41 @@ export interface SecuritySummary {
   /** On the dashboard: the worst open findings, for the Security widget. */
   top?: Pick<Finding, "id" | "severity" | "title" | "node" | "container">[];
 }
+
+export interface ActionRun {
+  action: string;
+  name: string;
+  at: number;
+  by: string;
+  node: string | null;
+  status: "done" | "failed";
+  error: string | null;
+}
+
+export interface OpsAction {
+  id: string;
+  name: string;
+  kind: "wake";
+  icon: string | null;
+  mac: string;
+  broadcast: string;
+  /** Nodes whose executor may send it, tried in this order. */
+  senders: string[];
+  available: boolean;
+  why_not: string | null;
+  last_run: ActionRun | null;
+}
+
+export interface ActionsResponse {
+  actions: OpsAction[];
+  runs: ActionRun[];
+  writable: boolean;
+}
+
+export interface ActionInput {
+  id?: string;
+  name: string;
+  mac: string;
+  broadcast: string;
+  senders: string[];
+}

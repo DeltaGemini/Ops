@@ -105,8 +105,15 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
 - **Command allowlist:** `preview` (read-only: the backend's dry run of the
   exact compose command), `pull_image`, `redeploy_stack` and `rollback`,
   each for one container, resolved to one stack and service, and
-  `host_report` (read-only, names no container). Anything else is refused.
+  `host_report` (read-only, names no container) and `wake` (one
+  Wake-on-LAN packet, names no container). Anything else is refused.
   There is no shell passthrough and no general Docker API.
+- **`wake`** (only when someone runs a Wake-on-LAN action; same signature
+  checks as every command; audited, with the MAC address) sends one UDP
+  datagram, the 102-byte magic packet, to the action's broadcast address on
+  port 9. The executor accepts only `255.255.255.255` or a private IPv4
+  address as the destination, so a packet can't be aimed at the internet.
+  It reads nothing and touches no container or file.
 - **`host_report`** (the hub in control asks every 6 hours; same signature
   checks as every command; audited) runs only these, with fixed arguments:
   `journalctl --no-pager --quiet --output=short-unix --since=-7d
@@ -184,7 +191,9 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
     each container's update policy and which image an automatic update
     last tried, which role the hub acts in and any takeover (who, when,
     term, when the last takeover copy arrived), the last 200 update and rollback jobs (steps, results, image IDs and
-    up to 8 KB of output per step). On a
+    up to 8 KB of output per step), named actions (for Wake-on-LAN: the
+    machine's MAC address, the broadcast address and which nodes send it)
+    and their last 50 runs. On a
     standby, the setup part (see below) is replaced by the primary's copy;
     live data and history are its own, from what agents report to it.
   - `widget-secrets.key`: the key that encrypts widget credentials (mode
@@ -424,6 +433,7 @@ program into a volume the worker mounts read-only at `/scanner`.
 | Hub | each discovered service's address on your network | service widgets (reachability, and stats once credentials are set) |
 | Hub | your ntfy server (`OPS_NTFY_URL`), if configured | alerts |
 | Hub in control (the primary, or the standby after a takeover) | the registry of each image in use (for example `registry-1.docker.io` and `auth.docker.io`, `ghcr.io`, `lscr.io`, `quay.io`) and the CDN hosts they redirect to | image update checks: anonymous, read-only, every 6 hours by default and on Check now |
+| Executor (when a Wake-on-LAN action runs) | the action's broadcast address on your network (`255.255.255.255` or a private address), UDP port 9 | one magic packet per run; nothing is received |
 | Hub in control | `api.tailscale.com`, only if `OPS_TAILSCALE_CLIENT_ID` is set | Tailscale device checks every 4 hours: an OAuth token (client credentials), then the device list. The OAuth client should have only the devices read scope; Ops never changes anything in your tailnet |
 | Either hub | `api.github.com` | release notes, only when you open them on the Updates page; anonymous, cached for an hour |
 | Standby hub | the primary's agent endpoint (`OPS_PRIMARY_URL`) | copy the setup (TLS, pinned); while in control after a takeover, send its setup and update history there instead |
