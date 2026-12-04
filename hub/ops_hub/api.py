@@ -10,7 +10,15 @@ from fastapi.responses import StreamingResponse
 
 from . import metrics as history
 from .dashboard import build_alerts, build_dashboard, build_nodes, hub_info, saved_layout, update_summary
-from .commands import MAX_ITEMS, control_why_not, policy_fixed, policy_warning, split_key
+from .commands import (
+    MAX_ITEMS,
+    SELF_ROLLBACK_REASON,
+    control_why_not,
+    is_self_image,
+    policy_fixed,
+    policy_warning,
+    split_key,
+)
 from .models import (
     AcceptBody,
     AcceptManyBody,
@@ -353,6 +361,8 @@ async def rollback_update(body: RollbackBody, state: HubState = Depends(get_stat
     if not body.confirm:
         raise HTTPException(422, "Confirm the rollback first.")
     keys = _known_keys(state, [body.key])
+    if is_self_image(_containers(state)[keys[0]].get("image")):
+        raise HTTPException(status.HTTP_409_CONFLICT, SELF_ROLLBACK_REASON)
     why = _blocked(state, keys)
     if why:
         raise HTTPException(status.HTTP_409_CONFLICT, why)

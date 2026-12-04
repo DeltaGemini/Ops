@@ -1703,9 +1703,11 @@ select {
   accent-color: var(--ops-color-accent);
 }
 
-.updates-select:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
+/* Keeps names lined up where a container can't be ticked. */
+.updates-select-none {
+  display: inline-block;
+  width: 1rem;
+  height: 1rem;
 }
 
 .updates-blocked {
@@ -1729,7 +1731,22 @@ select {
 
 .preview {
   max-height: min(70vh, 48rem);
+  max-height: min(70dvh, 48rem);
   overflow-y: auto;
+}
+
+@media (max-width: 36rem) {
+  /* Phones: the dialog fills the width, with room for the text. */
+  .modal,
+  .modal:has(.preview) {
+    width: calc(100vw - 1rem);
+    max-width: none;
+    padding: var(--ops-space-3);
+    border-radius: var(--ops-dialog-radius-narrow);
+  }
+  .preview { max-height: calc(100dvh - 12rem); }
+  .preview .banner { overflow-wrap: anywhere; }
+  .job-output { max-height: 12rem; }
 }
 
 .preview-item {
@@ -1745,7 +1762,7 @@ select {
 .job-output {
   margin: var(--ops-space-1) 0 0;
   padding: var(--ops-space-2) var(--ops-space-3);
-  border-radius: var(--ops-radius-sm);
+  border-radius: var(--ops-code-radius);
   background: var(--ops-color-surface-2);
   font-family: var(--ops-font-mono);
   font-size: var(--ops-text-xs);
@@ -2072,4 +2089,10 @@ select {
   max-height: 12rem;
   border-radius: var(--ops-chart-radius);
   object-fit: cover;
+}
+
+.updates-th-select {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ops-space-2);
 }

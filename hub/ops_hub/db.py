@@ -341,19 +341,27 @@ class Database:
             ).fetchall()
         return [json.loads(r["data"]) for r in rows]
 
-    def interrupt_jobs(self) -> int:
-        """Mark jobs left running by a hub restart as interrupted."""
+    def interrupt_jobs(self, keep_self_restart: bool = False) -> int:
+        """Mark jobs left running by a hub restart as interrupted. With
+        keep_self_restart, a job whose last step restarted this hub on
+        purpose (it updated its own container) stays running, to be
+        finished once the hub is back."""
         with self._lock:
             rows = self._conn.execute("SELECT data FROM update_jobs WHERE status = 'running'").fetchall()
+        n = 0
         for r in rows:
             job = json.loads(r["data"])
+            if keep_self_restart and any(i.get("self_restart") and i.get("status") == "checking"
+                                         for i in job.get("items", [])):
+                continue
+            n += 1
             job["status"] = "interrupted"
             job["finished_at"] = job.get("finished_at") or time.time()
             for item in job.get("items", []):
-                if item.get("status") in ("waiting", "running"):
+                if item.get("status") in ("waiting", "running", "checking"):
                     item["status"] = "interrupted"
             self.save_job(job)
-        return len(rows)
+        return n
 
     def get_setting(self, key: str, default: Any = None) -> Any:
         with self._lock:

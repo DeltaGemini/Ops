@@ -329,6 +329,9 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
 
     async def run() -> None:
         background = [asyncio.create_task(Monitor(state).run()), asyncio.create_task(state.widgets.run())]
+        if state.jobs is not None:
+            background.append(asyncio.create_task(state.jobs.resume()))
+            background.append(asyncio.create_task(state.jobs.probe()))
         if state.replicator is not None:
             background.append(asyncio.create_task(state.replicator.run()))
         if state.updates is not None:

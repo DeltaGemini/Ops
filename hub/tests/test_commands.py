@@ -334,24 +334,109 @@ def test_preview_and_steps_carry_the_no_rollback_note(state, monkeypatch):
     assert job["items"][0]["status"] == "done" and pull["no_rollback"] and pull["note"] == note
 
 
-def test_ops_never_updates_itself(state, admin):
-    from ops_hub.commands import SELF_REASON, is_self_image
+def _self_node(state, image="ghcr.io/example/ops-agent:latest", name="ops-agent", cid="2"):
+    if state.db.get_node("node-a") is None:
+        _node(state)
+    snap = state.db.get_node("node-a").snapshot
+    snap["containers"].append({"id": cid, "name": name, "image": image, "image_id": "sha256:old",
+                               "labels": {}, "state": "running", "status": "Up"})
+    state.db.set_snapshot("node-a", snap)
+
+
+def _move_to(state, name, image_id):
+    snap = state.db.get_node("node-a").snapshot
+    for c in snap["containers"]:
+        if c["name"] == name:
+            c["image_id"] = image_id
+    state.db.set_snapshot("node-a", snap)
+
+
+def test_ops_updates_itself_on_request(state, admin, monkeypatch):
+    from ops_hub.commands import SELF_REASON, is_self_image, policy_fixed
 
     assert is_self_image("ghcr.io/example/ops-agent:0.5")
     assert is_self_image("ghcr.io/example/ops-hub@sha256:" + "a" * 64)
     assert not is_self_image("example/app:1.2") and not is_self_image("sha256:" + "b" * 64)
     assert not is_self_image("example/ops-agent-helper:1")
+    assert policy_fixed("ghcr.io/example/ops-agent:0.5") == SELF_REASON
 
-    _node(state)
-    snap = state.db.get_node("node-a").snapshot
-    snap["containers"].append({"id": "2", "name": "ops-agent", "image": "ghcr.io/example/ops-agent:0.5",
-                               "labels": {}, "state": "running", "status": "Up"})
-    state.db.set_snapshot("node-a", snap)
-    state.connections["node-a"] = FakeAgent(state)
-    r = admin.post("/api/v1/updates/apply", json={"keys": ["container:node-a/ops-agent"], "confirm": True})
-    assert r.status_code == 409 and SELF_REASON in r.json()["detail"]
-    r = admin.post("/api/v1/updates/preview", json={"keys": ["container:node-a/ops-agent"]})
-    assert r.status_code == 409
+    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    _self_node(state)
+    agent = FakeAgent(state, {"self_update": {"image_before": "sha256:old", "image_after": "sha256:new"}})
+    state.connections["node-a"] = agent
+
+    async def go():
+        job = state.jobs.start("update", ["container:node-a/ops-agent", CONTAINER])
+        await asyncio.sleep(0.05)
+        _move_to(state, "ops-agent", "sha256:new")
+        return await _wait(state, job)
+
+    job = asyncio.run(go())
+    cmds = [_payload(m["envelope"])["command"] for m in agent.sent]
+    assert cmds == ["pull_image", "redeploy_stack", "self_update"]  # Ops's own agent goes last
+    item = next(i for i in job["items"] if i["container"] == "ops-agent")
+    assert item["status"] == "done" and [s["command"] for s in item["steps"]] == ["self_update", "health"]
+    assert job["status"] == "done"
+    r = admin.post("/api/v1/updates/rollback", json={"key": "container:node-a/ops-agent", "confirm": True})
+    assert r.status_code == 409 and "executor" in r.json()["detail"]
+
+
+async def _start_self(state):
+    return await _wait(state, state.jobs.start("update", ["container:node-a/ops-agent"]))
+
+
+def test_self_update_rolled_back_and_old_executor(state, monkeypatch):
+    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    monkeypatch.setattr(commands, "SELF_WAIT", 0.1)
+    _self_node(state)
+    state.connections["node-a"] = FakeAgent(
+        state, {"self_update": {"image_before": "sha256:old", "image_after": "sha256:new"}})
+    job = asyncio.run(_start_self(state))
+    [item] = job["items"]
+    assert item["status"] == "unhealthy" and "previous one" in item["steps"][-1]["error"]
+
+    state.connections["node-a"] = FakeAgent(
+        state, {"self_update": {"status": "refused", "error": 'command "self_update" is not allowed'}})
+    job = asyncio.run(_start_self(state))
+    assert job["items"][0]["status"] == "refused" and "0.14" in job["items"][0]["steps"][0]["error"]
+
+
+def test_self_update_unchanged_and_digest(state, admin):
+    _self_node(state)
+    state.connections["node-a"] = FakeAgent(state)  # answers image_before == image_after
+    job = asyncio.run(_start_self(state))
+    assert job["items"][0]["status"] == "unchanged"
+    _self_node(state, image="ghcr.io/example/ops-hub@sha256:" + "a" * 64, name="ops-hub", cid="3")
+    r = admin.post("/api/v1/updates/apply", json={"keys": ["container:node-a/ops-hub"], "confirm": True})
+    assert r.status_code == 409 and "digest" in r.json()["detail"]
+
+
+def test_this_hubs_own_update_finishes_after_restart(make_state, monkeypatch):
+    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    monkeypatch.setattr(commands.socket, "gethostname", lambda: "abcdef123456")
+    a = make_state()
+    _self_node(a, image="ghcr.io/example/ops-hub:latest", name="ops-hub", cid="abcdef1234567890")
+    a.connections["node-a"] = FakeAgent(a, {"self_update": {"image_before": "sha256:old", "image_after": "sha256:new"}})
+
+    async def cut_short():
+        job = a.jobs.start("update", ["container:node-a/ops-hub"])
+        await asyncio.sleep(0.05)
+        for t in list(a.jobs.tasks):
+            t.cancel()  # the executor replaced this process
+        await asyncio.sleep(0)
+        return job["id"]
+
+    job_id = asyncio.run(cut_short())
+    assert a.db.get_job(job_id)["items"][0]["self_restart"]
+    a.db.close()
+
+    b = make_state()
+    assert b.db.get_job(job_id)["status"] == "running"  # kept for resume, not interrupted
+    b.connections["node-a"] = FakeAgent(b)
+    _move_to(b, "ops-hub", "sha256:new")
+    asyncio.run(b.jobs.resume())
+    job = b.db.get_job(job_id)
+    assert job["status"] == "done" and job["items"][0]["status"] == "done"
 
 
 @pytest.mark.parametrize("action", ["start", "stop", "restart"])
@@ -415,3 +500,25 @@ def test_container_control_spares_ops_itself():
     assert control_why_not("ghcr.io/example/ops-agent:0.10", "stop")
     assert control_why_not("ghcr.io/example/ops-agent:0.10", "restart") is None
     assert control_why_not("example/app:1", "stop") is None
+
+
+def test_unmanaged_containers_are_not_offered(state, admin):
+    _node(state)
+    agent = FakeAgent(state, {"preview": {"status": "refused", "unmanaged": True,
+                                          "error": "app is not managed by the deploy backend"}})
+    state.connections["node-a"] = agent
+    [item] = asyncio.run(state.jobs.preview([CONTAINER]))
+    assert not item["ok"]
+    assert "not managed" in state.commands.why_not("node-a", {"key": CONTAINER, "id": "1", "image": "example/app:1.2"})
+    # Recreated (a new ID): asked again.
+    assert state.commands.why_not("node-a", {"key": CONTAINER, "id": "9", "image": "example/app:1.2"}) is None
+    # A refusal about the command itself (an old term, say) isn't remembered.
+    state.db.set_setting(commands.UNMANAGED_SETTING, {})
+    state.commands.remember_unmanaged("node-a", "app", {"status": "refused", "error": "term 1 is older"})
+    assert state.db.get_setting(commands.UNMANAGED_SETTING) == {}
+    # Executors before 0.14 say it only in words.
+    state.commands.remember_unmanaged("node-a", "app", {"status": "refused",
+                                                         "error": "app is not managed by OpenMediaVault (x)"})
+    assert CONTAINER in state.db.get_setting(commands.UNMANAGED_SETTING)
+    assert commands.DIGEST_REASON == state.commands.why_not(
+        "node-a", {"key": CONTAINER, "id": "2", "image": "example/app@sha256:" + "a" * 64})

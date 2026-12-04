@@ -64,6 +64,10 @@ type Backend interface {
 	// Control starts, stops or restarts the container ("start", "stop" or
 	// "restart"). It doesn't touch the compose file.
 	Control(ctx context.Context, t Target, verb string) (string, error)
+	// Health reports a container's state ("running", "exited", …) and its
+	// health check's status ("healthy", "starting", "unhealthy", or "" for
+	// none).
+	Health(ctx context.Context, container string) (state, health string, err error)
 }
 
 var (
@@ -142,6 +146,26 @@ func dockerTag(ctx context.Context, r Runner, id, ref string) error {
 		return fmt.Errorf("docker image tag: %s", short(errb, 200))
 	}
 	return nil
+}
+
+// dockerHealth reads a container's state and health check status.
+func dockerHealth(ctx context.Context, r Runner, container string) (string, string, error) {
+	if !reContainer.MatchString(container) {
+		return "", "", refuse("bad container name")
+	}
+	out, errb, err := r.Run(ctx, "docker", "container", "inspect", "--format",
+		"{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}", "--", container)
+	if err != nil {
+		return "", "", fmt.Errorf("docker container inspect: %s", short(errb, 200))
+	}
+	f := strings.Fields(string(out))
+	switch len(f) {
+	case 1:
+		return f[0], "", nil
+	case 2:
+		return f[0], f[1], nil
+	}
+	return "", "", errors.New("unexpected answer from docker inspect")
 }
 
 // dockerControl runs `docker container start|stop|restart -- NAME`.
@@ -237,13 +261,13 @@ func (o *OMV) Resolve(ctx context.Context, container string) (Target, error) {
 	files := c.Config.Labels["com.docker.compose.project.config_files"]
 	service := c.Config.Labels["com.docker.compose.service"]
 	if files == "" || service == "" {
-		return Target{}, refuse("%s was not started by docker compose, so OpenMediaVault can't update it", container)
+		return Target{}, unmanaged("%s was not started by docker compose, so OpenMediaVault can't update it", container)
 	}
 	path := strings.Split(files, ",")[0]
 	stack := filepath.Base(filepath.Dir(path))
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path || filepath.Base(path) != stack+".yml" ||
 		!reStack.MatchString(stack) {
-		return Target{}, refuse("%s is not managed by OpenMediaVault (compose file %s); update it manually", container, path)
+		return Target{}, unmanaged("%s is not managed by OpenMediaVault (compose file %s); update it manually", container, path)
 	}
 	if !reService.MatchString(service) {
 		return Target{}, refuse("unexpected compose service name")
@@ -253,7 +277,7 @@ func (o *OMV) Resolve(ctx context.Context, container string) (Target, error) {
 		return Target{}, err
 	}
 	if !names[stack] {
-		return Target{}, refuse("%s is not managed by OpenMediaVault (no stack named %q); update it manually", container, stack)
+		return Target{}, unmanaged("%s is not managed by OpenMediaVault (no stack named %q); update it manually", container, stack)
 	}
 	if !reImageID.MatchString(c.Image) || !reRef.MatchString(c.Config.Image) {
 		return Target{}, errors.New("unexpected image details from docker inspect")
@@ -368,6 +392,10 @@ func (o *OMV) HasImage(ctx context.Context, id string) (bool, error) {
 }
 
 func (o *OMV) Tag(ctx context.Context, id, ref string) error { return dockerTag(ctx, o.Run, id, ref) }
+
+func (o *OMV) Health(ctx context.Context, container string) (string, string, error) {
+	return dockerHealth(ctx, o.Run, container)
+}
 
 func (o *OMV) Control(ctx context.Context, t Target, verb string) (string, error) {
 	return dockerControl(ctx, o.Run, verb, t.Container)

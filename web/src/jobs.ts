@@ -24,6 +24,7 @@ const STEP_NAMES: Record<JobStep["command"], string> = {
   stop_container: "Stop",
   restart_container: "Restart",
   stopped: "Stopped check",
+  self_update: "Pull and hand over",
 };
 
 /** Container actions: what they're called in titles and confirmations. */
@@ -44,7 +45,22 @@ export function stepName(step: JobStep): string {
 /** One line about an item's outcome. */
 export function itemText(item: JobItem, kind: UpdateJob["kind"]): string {
   const last = item.steps[item.steps.length - 1];
+  const self = item.steps.some((s) => s.command === "self_update");
+  if (self) {
+    switch (item.status) {
+      case "checking":
+        return "Pulled. The executor is recreating it; waiting for it to come back on the new image…";
+      case "done":
+        return "Updated and running on the new image.";
+      case "unchanged":
+        return "Already had the newest image; left as it was.";
+      case "unhealthy":
+        return `Not updated: ${last?.error ?? "check the container"}.`;
+    }
+  }
   switch (item.status) {
+    case "checking":
+      return "Waiting for it to come back…";
     case "waiting":
       return "Waiting for its turn.";
     case "running":

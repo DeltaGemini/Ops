@@ -65,19 +65,19 @@ func (c *Compose) Resolve(ctx context.Context, container string) (Target, error)
 	project, service := l["com.docker.compose.project"], l["com.docker.compose.service"]
 	files, dir := l["com.docker.compose.project.config_files"], l["com.docker.compose.project.working_dir"]
 	if project == "" || service == "" || files == "" || dir == "" {
-		return Target{}, refuse("%s was not started by docker compose, so Ops can't update it", container)
+		return Target{}, unmanaged("%s was not started by docker compose, so Ops can't update it", container)
 	}
 	if !reProject.MatchString(project) || !reService.MatchString(service) {
 		return Target{}, refuse("unexpected compose project or service name")
 	}
 	if !cleanAbs(dir) || !c.under(dir) {
-		return Target{}, refuse("%s belongs to project %q in %s, which is outside the folders this executor may deploy (compose_roots)", container, project, dir)
+		return Target{}, unmanaged("%s belongs to project %q in %s, which is outside the folders this executor may deploy (compose_roots)", container, project, dir)
 	}
 	var paths []string
 	for _, f := range strings.Split(files, ",") {
 		f = strings.TrimSpace(f)
 		if !cleanAbs(f) || !c.under(f) {
-			return Target{}, refuse("%s uses compose file %s, outside the folders this executor may deploy (compose_roots)", container, f)
+			return Target{}, unmanaged("%s uses compose file %s, outside the folders this executor may deploy (compose_roots)", container, f)
 		}
 		if err := c.stat(f); err != nil {
 			return Target{}, refuse("compose file %s of %s can't be read (%v); was it moved?", f, container, err)
@@ -92,7 +92,7 @@ func (c *Compose) Resolve(ctx context.Context, container string) (Target, error)
 		for _, f := range strings.Split(e, ",") {
 			f = strings.TrimSpace(f)
 			if !cleanAbs(f) || !c.under(f) {
-				return Target{}, refuse("%s uses environment file %s, outside compose_roots", container, f)
+				return Target{}, unmanaged("%s uses environment file %s, outside compose_roots", container, f)
 			}
 			envFiles = append(envFiles, f)
 		}
@@ -188,6 +188,10 @@ func (c *Compose) Tag(ctx context.Context, id, ref string) error {
 }
 
 // NewBackend builds the backend named in the config.
+func (c *Compose) Health(ctx context.Context, container string) (string, string, error) {
+	return dockerHealth(ctx, c.Run, container)
+}
+
 func (c *Compose) Control(ctx context.Context, t Target, verb string) (string, error) {
 	return dockerControl(ctx, c.Run, verb, t.Container)
 }

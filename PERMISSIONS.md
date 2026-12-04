@@ -121,11 +121,26 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
 - **Command allowlist:** `preview` (read-only: the backend's dry run of the
   exact compose command), `pull_image`, `redeploy_stack` and `rollback`,
   each for one container, resolved to one stack and service,
+  `self_update` (only for Ops's own `ops-agent` and `ops-hub` containers),
   `start_container`, `stop_container` and `restart_container` (only when
   the config sets `"container_control": true`; refused otherwise),
   `host_report` (read-only, names no container) and `wake` (one
   Wake-on-LAN packet, names no container). Anything else is refused.
   There is no shell passthrough and no general Docker API.
+- **`self_update`** (same signature checks as every command; audited)
+  updates one of Ops's own containers (image named `ops-agent` or
+  `ops-hub`, not pinned by digest). It pulls the image and keeps the
+  current one as a rollback copy, exactly like `pull_image`, and answers.
+  About 3 seconds later, so the answer reaches the hub before the
+  connection drops, the executor recreates the container through the
+  deploy backend (the same command as `redeploy_stack`), then checks it
+  with `docker container inspect --format ... -- NAME` every 3 seconds for
+  up to 3 minutes until it is running (and healthy, if it has a health
+  check). If it doesn't come up, the executor tags the kept image back
+  and recreates the container again, by itself, without any hub. Each
+  outcome is written to the audit log as a second `self_update` entry
+  (recreated, or rolled back with the reason). Other commands wait while
+  this runs. It refuses any other image.
 - **`start_container`, `stop_container`, `restart_container`** (off unless
   `container_control` is true in the executor's config; same signature
   checks as every command; audited) run `docker container start|stop|restart
@@ -374,10 +389,22 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   `redeploy_stack`, and a wait of up to 2 minutes for the agent to report
   the container running and not unhealthy. One command at a time per node.
   A failure or unhealthy result sends an ntfy alert if ntfy is set up.
-  Ops never updates its own agent or hub containers (images named
-  `ops-agent` or `ops-hub`): recreating them would cut the connection or
-  process the update runs through, so those are updated in the deploy
-  backend.
+  Ops's own agent and hub containers (images named `ops-agent` or
+  `ops-hub`) are updated only when you tick and confirm them, with one
+  `self_update` command instead (see the executor): they go last, agents
+  after everything else on their node, then hubs one at a time, the hub's
+  own container at the very end. The hub then waits up to 5 minutes for
+  the agent to report the container running on the new image ID. When the
+  hub updates its own container, the job is saved first and finished by
+  the restarted hub. Rolling these back from Ops is refused; the executor
+  does it by itself when the new image doesn't start.
+- **Which containers can be updated (primary only):** when an executor
+  refuses a preview because its deploy backend doesn't manage a container
+  (or the image is pinned by digest), the hub remembers that for the
+  container's current ID and stops offering it on the Updates page. Every
+  15 minutes the primary sends a read-only `preview` for containers with an
+  update that it hasn't asked about yet (once per container ID), so this
+  is known before you tick anything.
 - **Start, stop and restart (primary only):** when you confirm one of these
   from a container tile's menu, the primary signs one `start_container`,
   `stop_container` or `restart_container` command for that container, then
