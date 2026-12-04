@@ -60,6 +60,8 @@ type Container struct {
 	// Config is what the hub's security checks look at; nil until it has
 	// been read (or when it couldn't be).
 	Config *Config `json:"config,omitempty"`
+	// Stats is a running container's resource use, when it could be read.
+	Stats *Stats `json:"stats,omitempty"`
 }
 
 // Mount is a container mount as the hub's checks see it.
@@ -184,6 +186,8 @@ type Collector struct {
 	Now   func() time.Time
 
 	configs map[string]cachedConfig // full container ID → config
+	stats   map[string]statsSample  // full container ID → latest statistics
+	statsAt time.Time
 }
 
 func (c *Collector) Collect(ctx context.Context) Snapshot {
@@ -220,6 +224,13 @@ func (c *Collector) Collect(ctx context.Context) Snapshot {
 		return s
 	}
 	s.Docker = Docker{Available: true, Version: v.Version}
+	var running []string
+	for _, dc := range list {
+		if dc.State == "running" {
+			running = append(running, dc.ID)
+		}
+	}
+	stats := c.refreshStats(ctx, running, now())
 	live := map[string]bool{}
 	defer func() {
 		for id := range c.configs {
@@ -242,6 +253,7 @@ func (c *Collector) Collect(ctx context.Context) Snapshot {
 			State: dc.State, Status: dc.Status, Created: dc.Created,
 			Ports: []Port{}, Labels: FilterLabels(dc.Labels),
 			Config: c.config(ctx, dc.ID, now()),
+			Stats:  stats[dc.ID],
 		}
 		live[dc.ID] = true
 		seen := map[Port]bool{}
@@ -269,10 +281,14 @@ func (c *Collector) Collect(ctx context.Context) Snapshot {
 }
 
 // Fingerprint identifies the parts of a snapshot that matter for change
-// detection, ignoring timestamps and uptime.
+// detection, ignoring timestamps, uptime and resource use.
 func Fingerprint(s Snapshot) string {
 	s.CollectedAt = 0
 	s.Host.Uptime = 0
+	s.Containers = append([]Container(nil), s.Containers...)
+	for i := range s.Containers {
+		s.Containers[i].Stats = nil
+	}
 	b, _ := json.Marshal(s)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])

@@ -351,3 +351,20 @@ def test_duration():
     assert duration(600) == "10 min"
     assert duration(3 * 3600 + 120) == "3 h 2 min"
     assert duration(3 * 86400) == "3 d 0 h"
+
+
+def test_names_and_idle_fans(state, admin):
+    state.db.add_node("node-a", KEY)
+    history.record(state.db, "node-a", _metrics(fan=0))
+    chart = admin.get("/api/v1/nodes/node-a/metrics").json()
+    # fan1 has never turned: not charted, but still in Chart settings.
+    assert [f["label"] for f in chart["fans"]] == ["Case fan"]
+    assert [f["label"] for f in chart["all_fans"]] == ["fan1", "Case fan"]
+
+    r = admin.patch("/api/v1/nodes/node-a", json={"names": {"disk:/": "System", "fan:fan1": " Case "}})
+    assert r.status_code == 200, r.text
+    assert state.db.get_node("node-a").prefs["names"] == {"disk:/": "System", "fan:fan1": "Case"}
+    admin.patch("/api/v1/nodes/node-a", json={"names": {"fan:fan1": "", "disk:/": None}})
+    assert "names" not in state.db.get_node("node-a").prefs
+    assert admin.patch("/api/v1/nodes/node-a", json={"names": {"bogus": "x"}}).status_code == 422
+    assert admin.patch("/api/v1/nodes/node-a", json={"names": {"disk:/": "x" * 41}}).status_code == 422

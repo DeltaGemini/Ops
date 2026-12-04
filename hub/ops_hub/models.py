@@ -77,6 +77,16 @@ class ContainerConfig(Strict):
     mounts: list[Mount] = Field(default_factory=list, max_length=40)
 
 
+class ContainerStats(Strict):
+    """A running container's resource use, as its agent read it."""
+
+    cpu: Annotated[float, Field(ge=0, le=100000)] | None = None  # % of one core
+    mem_used: Annotated[int, Field(ge=0)] = 0  # bytes, without the page cache
+    mem_limit: Annotated[int, Field(ge=0)] = 0
+    rx_rate: Annotated[float, Field(ge=0)] | None = None  # bytes per second
+    tx_rate: Annotated[float, Field(ge=0)] | None = None
+
+
 class Container(Strict):
     id: Annotated[str, StringConstraints(max_length=64)]
     name: Short
@@ -88,6 +98,7 @@ class Container(Strict):
     ports: list[Port] = Field(default_factory=list, max_length=64)
     labels: dict[str, str] = Field(default_factory=dict)
     config: ContainerConfig | None = None
+    stats: ContainerStats | None = None
 
     @field_validator("labels", mode="before")
     @classmethod
@@ -154,6 +165,7 @@ class Heartbeat(Strict):
 
 
 Label = Annotated[str, StringConstraints(min_length=1, max_length=64)]
+NameKey = Annotated[str, StringConstraints(min_length=6, max_length=300, pattern=r"^(disk|temp|fan):.+$")]
 Finite = Annotated[float, Field(allow_inf_nan=False)]
 
 
@@ -293,6 +305,17 @@ class NodePatch(Strict):
     # for alerts. Replaces the whole list; send [] or null to switch all on.
     hidden_temps: Annotated[list[Label], Field(max_length=64)] | None = None
     hidden_fans: Annotated[list[Label], Field(max_length=64)] | None = None
+    # Names to show instead of what the node reports, for a disk (by its
+    # mount point), a temperature sensor or a fan: "disk:/srv/media",
+    # "temp:cpu_thermal", "fan:fan1" → a short name; null or "" clears one.
+    names: dict[NameKey, Annotated[str, StringConstraints(max_length=40)] | None] | None = None
+
+    @field_validator("names")
+    @classmethod
+    def _names(cls, v: dict | None) -> dict | None:
+        if v is not None and len(v) > 64:
+            raise ValueError("too many names")
+        return v
 
     @field_validator("fan_max")
     @classmethod
@@ -346,6 +369,11 @@ class ApplyBody(KeysBody):
 
 class AcceptBody(Strict):
     id: Annotated[str, StringConstraints(min_length=1, max_length=700)]
+    accepted: bool = True
+
+
+class AcceptManyBody(Strict):
+    ids: Annotated[list[Annotated[str, StringConstraints(min_length=1, max_length=700)]], Field(min_length=1, max_length=2000)]
     accepted: bool = True
 
 

@@ -163,3 +163,17 @@ def test_accepted_findings_travel_with_the_setup(state, tmp_path):
     other.import_setup(state.db.export_setup())
     assert "privileged:node-a/app" in audit.accepted_findings(other)
     other.close()
+
+
+def test_accept_many_and_medium_does_not_alert(state, admin):
+    _node(state, [_c(privileged=True, user=""), {**_c(user=""), "name": "web", "id": "bbb"}])
+    r = admin.get("/api/v1/security/findings").json()
+    roots = [f["id"] for f in r["items"] if f["rule"] == "root_user"]
+    assert len(roots) == 2
+    got = admin.put("/api/v1/security/accept-many", json={"ids": roots + ["gone:node-a/x"]}).json()
+    assert got["ids"] == roots
+    r = admin.get("/api/v1/security/findings").json()
+    assert sorted(f["id"] for f in r["items"] if f["accepted"]) == sorted(roots)
+    assert admin.put("/api/v1/security/accept-many", json={"ids": roots, "accepted": False}).status_code == 200
+    assert admin.get("/api/v1/security/findings").json()["summary"]["accepted"] == 0
+    assert admin.put("/api/v1/security/accept-many", json={"ids": []}).status_code == 422

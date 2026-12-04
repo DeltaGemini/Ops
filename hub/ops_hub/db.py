@@ -21,6 +21,12 @@ from typing import Any
 
 SCHEMA_VERSION = 3
 
+# Theme ids were renamed in 0.12: "console" became "jefferies", and the
+# theme 0.11.1 called "jefferies" became "occupation". Databases and setups
+# from before carry no "theme_names" marker and are moved over once.
+THEME_NAMES = "2"
+OLD_THEME_IDS = {"console": "jefferies", "jefferies": "occupation"}
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
@@ -154,6 +160,11 @@ class Database:
                 self.set_meta("schema_version", str(SCHEMA_VERSION))
             if self.get_meta("term") is None:
                 self.set_meta("term", "1")
+            if self.get_meta("theme_names") != THEME_NAMES:
+                theme = self.get_setting("theme")
+                if theme in OLD_THEME_IDS:
+                    self.set_setting("theme", OLD_THEME_IDS[theme])
+                self.set_meta("theme_names", THEME_NAMES)
 
     def close(self) -> None:
         with self._lock:
@@ -179,12 +190,14 @@ class Database:
                     "SELECT item, url, secret, insecure_tls, updated_at FROM widget_config ORDER BY item"
                 )
             ]
-        return {"schema": SCHEMA_VERSION, "settings": settings, "nodes": nodes, "widgets": widgets}
+        return {"schema": SCHEMA_VERSION, "theme_names": THEME_NAMES, "settings": settings, "nodes": nodes,
+                "widgets": widgets}
 
     def setup_version(self) -> str:
         """Changes whenever anything in export_setup() changes."""
         setup = self.export_setup()
         setup.pop("schema")
+        setup.pop("theme_names", None)
         blob = json.dumps(setup, sort_keys=True, separators=(",", ":")).encode()
         return hashlib.sha256(blob).hexdigest()[:16]
 
@@ -195,11 +208,18 @@ class Database:
             raise SchemaTooNew(f"setup from schema {setup.get('schema')}, this Ops has {SCHEMA_VERSION}")
         nodes = setup.get("nodes") or []
         names = [n["name"] for n in nodes]
+        settings = dict(setup.get("settings") or {})
+        if setup.get("theme_names") != THEME_NAMES and "theme" in settings:
+            # From a primary that still uses the old theme names.
+            try:
+                old = json.loads(settings["theme"])
+            except (TypeError, ValueError):
+                old = None
+            if old in OLD_THEME_IDS:
+                settings["theme"] = json.dumps(OLD_THEME_IDS[old])
         with self.transaction() as conn:
             conn.execute("DELETE FROM settings")
-            conn.executemany(
-                "INSERT INTO settings (key, value) VALUES (?, ?)", list((setup.get("settings") or {}).items())
-            )
+            conn.executemany("INSERT INTO settings (key, value) VALUES (?, ?)", list(settings.items()))
             gone = [
                 r["name"]
                 for r in conn.execute("SELECT name FROM nodes")

@@ -144,3 +144,33 @@ func (c *Client) InspectContainer(ctx context.Context, id string) (Inspect, erro
 	err := c.get(ctx, "/containers/"+url.PathEscape(id)+"/json", &out)
 	return out, err
 }
+
+// Stats holds the parts of a container's resource statistics Ops reads:
+// counters only, from which the agent works out rates between its own
+// samples.
+type Stats struct {
+	CPUStats struct {
+		CPUUsage struct {
+			TotalUsage uint64 `json:"total_usage"`
+		} `json:"cpu_usage"`
+		SystemUsage uint64 `json:"system_cpu_usage"`
+		OnlineCPUs  int    `json:"online_cpus"`
+	} `json:"cpu_stats"`
+	MemoryStats struct {
+		Usage uint64            `json:"usage"`
+		Limit uint64            `json:"limit"`
+		Stats map[string]uint64 `json:"stats"`
+	} `json:"memory_stats"`
+	Networks map[string]struct {
+		RxBytes uint64 `json:"rx_bytes"`
+		TxBytes uint64 `json:"tx_bytes"`
+	} `json:"networks"`
+}
+
+// ContainerStats reads one sample of a running container's statistics
+// (GET only; one-shot, so the daemon doesn't wait for a second sample).
+func (c *Client) ContainerStats(ctx context.Context, id string) (Stats, error) {
+	var out Stats
+	err := c.get(ctx, "/containers/"+url.PathEscape(id)+"/stats?stream=false&one-shot=true", &out)
+	return out, err
+}

@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../api";
 import { ago, clock, duration } from "../format";
-import { findingPlace, hostReportText, portScanText, scannerText, tailscaleText } from "../security";
+import { findingPlace, groupByRule, hostReportText, portScanText, scannerText, tailscaleText } from "../security";
 import type { Alert, Dashboard, Finding, HostReportStatus, Outage, ScannerStatus, SecuritySummary, TailscaleStatus } from "../types";
 
 interface Props {
@@ -332,7 +332,8 @@ function FindingsSection({ data }: { data: Dashboard }) {
           Ops checks each running container's settings as its agent reports them (privileges, mounts, capabilities,
           published ports, user, limits), its image for known vulnerabilities, which ports of each node answer
           from elsewhere on the network, and each node's failed logins, pending updates and firewall. Accept a finding you've decided
-          to live with: it stays listed but stops alerting. Low findings don't count towards the Alerts badge.
+          to live with: it stays listed but stops alerting. Only critical and high findings count towards the Alerts badge;
+          medium and low ones wait here for review.
           {!canAccept && " Accept findings on the hub in control."}
         </p>
         {result && <p className="muted small">{scannerText(result.scanner)}</p>}
@@ -345,6 +346,7 @@ function FindingsSection({ data }: { data: Dashboard }) {
           </p>
         )}
         {result === null && !error && <p className="muted">Loading…</p>}
+        {open.length > 1 && <ReviewByType open={open} canAccept={canAccept} onDone={async () => setResult(await api.findings())} onError={setError} />}
         {result && items.length === 0 && <p className="muted">No findings.</p>}
         {serious.length > 0 && (
           <ul className="finding-list">
@@ -383,5 +385,104 @@ function FindingsSection({ data }: { data: Dashboard }) {
         )}
       </div>
     </section>
+  );
+}
+
+/** Open findings grouped by kind, with one button to accept every finding of
+ * a kind (for example every container without limits) after a confirm. */
+function ReviewByType({
+  open,
+  canAccept,
+  onDone,
+  onError,
+}: {
+  open: Finding[];
+  canAccept: boolean;
+  onDone: () => Promise<void>;
+  onError: (e: string | null) => void;
+}) {
+  const [shown, setShown] = useState(false);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const groups = useMemo(() => groupByRule(open), [open]);
+
+  async function acceptAll(ids: string[]) {
+    setBusy(true);
+    onError(null);
+    try {
+      await api.acceptFindings(ids, true);
+      setConfirming(null);
+      await onDone();
+    } catch (err) {
+      onError(err instanceof ApiError ? err.message : "Could not save that.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="review">
+      <button className="link-button" aria-expanded={shown} onClick={() => setShown((v) => !v)}>
+        {shown ? "Hide review by type" : `Review by type (${groups.length} kind${groups.length === 1 ? "" : "s"})`}
+      </button>
+      {shown && (
+        <table className="review-table">
+          <thead>
+            <tr>
+              <th scope="col">Kind</th>
+              <th scope="col">Worst</th>
+              <th scope="col">Open</th>
+              <th scope="col">
+                <span className="visually-hidden">Accept</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {groups.map((g) => (
+              <tr key={g.rule}>
+                <th scope="row">{g.label}</th>
+                <td>
+                  <span className="severity-badge" data-severity={g.severity}>
+                    {g.severity}
+                  </span>
+                </td>
+                <td>{g.findings.length}</td>
+                <td>
+                  {confirming === g.rule ? (
+                    <span className="review-confirm">
+                      <button
+                        className="button primary"
+                        disabled={busy}
+                        onClick={() => acceptAll(g.findings.map((f) => f.id))}
+                      >
+                        Accept {g.findings.length}
+                      </button>
+                      <button className="button" disabled={busy} onClick={() => setConfirming(null)}>
+                        Cancel
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      className="button"
+                      disabled={!canAccept || busy}
+                      title={canAccept ? undefined : "Accept findings on the hub in control"}
+                      onClick={() => setConfirming(g.rule)}
+                    >
+                      Accept all
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {shown && (
+        <p className="muted small">
+          Accepting keeps the findings listed (under “accepted”) and stops them alerting. New findings of the same kind
+          still show up. You can undo each one from the accepted list.
+        </p>
+      )}
+    </div>
   );
 }

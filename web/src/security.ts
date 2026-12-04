@@ -79,3 +79,67 @@ export function tailscaleText(ts: TailscaleStatus | null | undefined): string | 
   if (!ts.ok) return `Tailscale: the last check ${ago(ts.checked_at)} failed: ${ts.error ?? "unknown error"}.`;
   return `Tailscale: ${ts.devices} device${ts.devices === 1 ? "" : "s"}, checked ${ago(ts.checked_at)}.`;
 }
+
+const RULE_LABELS: Record<string, string> = {
+  privileged: "Privileged containers",
+  docker_socket: "Docker socket mounted",
+  host_mount: "Host folders mounted",
+  cap_add: "Added capabilities",
+  host_network: "Host network",
+  host_pid: "Host process namespace",
+  host_ipc: "Host IPC namespace",
+  unconfined: "Security profile switched off",
+  root_user: "Running as root",
+  no_limits: "No memory or CPU limit",
+  all_interfaces: "Ports open on every interface",
+  open_ports: "Ports reachable on the network",
+  firewall_bypass: "Ports that skip the firewall",
+  rpcbind: "rpcbind reachable",
+  image_cves: "Image vulnerabilities",
+  ssh_failures: "Failed logins",
+  pending_updates: "Pending system updates",
+  reboot_required: "Reboot required",
+  dashboard_plain_http: "Dashboard on plain HTTP",
+  dashboard_cert_expiry: "Dashboard certificate expiring",
+  dashboard_cert_expired: "Dashboard certificate expired",
+  dashboard_cert_unreadable: "Dashboard certificate unreadable",
+  tailscale_key_expiry: "Tailscale keys expiring",
+  tailscale_key_expired: "Tailscale keys expired",
+  tailscale_unauthorized: "Tailscale devices awaiting approval",
+  tailscale_update: "Tailscale updates available",
+  tailscale_stale_device: "Tailscale devices not seen lately",
+};
+
+/** A readable name for a kind of finding. */
+export function ruleLabel(rule: string): string {
+  if (RULE_LABELS[rule]) return RULE_LABELS[rule];
+  const words = rule.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+const ORDER: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
+
+export interface RuleGroup {
+  rule: string;
+  label: string;
+  /** The worst severity among them. */
+  severity: Finding["severity"];
+  findings: Finding[];
+}
+
+/** Open findings grouped by kind, worst kinds first, then the largest. */
+export function groupByRule(findings: Finding[]): RuleGroup[] {
+  const groups = new Map<string, Finding[]>();
+  for (const f of findings) {
+    if (f.accepted) continue;
+    groups.set(f.rule, [...(groups.get(f.rule) ?? []), f]);
+  }
+  return [...groups.entries()]
+    .map(([rule, list]) => ({
+      rule,
+      label: ruleLabel(rule),
+      severity: list.reduce((w, f) => (ORDER[f.severity] < ORDER[w] ? f.severity : w), list[0].severity),
+      findings: list,
+    }))
+    .sort((a, b) => ORDER[a.severity] - ORDER[b.severity] || b.findings.length - a.findings.length || a.label.localeCompare(b.label));
+}

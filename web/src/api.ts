@@ -92,6 +92,8 @@ export const api = {
     ),
   acceptFinding: (id: string, accepted: boolean) =>
     request<{ id: string; accepted: boolean }>("PUT", "/security/accept", { id, accepted }),
+  acceptFindings: (ids: string[], accepted: boolean) =>
+    request<{ ids: string[]; accepted: boolean }>("PUT", "/security/accept-many", { ids, accepted }),
   takeOver: () => request<ControlStatus>("POST", "/control/take-over", { confirm: true }),
   handBack: () => request<ControlStatus>("POST", "/control/hand-back", { confirm: true }),
   updateJob: (id: string) => request<UpdateJob>("GET", `/updates/jobs/${encodeURIComponent(id)}`),

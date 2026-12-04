@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { findingPlace, hostReportText, portScanText, scannerText, tailscaleText } from "./security";
-import type { ScannerStatus } from "./types";
+import { findingPlace, groupByRule, hostReportText, portScanText, scannerText, tailscaleText } from "./security";
+import type { Finding, ScannerStatus } from "./types";
 
 const base: ScannerStatus = {
   workers: [],
@@ -117,5 +117,27 @@ describe("tailscaleText", () => {
     expect(tailscaleText({ checked_at: now, ok: false, error: "the OAuth client may not read devices", devices: 3 })).toMatch(
       /failed: the OAuth client may not read devices/,
     );
+  });
+});
+
+describe("groupByRule", () => {
+  const f = (id: string, rule: string, severity: Finding["severity"], accepted = false) =>
+    ({ id, rule, severity, accepted }) as Finding;
+  it("groups open findings by kind, worst first", () => {
+    const groups = groupByRule([
+      f("1", "no_limits", "medium"),
+      f("2", "no_limits", "medium"),
+      f("3", "privileged", "high"),
+      f("4", "root_user", "low"),
+      f("5", "root_user", "low", true),
+      f("6", "made_up_rule", "low"),
+    ]);
+    expect(groups.map((g) => [g.rule, g.findings.length])).toEqual([
+      ["privileged", 1],
+      ["no_limits", 2],
+      ["made_up_rule", 1],
+      ["root_user", 1],
+    ]);
+    expect(groups[2].label).toBe("Made up rule");
   });
 });

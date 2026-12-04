@@ -159,6 +159,20 @@ export function containerHealth(c: Container, nodeOnline: boolean): Health {
   }
 }
 
+/** The worst state in a section, for the dot on its section button: only
+ * problems count. Offline nodes are a normal state and stopped containers a
+ * choice, so neither marks a section. */
+export function sectionHealth(items: (Item | undefined)[]): "critical" | "warning" | null {
+  let worst: "critical" | "warning" | null = null;
+  for (const item of items) {
+    if (item?.kind !== "container") continue;
+    const h = containerHealth(item.container, item.node.online);
+    if (h === "critical") return "critical";
+    if (h === "warning") worst = "warning";
+  }
+  return worst;
+}
+
 export function displayName(item: Item, layout: Layout): string {
   if (item.kind === "link") return item.link.title;
   if (item.kind === "updates") return layout.overrides[item.key]?.title || "Updates";

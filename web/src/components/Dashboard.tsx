@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   closestCorners,
   type CollisionDetection,
@@ -44,10 +44,11 @@ import {
   urlOf,
   waitingUpdates,
   type Item,
+  sectionHealth,
 } from "../layout";
 import type { Dashboard as DashboardData, Group, ItemOverride, Layout, Link, Size } from "../types";
 import { IconCdn } from "./AppIcon";
-import { EditIcon, EyeIcon, GripIcon, KeyIcon, PlusIcon, ResizeIcon, SearchIcon, TrashIcon } from "./Icons";
+import { EditIcon, EyeIcon, GripIcon, KeyIcon, PlusIcon, ResizeIcon, TrashIcon } from "./Icons";
 import { LinkDialog, TileSettingsDialog } from "./TileDialog";
 import { SecurityData, Tile, UpdatesData } from "./Tiles";
 import { WidgetDialog } from "./WidgetDialog";
@@ -92,6 +93,9 @@ interface Props {
   data: DashboardData;
   onSaved: (layout: Layout) => void;
   onRefresh: () => void;
+  /** The header's search box filters the tiles by name. */
+  query: string;
+  onQuery: (q: string) => void;
 }
 
 /** Node tiles and the Updates widget start medium so their content fits;
@@ -100,7 +104,7 @@ export function sizeOf(item: Item, layout: Layout): Size {
   return layout.overrides[item.key]?.size ?? (item.kind === "node" || isBuiltIn(item) ? "m" : "s");
 }
 
-export function Dashboard({ data, onSaved, onRefresh }: Props) {
+export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const links = draft ? draft.links : data.layout.links;
   const placed = draft ? draft.groups : data.layout.groups;
@@ -112,8 +116,6 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [configuring, setConfiguring] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const searchBox = useRef<HTMLInputElement>(null);
 
   const editing = draft !== null;
   const layout = editing ? { ...data.layout, ...draft, version: 1 as const } : data.layout;
@@ -136,23 +138,9 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
   };
   const visibleCount = editing ? 0 : shownGroups.reduce((n, g) => n + g.items.filter(shown).length, 0);
 
-  // "/" jumps to the search box, as on many sites.
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
-      if (!searchBox.current) return;
-      e.preventDefault();
-      searchBox.current.focus();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
   function startEditing() {
     setError(null);
-    setQuery("");
+    onQuery("");
     setDraft({
       groups: groups.map(({ id, title, collapsed, items }) => ({ id, title, collapsed, items: [...items] })),
       hidden: [...data.layout.hidden],
@@ -329,35 +317,10 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
                 <EditIcon /> Edit layout
               </button>
               {hidden.size > 0 && <span className="group-count">{hidden.size} hidden</span>}
-              {items.size > 0 && (
-                <div className="search" role="search">
-                  <SearchIcon />
-                  <label className="visually-hidden" htmlFor="tile-search">
-                    Search tiles by name
-                  </label>
-                  <input
-                    id="tile-search"
-                    ref={searchBox}
-                    type="search"
-                    placeholder="Search tiles  /"
-                    autoComplete="off"
-                    spellCheck={false}
-                    maxLength={100}
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Escape") {
-                        setQuery("");
-                        e.currentTarget.blur();
-                      }
-                    }}
-                  />
-                  {searching && (
-                    <span className="group-count" aria-live="polite">
-                      {visibleCount} {visibleCount === 1 ? "match" : "matches"}
-                    </span>
-                  )}
-                </div>
+              {searching && (
+                <span className="group-count" aria-live="polite">
+                  {visibleCount} {visibleCount === 1 ? "match" : "matches"} for “{query.trim()}”
+                </span>
               )}
             </>
           )}
@@ -379,7 +342,11 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
           <div className="dash">
           <SectionNav
             groups={shownGroups
-              .map((g, index) => ({ group: g, colour: (index % SECTION_COLOURS) + 1 }))
+              .map((g, index) => ({
+                group: g,
+                colour: (index % SECTION_COLOURS) + 1,
+                health: sectionHealth(g.items.filter((k) => !hidden.has(k)).map((k) => items.get(k))),
+              }))
               .filter(({ group }) => editing || group.items.some(shown))}
           />
           <div className="dash-main">
@@ -394,7 +361,7 @@ export function Dashboard({ data, onSaved, onRefresh }: Props) {
             {searching && visibleCount === 0 && (
               <div className="empty">
                 <p>No tiles match “{query.trim()}”.</p>
-                <button className="button" onClick={() => setQuery("")}>
+                <button className="button" onClick={() => onQuery("")}>
                   Clear search
                 </button>
               </div>
@@ -575,12 +542,16 @@ function TileEditor({ edit, items, layout, draft, onClose, onLink, onDeleteLink,
 
 /** A column of section buttons beside the dashboard. Hidden unless the
  * theme shows it (--ops-section-nav), and on narrow screens. */
-function SectionNav({ groups }: { groups: { group: Group; colour: number }[] }) {
+function SectionNav({
+  groups,
+}: {
+  groups: { group: Group; colour: number; health: "critical" | "warning" | null }[];
+}) {
   if (groups.length < 2) return null;
   return (
     <nav className="section-nav" aria-label="Sections">
       <ul>
-        {groups.map(({ group, colour }) => (
+        {groups.map(({ group, colour, health }) => (
           <li key={group.id}>
             <button
               className="section-nav-item"
@@ -589,7 +560,12 @@ function SectionNav({ groups }: { groups: { group: Group; colour: number }[] }) 
                 document.getElementById(`section-${group.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" })
               }
             >
-              {group.title || "Untitled"}
+              <span className="section-nav-label">{group.title || "Untitled"}</span>
+              {health && (
+                <span className="section-dot" data-health={health} title={health === "critical" ? "Something here is unhealthy" : "Something here needs a look"}>
+                  <span className="visually-hidden">{health === "critical" ? "(unhealthy)" : "(warning)"}</span>
+                </span>
+              )}
             </button>
           </li>
         ))}

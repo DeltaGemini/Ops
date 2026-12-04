@@ -269,8 +269,16 @@ a {
   color: var(--ops-color-text-muted);
 }
 
+.search-toggle {
+  display: none;
+}
+
+.search-icon {
+  display: inline-flex;
+}
+
 .search input {
-  width: min(16rem, 60vw);
+  width: min(14rem, 30vw);
   padding: var(--ops-space-2);
   border: 1px solid var(--ops-color-border);
   border-radius: var(--ops-control-radius);
@@ -378,6 +386,27 @@ a {
 .section-nav-item:hover {
   filter: brightness(1.15);
 }
+
+.section-nav-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A section with an unhealthy or starting container gets a dot, ringed in
+   the background colour so it reads on any section colour. */
+.section-dot {
+  flex: 0 0 auto;
+  align-self: center;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-left: var(--ops-space-2);
+  border-radius: var(--ops-radius-pill);
+  box-shadow: 0 0 0 2px var(--ops-color-bg);
+}
+
+.section-dot[data-health="warning"] { background: var(--ops-color-warning); }
+.section-dot[data-health="critical"] { background: var(--ops-color-critical); }
 
 @media (max-width: 50rem) {
   .section-nav {
@@ -538,6 +567,80 @@ a {
 .tile-control {
   margin-left: calc(var(--ops-space-2) * -1);
   margin-right: calc(var(--ops-space-2) * -1);
+}
+
+/* With a mouse, the container menu sits over the tile's corner and shows
+   only while the tile is hovered or focused, so names get the full width.
+   Touch screens can't hover, so there it always shows. */
+@media (hover: hover) {
+  .tile-control {
+    position: absolute;
+    top: var(--ops-space-2);
+    right: var(--ops-space-2);
+    margin: 0;
+    border-radius: var(--ops-control-radius);
+    background: var(--ops-color-surface);
+    opacity: 0;
+    transition: opacity var(--ops-transition);
+    z-index: 3;
+  }
+  /* The control is placed against the tile, not its row. */
+  .tile .tile-row:has(> .tile-control .menu),
+  .tile.has-link > .tile-row:has(> .tile-control .menu) {
+    position: static;
+  }
+  .tile:hover .tile-control,
+  .tile:focus-within .tile-control,
+  .tile-control:has([aria-expanded="true"]) {
+    opacity: 1;
+  }
+}
+
+.is-editing .tile-control {
+  display: none;
+}
+
+.icon-with-dot {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+}
+
+.status-dot {
+  position: absolute;
+  right: -0.2rem;
+  bottom: -0.2rem;
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: var(--ops-radius-pill);
+  box-shadow: 0 0 0 2px var(--ops-color-surface);
+}
+
+.status-dot[data-health="healthy"] { background: var(--ops-color-healthy); }
+.status-dot[data-health="warning"] { background: var(--ops-color-warning); }
+.status-dot[data-health="critical"] { background: var(--ops-color-critical); }
+.status-dot[data-health="stopped"] { background: var(--ops-color-stopped); }
+.status-dot[data-health="offline"] { background: var(--ops-color-offline); }
+
+/* The node a container runs on: never cut short, the rest of the line is. */
+.tile-sub {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ops-space-2);
+}
+
+.node-tag {
+  flex: 0 0 auto;
+  padding: 0 var(--ops-space-1);
+  border-radius: var(--ops-radius-sm);
+  background: var(--ops-color-surface-2);
+  color: var(--ops-color-text);
+}
+
+.tile-sub-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tile-control .icon-button {
@@ -754,8 +857,50 @@ a {
   font-size: var(--ops-text-sm);
 }
 
+/* Narrow screens: the header search folds into a button, and opens over
+   the header's left side when used. */
+@media (max-width: 48rem) {
+  .header-search .search-icon,
+  .header-search input {
+    display: none;
+  }
+  .header-search .search-toggle {
+    display: inline-grid;
+  }
+  .header-search.open {
+    position: absolute;
+    inset: 0 auto 0 var(--ops-space-3);
+    right: calc(var(--ops-space-4) + 2.25rem + var(--ops-space-3));
+    z-index: 2;
+    background: var(--ops-color-header);
+  }
+  .header-search.open .search-toggle {
+    display: none;
+  }
+  .header-search.open .search-icon,
+  .header-search.open input {
+    display: inline-flex;
+  }
+  .header-search.open input {
+    flex: 1;
+    width: auto;
+  }
+}
+
 @media (max-width: 36rem) {
   .hub-chip .hub-name {
+    display: none;
+  }
+  /* Room for every header button: tighter spacing, and the hub chip only
+     when it says something unusual (a standby, or a hub taken over). */
+  .header {
+    gap: var(--ops-space-1);
+    padding: 0 var(--ops-space-2);
+  }
+  .header .icon-button {
+    width: 2rem;
+  }
+  .hub-chip[data-role="primary"] {
     display: none;
   }
   .page {
@@ -1748,4 +1893,77 @@ select {
 .token-value {
   font-family: var(--ops-font-mono);
   width: 100%;
+}
+
+.usage-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.names {
+  display: grid;
+  gap: var(--ops-space-2);
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.name-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--ops-space-2);
+}
+
+.name-field-id {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--ops-font-mono);
+  font-size: var(--ops-text-xs);
+  color: var(--ops-color-text-muted);
+}
+
+/* Security findings: review by type. */
+.review {
+  margin: var(--ops-space-3) 0;
+}
+
+.review-table {
+  width: 100%;
+  margin-top: var(--ops-space-2);
+  border-collapse: collapse;
+  font-size: var(--ops-text-sm);
+}
+
+.review-table th,
+.review-table td {
+  padding: var(--ops-space-2);
+  border-bottom: var(--ops-border-width) solid var(--ops-color-border);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.review-table thead th {
+  color: var(--ops-color-text-muted);
+  font-size: var(--ops-text-xs);
+  font-weight: 600;
+}
+
+.review-table td:last-child {
+  text-align: right;
+}
+
+.review-confirm {
+  display: inline-flex;
+  gap: var(--ops-space-2);
+}
+
+/* Counts in a section title take the title's colour, so they read on a
+   coloured title bar too. */
+.group-title .muted {
+  color: inherit;
+  opacity: 0.75;
 }

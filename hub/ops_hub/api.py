@@ -13,6 +13,7 @@ from .dashboard import build_alerts, build_dashboard, build_nodes, hub_info, sav
 from .commands import MAX_ITEMS, control_why_not, policy_fixed, policy_warning, split_key
 from .models import (
     AcceptBody,
+    AcceptManyBody,
     ActionBody,
     ApplyBody,
     ConfirmBody,
@@ -206,6 +207,20 @@ def patch_node(name: str, body: NodePatch, state: HubState = Depends(get_state))
             else:
                 fans[label] = value
         prefs["fan_max"] = fans
+    if "names" in sent:
+        names = dict(prefs.get("names") or {})
+        for key, value in (body.names or {}).items():
+            value = (value or "").strip()
+            if value:
+                names[key] = value
+            else:
+                names.pop(key, None)
+        if len(names) > 200:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Too many names")
+        if names:
+            prefs["names"] = names
+        else:
+            prefs.pop("names", None)
     for field in ("hidden_temps", "hidden_fans"):
         if field in sent:
             labels = sorted(set(getattr(body, field) or []))
@@ -406,6 +421,23 @@ def accept_finding(body: AcceptBody, state: HubState = Depends(get_state)) -> di
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such finding")
     audit.set_accepted(state.db, body.id, body.accepted)
     return {"id": body.id, "accepted": body.accepted}
+
+
+@router.put(
+    "/security/accept-many",
+    tags=["security"],
+    dependencies=[Depends(require_admin), Depends(require_writable)],
+)
+def accept_findings(body: AcceptManyBody, state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """Accept several findings at once (for example every finding of one
+    type), or undo that. Ids that are no longer found are skipped when
+    accepting."""
+    ids = list(dict.fromkeys(body.ids))
+    if body.accepted:
+        current = {f["id"] for f in audit.findings(state)}
+        ids = [i for i in ids if i in current]
+    audit.set_accepted_many(state.db, ids, body.accepted)
+    return {"ids": ids, "accepted": body.accepted}
 
 
 @router.get("/control", tags=["control"], dependencies=[Depends(require_admin)])

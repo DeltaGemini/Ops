@@ -17,6 +17,9 @@ Runs on every node. **Read-only**: it never changes anything on the node.
   - `GET /containers/json?all=1`
   - `GET /containers/{id}/json` (inspect), once per container and again
     every 30 minutes, for the security checks
+  - `GET /containers/{id}/stats?stream=false&one-shot=true`, for running
+    containers only, every 30 seconds, at most four at a time: CPU,
+    memory and network counters for the tiles
 
   Recommended socket proxy settings: `CONTAINERS=1`, `VERSION=1` (on by
   default), `POST=0`, everything else off. The socket proxy is the only
@@ -30,7 +33,8 @@ Runs on every node. **Read-only**: it never changes anything on the node.
   read-only root filesystem, network, PID and IPC mode, added
   capabilities, security options, memory and CPU limits, PID limit, the
   number of devices, and its mounts (type, host path, container path,
-  writable). It never reads or sends environment variables (they are not
+  writable). From the statistics it reports only CPU use, memory in use
+  and its limit, and network bytes received and sent per second. It never reads or sends environment variables (they are not
   even decoded), commands or logs.
 - **Host metrics**, every 30 s (`OPS_METRICS_INTERVAL`), from the kernel
   or with `GET` requests to addresses the node's owner configured:
@@ -509,7 +513,7 @@ program into a volume the worker mounts read-only at `/scanner`.
 | Either hub | `api.github.com` | release notes, only when you open them on the Updates page; anonymous, cached for an hour |
 | Standby hub | the primary's agent endpoint (`OPS_PRIMARY_URL`) | copy the setup (TLS, pinned); while in control after a takeover, send its setup and update history there instead |
 | Web UI | the hub it was loaded from | API calls |
-| Web UI (your browser) | the icon CDN, `https://cdn.jsdelivr.net` by default (`OPS_ICON_CDN`; `off` switches it off) | tile icons, and the icon lists the icon picker searches. Requests carry no cookies and no referrer, but the CDN can see your browser's IP address and which icons it asks for. Nothing else is loaded from outside: no third-party scripts or fonts (the Console and Jefferies themes' font is bundled), and the page's Content-Security-Policy allows only this one origin for images and fetches |
+| Web UI (your browser) | the icon CDN, `https://cdn.jsdelivr.net` by default (`OPS_ICON_CDN`; `off` switches it off) | tile icons, and the icon lists the icon picker searches. Requests carry no cookies and no referrer, but the CDN can see your browser's IP address and which icons it asks for. Nothing else is loaded from outside: no third-party scripts or fonts (the Jefferies and Occupation themes' font is bundled), and the page's Content-Security-Policy allows only this one origin for images and fetches |
 
 ## What Ops never does
 

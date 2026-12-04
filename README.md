@@ -26,13 +26,15 @@ A self-hosted homelab dashboard, update manager and security audit in one tool.
 ## What it does
 
 - **Dashboard:** finds every container automatically and lays them out by drag
-  and drop, with widgets for services and node health (CPU, memory, disks,
-  temperatures, fans), icons from the common homelab icon sets, link tiles
+  and drop, with widgets for services, each container's CPU, memory and
+  network use, and node health (CPU, memory, disks, temperatures, fans,
+  each one nameable), icons from the common homelab icon sets, link tiles
   of your own, and a search box that filters tiles by name (press `/`). Drag
   tiles and whole sections into place; no YAML editing. Containers can be
   started, stopped and restarted from their tile, once you turn that on.
-- **Themes:** Light, Dark, an original sci-fi Console theme and the industrial
-  Jefferies theme, plus your own
+- **Themes:** Light, Dark, the original sci-fi Jefferies theme and the
+  industrial Occupation theme, all with a section sidebar, section colours
+  and health dots, plus your own
   ([custom themes](docs/themes.md)): colours, section colours, a section
   sidebar, title bars and corner shapes are all design tokens.
 - **Updates:** shows which images have newer versions and the release notes in
