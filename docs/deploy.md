@@ -55,7 +55,7 @@ services:
       # OPS_NTFY_URL: https://ntfy.example.internal
       # OPS_NTFY_TOPIC: ops-alerts
     ports:
-      - "8080:8080"   # web UI and API (plain HTTP: keep to your LAN or VPN)
+      - "8080:8080"   # web UI and API (plain HTTP unless OPS_WEB_TLS is set)
       - "8443:8443"   # agent endpoint (TLS, pinned by fingerprint)
     volumes:
       - ops-hub-data:/data
@@ -75,6 +75,43 @@ docker exec ops-hub ops-hub add-node node-a --address 192.0.2.10
 The output contains the **agent key** and the hub's **fingerprint**
 (`sha256:…`). `--address` is the address the dashboard uses for links to
 that node's containers; you can change it later.
+
+### HTTPS for the dashboard
+
+By default the dashboard is plain HTTP, so your password, session and
+device tokens cross the network unencrypted. That's fine on a network you
+trust or over a VPN such as Tailscale, which encrypts traffic itself;
+otherwise switch on HTTPS with `OPS_WEB_TLS`. The port stays the same, so
+open `https://` instead of `http://` afterwards.
+
+- **Your own certificate** (recommended): `OPS_WEB_TLS: files` with
+  `OPS_WEB_TLS_CERT_FILE` and `OPS_WEB_TLS_KEY_FILE` pointing at a mounted,
+  read-only certificate (full chain) and key, for example from
+  `tailscale cert hub-a.example.ts.net` or an ACME client. The hub reads them
+  when it starts, so restart it after renewing; the security list warns 14
+  days before the certificate expires.
+
+  ```yaml
+      environment:
+        OPS_WEB_TLS: files
+        OPS_WEB_TLS_CERT_FILE: /run/secrets/web.crt
+        OPS_WEB_TLS_KEY_FILE: /run/secrets/web.key
+      volumes:
+        - /srv/ops-secrets/web.crt:/run/secrets/web.crt:ro
+        - /srv/ops-secrets/web.key:/run/secrets/web.key:ro
+  ```
+
+  The key file must be readable by the container's user (UID 65532).
+
+- **Self-signed:** `OPS_WEB_TLS: self-signed` makes a certificate in the
+  data folder, valid for `localhost`, `127.0.0.1`, the hub's name and any
+  names or addresses you list in `OPS_WEB_TLS_NAMES` (comma-separated, such
+  as `hub-a.example.internal,192.0.2.10`). Traffic is encrypted, but nobody
+  vouches for the certificate, so each browser warns once until you accept
+  it.
+
+The agent endpoint (8443) is unaffected: agents keep pinning its own
+certificate. The session cookie is marked `Secure` over HTTPS.
 
 ## 3. The agent (nodes with Docker)
 
@@ -828,6 +865,9 @@ Hub:
 | `OPS_HUB_ROLE` | `primary` | `primary` or `standby` (read-only) |
 | `OPS_HUB_LISTEN` | `0.0.0.0:8080` | web UI and API |
 | `OPS_AGENT_LISTEN` | `0.0.0.0:8443` | agent endpoint (TLS) |
+| `OPS_WEB_TLS` | `off` | dashboard HTTPS: `off`, `self-signed` or `files` (see "HTTPS for the dashboard") |
+| `OPS_WEB_TLS_CERT_FILE` / `OPS_WEB_TLS_KEY_FILE` | – | your certificate (full chain) and key, with `files` |
+| `OPS_WEB_TLS_NAMES` | – | extra host names and addresses for the `self-signed` certificate, comma-separated |
 | `OPS_DATA_DIR` | `/data` | database, keys, certificate |
 | `OPS_ADMIN_PASSWORD_FILE` | – | file holding the admin password |
 | `OPS_THEMES_DIR` | – | folder of custom theme token files |

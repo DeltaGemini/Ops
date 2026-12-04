@@ -18,7 +18,9 @@ def make_state(tmp_path: Path):
     def _make(**overrides) -> HubState:
         pw = tmp_path / "admin_password"
         pw.write_text(PASSWORD + "\n")
-        settings = Settings(data_dir=tmp_path / "data", admin_password_file=pw, **overrides)
+        # Self-signed dashboard TLS keeps the plain-HTTP finding out of tests
+        # that count findings; test_webtls covers it.
+        settings = Settings(data_dir=tmp_path / "data", admin_password_file=pw, **{"web_tls": "self-signed", **overrides})
         return HubState.create(settings)
 
     return _make
