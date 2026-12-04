@@ -7,6 +7,7 @@
 //   sh-immich[.svg]      selfh.st icons (PNG unless a format is given)
 //   mdi-router           Material Design Icons (single colour)
 //   si-github            Simple Icons (single colour)
+//   up-0123456789ab      an icon uploaded to the hub (PNG or WebP), served by the hub
 
 export type IconSet = "di" | "sh" | "mdi" | "si";
 
@@ -20,7 +21,7 @@ export const ICON_SETS: { id: IconSet; label: string; licence: string }[] = [
 const REF = /^[a-z0-9][a-z0-9._+-]{0,127}$/;
 
 export interface ParsedRef {
-  set: IconSet;
+  set: IconSet | "up";
   name: string;
   ext: "svg" | "png" | "webp";
 }
@@ -28,6 +29,8 @@ export interface ParsedRef {
 export function parseRef(input: string | null | undefined): ParsedRef | null {
   const ref = (input ?? "").trim().toLowerCase();
   if (!REF.test(ref)) return null;
+  const up = ref.match(/^up-([a-f0-9]{12})$/);
+  if (up) return { set: "up", name: up[1], ext: "png" };
   const m = ref.match(/^(.*?)(?:\.(svg|png|webp))?$/)!;
   let name = m[1];
   const ext = m[2] as ParsedRef["ext"] | undefined;
@@ -45,6 +48,8 @@ export function parseRef(input: string | null | undefined): ParsedRef | null {
  * serve the same. Major versions are pinned so names stay stable. */
 export function iconUrl(cdn: string | null | undefined, ref: string | null | undefined): string | null {
   const p = parseRef(ref);
+  // Uploaded icons come from the hub itself, even with the CDN off.
+  if (p?.set === "up") return `/api/v1/icons/uploaded/${p.name}`;
   if (!cdn || !p) return null;
   const name = encodeURIComponent(p.name);
   switch (p.set) {

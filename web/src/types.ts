@@ -396,7 +396,8 @@ export interface NodeView {
   outages?: { open: Outage | null; count_7d: number; recent: Outage[] };
 }
 
-export type Size = "s" | "m" | "l";
+/** Tile sizes; "strip" is the compact node tile (nodes only). */
+export type Size = "s" | "m" | "l" | "strip";
 
 export interface Group {
   id: string;
@@ -590,4 +591,13 @@ export interface DeviceToken {
 export interface NewDeviceToken extends DeviceToken {
   /** Shown once; the hub keeps only its hash. */
   token: string;
+}
+
+/** An icon uploaded to the hub. */
+export interface UploadedIcon {
+  ref: string;
+  name: string;
+  mime: string;
+  bytes: number;
+  added_at?: number;
 }

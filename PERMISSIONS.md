@@ -266,7 +266,9 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
 - **Data directory** (`OPS_DATA_DIR`, `/data` in the image):
   - `ops.db`: SQLite database: layout, theme, the optional background
     image you upload (PNG, JPEG or WebP, at most 3 MB, copied to a standby
-    with the setup), nodes and their chart
+    with the setup), tile icons you upload (PNG or WebP only, checked by
+    content, at most 256 KB each and 3 MB in all, copied to a standby with
+    the setup and served only to a logged-in admin), nodes and their chart
     settings, last snapshot and metrics per node, metrics history (every
     sample for 48 hours, 5-minute averages for 30 days), outage history
     (one year), widget settings, registered standby hubs, term number,

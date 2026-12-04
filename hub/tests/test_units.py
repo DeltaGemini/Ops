@@ -61,6 +61,23 @@ def test_container_url():
     assert container_url(c, "2001:db8::1") == "http://[2001:db8::1]:8096"
 
 
+def test_container_url_shared_and_host_networks():
+    addr = "192.0.2.10"
+    qbit = service_for("lscr.io/linuxserver/qbittorrent:latest")
+    vpn = {"id": "a1b2c3d4e5f6" + "0" * 52, "name": "vpn", "ports": [
+        {"ip": "0.0.0.0", "private": 8000, "public": 8000, "type": "tcp"},
+        {"ip": "0.0.0.0", "private": 8080, "public": 8081, "type": "tcp"},
+    ]}
+    # Behind a VPN container: it has no ports, so use the VPN container's.
+    behind = {"name": "qbittorrent", "ports": [], "config": {"network_mode": "container:" + vpn["id"]}}
+    assert container_url(behind, addr, qbit, [vpn, behind]) == "http://192.0.2.10:8081"
+    assert container_url(behind, addr, qbit, [behind]) is None  # peer not found
+    # Host networking publishes nothing: use the service's usual web port.
+    host = {"name": "qbittorrent", "ports": [], "config": {"network_mode": "host"}}
+    assert container_url(host, addr, qbit) == "http://192.0.2.10:8080"
+    assert container_url(host, addr, None) is None
+
+
 def test_container_url_picks_the_web_ui():
     addr = "192.0.2.10"
     # Published only on loopback: unreachable from the hub, so no address.

@@ -679,6 +679,60 @@ def put_background_opacity(body: OpacityBody, state: HubState = Depends(get_stat
     return {"opacity": body.opacity}
 
 
+@router.get("/icons/uploaded", tags=["layout"], dependencies=[Depends(require_admin)])
+def list_uploaded_icons(state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """Icons uploaded to this hub (names and sizes, not the images)."""
+    from . import uploaded_icons
+
+    return {"icons": uploaded_icons.listing(state.db), "max_bytes": uploaded_icons.MAX_BYTES}
+
+
+@router.post("/icons/uploaded", tags=["layout"], dependencies=[Depends(require_admin), Depends(require_writable)])
+async def upload_icon(request: Request, name: str | None = Query(None, max_length=120),
+                      state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """Upload an icon: the raw PNG or WebP file as the request body, at most
+    256 KB. Answers with its icon name (`up-…`) for tiles and links."""
+    from . import uploaded_icons
+
+    limit = uploaded_icons.MAX_BYTES
+    length = request.headers.get("content-length")
+    if length and length.isdigit() and int(length) > limit:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "The icon is larger than 256 KB.")
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > limit:
+            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "The icon is larger than 256 KB.")
+    try:
+        return uploaded_icons.store(state.db, bytes(data), name)
+    except uploaded_icons.BadIcon as err:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(err)) from None
+
+
+@router.get("/icons/uploaded/{icon_id}", tags=["layout"], dependencies=[Depends(require_admin)])
+def get_uploaded_icon(icon_id: str, state: HubState = Depends(get_state)) -> Response:
+    from . import uploaded_icons
+
+    found = uploaded_icons.load(state.db, icon_id)
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such icon")
+    data, mime = found
+    return Response(data, media_type=mime, headers={
+        "Cache-Control": "private, max-age=31536000, immutable",
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
+@router.delete("/icons/uploaded/{icon_id}", tags=["layout"],
+               dependencies=[Depends(require_admin), Depends(require_writable)])
+def delete_uploaded_icon(icon_id: str, state: HubState = Depends(get_state)) -> dict[str, bool]:
+    from . import uploaded_icons
+
+    if not uploaded_icons.remove(state.db, icon_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such icon")
+    return {"ok": True}
+
+
 @router.get("/themes", tags=["theme"], dependencies=[Depends(require_admin)])
 def themes(state: HubState = Depends(get_state)) -> list[dict[str, Any]]:
     return list_themes(state.settings.themes_dir)
