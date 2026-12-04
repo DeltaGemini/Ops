@@ -74,7 +74,7 @@ Keep readable contrast for the healthy, warning and critical colours.
 | `tile-bg` | the tile background: a colour or a CSS gradient |
 | `tile-band`, `tile-band-height` | a band along each tile's top edge (a colour or gradient); `0px` high by default |
 | `bar-height`, `bar-radius`, `bar-mask` | meter bars; `bar-mask` is a CSS mask such as `repeating-linear-gradient(110deg, #000 0 7px, transparent 7px 10px)` that cuts track and fill into segments |
-| `group-head-mask`, `group-head-pattern-opacity` | a pattern in the section colour behind the section head, drawn through a CSS mask (shows beside the title when `group-title-grow` is `0 1 auto`) |
+| `group-head-mask`, `group-head-pattern-opacity`, `group-head-link-bg` | a pattern in the section colour behind the section head, drawn through a CSS mask (shows beside the title when `group-title-grow` is `0 1 auto`), and a background for links in the head so they stay readable over it |
 | `header-band`, `header-band-height` | a band along the bottom of the header |
 
 Themes may use only fonts the browser already has or that Ops bundles

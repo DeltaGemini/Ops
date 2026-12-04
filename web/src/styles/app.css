@@ -2282,8 +2282,8 @@ select {
   padding: 0 var(--ops-space-2);
   color: inherit;
   font-weight: 600;
-  /* Stays readable over a theme's head pattern. */
-  background: var(--ops-color-bg);
+  /* A theme with a head pattern backs it so it stays readable. */
+  background: var(--ops-group-head-link-bg);
 }
 
 .icon-picker-uploaded {
