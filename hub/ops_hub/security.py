@@ -13,7 +13,10 @@ import time
 from pathlib import Path
 
 SESSION_COOKIE = "ops_session"
-SESSION_LIFETIME = 30 * 24 * 3600
+# A session lasts 90 days and renews itself (at most once a day) while it is
+# used, so someone who opens the dashboard regularly stays signed in.
+SESSION_LIFETIME = 90 * 24 * 3600
+SESSION_RENEW_AFTER = 24 * 3600
 
 
 def _b64(data: bytes) -> str:
@@ -46,24 +49,43 @@ class Sessions:
     def _sign(self, payload: str) -> str:
         return _b64(hmac.new(self._secret, payload.encode("ascii"), hashlib.sha256).digest())
 
-    def issue(self, now: float | None = None) -> str:
+    def issue(self, now: float | None = None, remember: bool = True) -> str:
+        """A signed session token. `remember` False means the browser keeps
+        the cookie only until it closes (the token itself still expires)."""
         now = time.time() if now is None else now
-        body = {"sub": "admin", "exp": int(now + self.lifetime), "n": secrets.token_hex(8)}
+        body = {"sub": "admin", "exp": int(now + self.lifetime), "n": secrets.token_hex(8), "r": 1 if remember else 0}
         payload = _b64(json.dumps(body, separators=(",", ":")).encode("utf-8"))
         return f"{payload}.{self._sign(payload)}"
 
-    def valid(self, token: str | None, now: float | None = None) -> bool:
+    def _body(self, token: str | None, now: float | None = None) -> dict | None:
         if not token or token.count(".") != 1:
-            return False
+            return None
         payload, signature = token.split(".")
         if not hmac.compare_digest(signature, self._sign(payload)):
-            return False
+            return None
         try:
             body = json.loads(_unb64(payload))
         except (ValueError, json.JSONDecodeError):
-            return False
+            return None
         now = time.time() if now is None else now
-        return body.get("sub") == "admin" and isinstance(body.get("exp"), int) and body["exp"] > now
+        if not isinstance(body, dict) or body.get("sub") != "admin":
+            return None
+        if not isinstance(body.get("exp"), int) or body["exp"] <= now:
+            return None
+        return body
+
+    def valid(self, token: str | None, now: float | None = None) -> bool:
+        return self._body(token, now) is not None
+
+    def renewal(self, token: str | None, now: float | None = None) -> tuple[str, bool] | None:
+        """A fresh token for a valid one issued more than a day ago, with
+        whether it is remembered; None when no renewal is due."""
+        now = time.time() if now is None else now
+        body = self._body(token, now)
+        if body is None or body["exp"] - now > self.lifetime - SESSION_RENEW_AFTER:
+            return None
+        remember = body.get("r", 1) != 0
+        return self.issue(now, remember), remember
 
 
 class AdminPassword:

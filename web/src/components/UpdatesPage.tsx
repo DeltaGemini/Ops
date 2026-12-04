@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import { ago, clock, duration } from "../format";
-import { canRollback, itemText, jobStatusText, jobTitle, POLICY_HELP, POLICY_NAMES, shortId, stepName } from "../jobs";
+import { POLICY_HELP, POLICY_NAMES } from "../jobs";
 import { Markdown } from "../markdown";
 import type {
   Dashboard,
@@ -15,6 +15,7 @@ import type {
   UpdatesResponse,
 } from "../types";
 import { AppIcon } from "./AppIcon";
+import { JobList, RollbackDialog } from "./History";
 import { Modal } from "./Modal";
 import { updateBadge, updateText } from "./Tiles";
 
@@ -356,7 +357,7 @@ export function UpdatesPage({ data }: Props) {
                 Policies: <strong>Manual</strong> (the default) only lists updates. <strong>Auto: patch</strong> updates
                 by itself when the container's tag names a version (such as 10.11) and that tag has a new image.{" "}
                 <strong>Auto: all</strong> also follows tags such as <code>latest</code>. Automatic updates run on the
-                primary hub after each check, only when a rollback copy can be kept, and appear in Recent updates. They
+                primary hub after each check, only when a rollback copy can be kept, and appear in the history. They
                 never change a container's tag: moving to a newer tag is done in your deploy backend.
               </p>
               {canUpdate && selected.size === 0 && (
@@ -388,7 +389,7 @@ export function UpdatesPage({ data }: Props) {
       </section>
       {result && (
         <>
-          <JobsSection jobs={jobs} canUpdate={canUpdate} onRollback={setRollbackFor} />
+          <RunningJobs jobs={jobs} canUpdate={canUpdate} onRollback={setRollbackFor} />
           <Section
             title="Waiting"
             items={waiting}
@@ -474,81 +475,6 @@ function NotesDialog({ item, onClose }: { item: UpdateItem; onClose: () => void 
         )}
       </div>
     </Modal>
-  );
-}
-
-const SHOWN_JOBS = 10;
-
-function JobsSection({
-  jobs,
-  canUpdate,
-  onRollback,
-}: {
-  jobs: UpdateJob[];
-  canUpdate: boolean;
-  onRollback: (item: JobItem) => void;
-}) {
-  if (!jobs.length) return null;
-  return (
-    <section className="group">
-      <div className="group-head">
-        <h2 className="group-title">Recent updates</h2>
-      </div>
-      <p className="muted small">The lists below change at the next check (Check now, or the schedule).</p>
-      <div className="jobs">
-        {jobs.slice(0, SHOWN_JOBS).map((job) => (
-          <article key={job.id} className="panel job" data-status={job.status}>
-            <header className="job-head">
-              <strong>{jobTitle(job)}</strong>
-              <span className="job-status" data-status={job.status}>
-                {jobStatusText(job)}
-              </span>
-              <span className="muted small">{clock(job.created_at)}</span>
-            </header>
-            <ul className="job-items">
-              {job.items.map((item) => (
-                <li key={item.key} data-status={item.status}>
-                  <div>
-                    <strong>{item.container}</strong>
-                    <span className="muted small"> on {item.node}</span>
-                    {": "}
-                    {itemText(item, job.kind)}
-                    {canUpdate && canRollback(job, item) && (
-                      <>
-                        {" "}
-                        <button className="link-button" onClick={() => onRollback(item)}>
-                          Roll back
-                        </button>
-                      </>
-                    )}
-                  </div>
-                  {item.steps.length > 0 && (
-                    <details className="job-steps">
-                      <summary className="small">Steps</summary>
-                      <ol>
-                        {item.steps.map((s, i) => (
-                          <li key={i} data-status={s.status}>
-                            {stepName(s)}: {s.status}
-                            {s.image_before && s.image_after && s.image_before !== s.image_after && (
-                              <span className="muted small">
-                                {" "}
-                                (image {shortId(s.image_before)} → {shortId(s.image_after)})
-                              </span>
-                            )}
-                            {s.error && <span> — {s.error}</span>}
-                            {s.output && <pre className="job-output">{s.output}</pre>}
-                          </li>
-                        ))}
-                      </ol>
-                    </details>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </article>
-        ))}
-      </div>
-    </section>
   );
 }
 
@@ -639,52 +565,33 @@ function PreviewDialog({
   );
 }
 
-function RollbackDialog({
-  item,
-  onClose,
-  onStarted,
+/** Jobs still running, shown here while they run; finished ones are on the History page. */
+function RunningJobs({
+  jobs,
+  canUpdate,
+  onRollback,
 }: {
-  item: JobItem;
-  onClose: () => void;
-  onStarted: (job: UpdateJob) => void;
+  jobs: UpdateJob[];
+  canUpdate: boolean;
+  onRollback: (item: JobItem) => void;
 }) {
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const pull = item.steps.find((s) => s.command === "pull_image");
-
-  async function confirm() {
-    setBusy(true);
-    setError(null);
-    try {
-      onStarted(await api.rollback(item.key));
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not start the rollback.");
-      setBusy(false);
-    }
-  }
-
+  const running = jobs.filter((j) => j.status === "running");
+  const last = jobs.find((j) => j.status !== "running");
   return (
-    <Modal title={`Roll back ${item.container}`} onClose={onClose}>
-      <p>
-        Put <strong>{item.container}</strong> on {item.node} back on the image it ran before its last update
-        {pull?.image_before ? ` (${shortId(pull.image_before)})` : ""}, then recreate just that service.
-      </p>
-      <p className="muted small">
-        Data the newer version already changed (for example a database it migrated) is not rolled back.
-      </p>
-      {error && (
-        <p className="banner" data-tone="warning" role="status">
-          {error}
+    <section className="group">
+      <div className="group-head">
+        <h2 className="group-title">{running.length ? "Running now" : "History"}</h2>
+        <a className="link-button" href="#/history">
+          Open history
+        </a>
+      </div>
+      {running.length > 0 ? (
+        <JobList jobs={running} canUpdate={canUpdate} onRollback={onRollback} />
+      ) : (
+        <p className="muted small">
+          {last ? "Nothing running. Past updates, rollbacks and container actions are on the History page." : "Nothing has run yet."}
         </p>
       )}
-      <div className="form-actions">
-        <button className="button primary" disabled={busy} onClick={confirm}>
-          Roll back
-        </button>
-        <button className="button" onClick={onClose}>
-          Cancel
-        </button>
-      </div>
-    </Modal>
+    </section>
   );
 }

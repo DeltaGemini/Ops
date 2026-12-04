@@ -325,14 +325,94 @@ a {
   border-radius: var(--ops-radius-sm);
 }
 
-/* --- groups --- */
+/* --- section column and sections --- */
+
+.dash {
+  display: grid;
+  grid-template-columns: var(--ops-section-nav-width) minmax(0, 1fr);
+  column-gap: var(--ops-section-nav-gap);
+  align-items: start;
+}
+
+.dash-main {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.section-nav {
+  display: var(--ops-section-nav);
+  grid-column: 1;
+  position: sticky;
+  top: calc(var(--ops-header-height) + var(--ops-space-3));
+}
+
+.section-nav ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ops-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.section-nav-item {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  min-height: var(--ops-section-nav-item-height);
+  padding: var(--ops-space-2) var(--ops-space-3);
+  border: 0;
+  border-radius: var(--ops-section-nav-radius);
+  clip-path: var(--ops-section-clip);
+  background: var(--ops-section-colour);
+  color: var(--ops-section-nav-text);
+  font-family: var(--ops-font-display);
+  font-size: var(--ops-text-sm);
+  font-weight: var(--ops-display-weight);
+  letter-spacing: var(--ops-display-spacing);
+  text-transform: var(--ops-display-transform);
+  text-align: left;
+  cursor: pointer;
+}
+
+.section-nav-item:hover {
+  filter: brightness(1.15);
+}
+
+@media (max-width: 50rem) {
+  .section-nav {
+    display: none;
+  }
+
+  .dash {
+    grid-template-columns: 0 minmax(0, 1fr);
+    column-gap: 0;
+  }
+}
+
+/* Each section takes a colour from the theme's section palette (1 to 8);
+   the default themes use the frame colour for all of them. */
+[data-section] { --ops-section-colour: var(--ops-color-group-frame); }
+[data-section="1"] { --ops-section-colour: var(--ops-color-section-1); }
+[data-section="2"] { --ops-section-colour: var(--ops-color-section-2); }
+[data-section="3"] { --ops-section-colour: var(--ops-color-section-3); }
+[data-section="4"] { --ops-section-colour: var(--ops-color-section-4); }
+[data-section="5"] { --ops-section-colour: var(--ops-color-section-5); }
+[data-section="6"] { --ops-section-colour: var(--ops-color-section-6); }
+[data-section="7"] { --ops-section-colour: var(--ops-color-section-7); }
+[data-section="8"] { --ops-section-colour: var(--ops-color-section-8); }
 
 .group {
   margin-bottom: var(--ops-space-5);
   padding: var(--ops-group-padding);
   border-radius: var(--ops-group-radius);
-  border-top: var(--ops-group-frame-top) solid var(--ops-color-group-frame);
-  border-left: var(--ops-group-frame-left) solid var(--ops-color-group-frame);
+  border-top: var(--ops-group-frame-top) solid var(--ops-section-colour, var(--ops-color-group-frame));
+  border-left: var(--ops-group-frame-left) solid var(--ops-section-colour, var(--ops-color-group-frame));
+  scroll-margin-top: calc(var(--ops-header-height) + var(--ops-space-3));
+}
+
+.group.dragging {
+  opacity: 0.6;
 }
 
 .group-head {
@@ -350,9 +430,17 @@ a {
   letter-spacing: var(--ops-display-spacing);
   text-transform: var(--ops-display-transform);
   color: var(--ops-group-title-color);
-  background: var(--ops-group-title-bg);
+  /* --ops-group-title-section (0% to 100%) blends the section's colour into
+     the title background: 100% gives a solid bar in the section colour. */
+  background: color-mix(
+    in srgb,
+    var(--ops-section-colour, var(--ops-color-group-frame)) var(--ops-group-title-section),
+    var(--ops-group-title-bg)
+  );
   padding: var(--ops-group-title-padding);
   border-radius: var(--ops-group-title-radius);
+  clip-path: var(--ops-section-clip);
+  flex: var(--ops-group-title-grow);
 }
 
 .group-title-input {
@@ -374,8 +462,10 @@ a {
   grid-template-columns: repeat(auto-fill, minmax(min(var(--ops-tile-min), 100%), 1fr));
   gap: var(--ops-space-3);
   min-height: 3rem;
-  /* Tiles keep their own height; a tall node tile doesn't stretch its row. */
-  align-items: start;
+  /* Tiles in a row share one height, and every tile is at least
+     --ops-tile-height tall, so rows line up. */
+  align-items: stretch;
+  grid-auto-rows: minmax(var(--ops-tile-height), auto);
 }
 
 .editing .grid {
@@ -399,11 +489,60 @@ a {
   box-shadow: var(--ops-shadow);
   color: var(--ops-color-text);
   text-decoration: none;
+  clip-path: var(--ops-tile-clip);
   transition: border-color var(--ops-transition), transform var(--ops-transition);
 }
 
-a.tile:hover {
+/* An open menu sits above the tiles around it, and isn't clipped. */
+.tile:has(.menu) {
+  z-index: 30;
+  clip-path: none;
+}
+
+.tile-row:has(.menu),
+.tile.has-link > .tile-row:has(.menu) {
+  position: relative;
+  z-index: 3;
+}
+
+.tile.has-link:has(> .tile-link:hover) {
   border-color: var(--ops-color-accent);
+}
+
+/* The tile's link covers the whole tile; buttons sit above it. */
+.tile-link {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+}
+
+.tile-link:focus-visible {
+  box-shadow: var(--ops-focus-ring);
+}
+
+.tile.has-link > :not(.tile-link) {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.tile.has-link button,
+.tile.has-link a:not(.tile-link),
+.tile.has-link .menu,
+.tile.has-link details,
+.tile.has-link select {
+  pointer-events: auto;
+}
+
+.tile-control {
+  margin-left: calc(var(--ops-space-2) * -1);
+  margin-right: calc(var(--ops-space-2) * -1);
+}
+
+.tile-control .icon-button {
+  width: 1.75rem;
+  height: 1.75rem;
 }
 
 .sortable {
@@ -594,7 +733,15 @@ a.tile:hover {
   text-transform: var(--ops-display-transform);
 }
 
-.login input {
+.login .check {
+  display: flex;
+  align-items: center;
+  gap: var(--ops-space-2);
+  font-size: var(--ops-text-sm);
+  color: var(--ops-color-text-muted);
+}
+
+.login input:not([type="checkbox"]) {
   padding: var(--ops-space-2) var(--ops-space-3);
   border: var(--ops-border-width) solid var(--ops-color-border);
   border-radius: var(--ops-radius-md);
@@ -824,17 +971,34 @@ a.tile:hover {
 /* --- widgets --- */
 
 .widget-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--ops-space-1) var(--ops-space-3);
-  margin: 0;
-  padding-top: var(--ops-space-1);
-  border-top: 1px solid var(--ops-color-border);
+  /* One row of equal boxes. */
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--ops-space-1);
+  /* Stats sit along the bottom of the tile, like a row of gauges. */
+  margin: auto 0 0;
 }
 
-.widget-stats div { display: grid; }
+.widget-stats div {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+  min-width: 0;
+  padding: var(--ops-space-1) 0.125rem;
+  background: var(--ops-stat-bg);
+  border-radius: var(--ops-stat-radius);
+  clip-path: var(--ops-stat-clip);
+  text-align: center;
+}
 
 .widget-stats dt {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 0.6875rem;
   color: var(--ops-color-text-muted);
   font-family: var(--ops-font-display);
@@ -843,9 +1007,15 @@ a.tile:hover {
 }
 
 .widget-stats dd {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   margin: 0;
+  font-size: var(--ops-text-sm);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  color: var(--ops-stat-value-color);
 }
 
 .widget-stats [data-kind="warn"] dd { color: var(--ops-color-warning); }

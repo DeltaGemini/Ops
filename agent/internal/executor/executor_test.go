@@ -632,3 +632,59 @@ func TestWakeSendsOnePacketAndIsAudited(t *testing.T) {
 		t.Fatalf("audit log: %s", b)
 	}
 }
+
+func (f *fakeBackend) Control(_ context.Context, t Target, verb string) (string, error) {
+	f.log("control " + verb + " " + t.Container)
+	return verb + "ed", nil
+}
+
+func TestContainerControl(t *testing.T) {
+	h := newHub(t, "hub-a")
+	for _, c := range []struct {
+		command string
+		allow   bool
+		image   string
+		status  string
+		call    string
+	}{
+		{CmdRestart, false, "example/app:1", "refused", ""},
+		{CmdStart, true, "example/app:1", "done", "control start app"},
+		{CmdStop, true, "example/app:1", "done", "control stop app"},
+		{CmdRestart, true, "example/app:1", "done", "control restart app"},
+		{CmdStop, true, "ghcr.io/example/ops-agent:0.10", "refused", ""},
+		{CmdRestart, true, "ghcr.io/example/ops-agent:0.10", "done", "control restart app"},
+	} {
+		e, b, _ := setup(t, h)
+		e.ContainerControl = c.allow
+		b.target = Target{Container: "app", Stack: "app", Service: "app", ImageRef: c.image, ImageID: idOld}
+		res := e.Handle(context.Background(), seal(h, payload(h, c.command, "app")))
+		if res.Status != c.status {
+			t.Fatalf("%s (allow %v, %s): status %s, error %q", c.command, c.allow, c.image, res.Status, res.Error)
+		}
+		got := ""
+		for _, call := range b.calls {
+			if strings.HasPrefix(call, "control ") {
+				got = call
+			}
+		}
+		if got != c.call {
+			t.Fatalf("%s: backend call %q, want %q", c.command, got, c.call)
+		}
+	}
+}
+
+func TestDockerControlArgs(t *testing.T) {
+	r := &fakeRunner{answers: func([]string) (string, string, error) { return "app", "", nil }}
+	if _, err := dockerControl(context.Background(), r, "stop", "app"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(r.calls[0], " "); got != "docker container stop -- app" {
+		t.Fatalf("ran %q", got)
+	}
+	if _, err := dockerControl(context.Background(), r, "rm", "app"); err == nil {
+		t.Fatal("rm must be refused")
+	}
+	if _, err := dockerControl(context.Background(), r, "stop", "-f"); err == nil {
+		t.Fatal("a name starting with - must be refused")
+	}
+}

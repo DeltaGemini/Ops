@@ -61,6 +61,9 @@ type Backend interface {
 	// there is nothing to keep for a rollback.
 	HasImage(ctx context.Context, imageID string) (bool, error)
 	Tag(ctx context.Context, imageID, ref string) error
+	// Control starts, stops or restarts the container ("start", "stop" or
+	// "restart"). It doesn't touch the compose file.
+	Control(ctx context.Context, t Target, verb string) (string, error)
 }
 
 var (
@@ -139,6 +142,24 @@ func dockerTag(ctx context.Context, r Runner, id, ref string) error {
 		return fmt.Errorf("docker image tag: %s", short(errb, 200))
 	}
 	return nil
+}
+
+// dockerControl runs `docker container start|stop|restart -- NAME`.
+func dockerControl(ctx context.Context, r Runner, verb, container string) (string, error) {
+	switch verb {
+	case "start", "stop", "restart":
+	default:
+		return "", refuse("unknown container action %q", verb)
+	}
+	if !reContainer.MatchString(container) {
+		return "", refuse("bad container name")
+	}
+	out, errb, err := r.Run(ctx, "docker", "container", verb, "--", container)
+	text := strings.TrimSpace(string(out) + "\n" + string(errb))
+	if err != nil {
+		return text, fmt.Errorf("docker container %s: %s", verb, short(errb, 200))
+	}
+	return text, nil
 }
 
 // --- OpenMediaVault ------------------------------------------------------------
@@ -347,3 +368,7 @@ func (o *OMV) HasImage(ctx context.Context, id string) (bool, error) {
 }
 
 func (o *OMV) Tag(ctx context.Context, id, ref string) error { return dockerTag(ctx, o.Run, id, ref) }
+
+func (o *OMV) Control(ctx context.Context, t Target, verb string) (string, error) {
+	return dockerControl(ctx, o.Run, verb, t.Container)
+}

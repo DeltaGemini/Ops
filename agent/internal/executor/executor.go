@@ -33,6 +33,9 @@ type Config struct {
 	// backend may deploy.
 	ComposeRoots []string `json:"compose_roots"`
 	MaxSkew      int      `json:"max_skew_seconds"`
+	// ContainerControl allows start_container, stop_container and
+	// restart_container. Off unless the owner turns it on.
+	ContainerControl bool `json:"container_control"`
 }
 
 const (
@@ -118,7 +121,9 @@ type Executor struct {
 	Host *hostreport.Reader
 	// Wake sends a Wake-on-LAN packet; nil means wol.Send.
 	Wake func(mac, broadcast string) error
-	Now  func() time.Time
+	// ContainerControl allows starting, stopping and restarting containers.
+	ContainerControl bool
+	Now              func() time.Time
 
 	run sync.Mutex
 }
@@ -319,6 +324,16 @@ func (e *Executor) dispatch(ctx context.Context, p *Payload) Result {
 		}
 		return e.after(ctx, res, out, t.Container)
 
+	case CmdStart, CmdStop, CmdRestart:
+		if !e.ContainerControl {
+			return outcome(res, "", refuse("starting and stopping containers is turned off on this node (container_control in the executor's config)"))
+		}
+		if p.Command == CmdStop && isSelfImage(t.ImageRef) {
+			return outcome(res, "", refuse("Ops won't stop its own agent or hub: nothing could start it again from Ops"))
+		}
+		out, err := b.Control(ctx, t, controlVerb[p.Command])
+		return outcome(res, out, err)
+
 	case CmdRollback:
 		rp, ok := e.State.GetRollback(t.Container)
 		if !ok {
@@ -340,6 +355,14 @@ func (e *Executor) dispatch(ctx context.Context, p *Payload) Result {
 		return e.after(ctx, res, out, t.Container)
 	}
 	return outcome(res, "", refuse("command %q is not allowed", p.Command))
+}
+
+// isSelfImage says whether an image reference is Ops's own agent or hub.
+func isSelfImage(ref string) bool {
+	repo := strings.SplitN(ref, "@", 2)[0]
+	name := repo[strings.LastIndex(repo, "/")+1:]
+	name = strings.SplitN(name, ":", 2)[0]
+	return name == "ops-agent" || name == "ops-hub"
 }
 
 const noRollbackNote = "Rollback won't be possible: the image this container runs has already been removed from Docker (the container kept running on its own copy)."

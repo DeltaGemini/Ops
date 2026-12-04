@@ -6,13 +6,14 @@ export function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [remember, setRemember] = useState(true);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await api.login(password);
+      await api.login(password, remember);
       setPassword("");
       onLoggedIn();
     } catch (err) {
@@ -39,6 +40,10 @@ export function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
           autoFocus
           required
         />
+        <label className="check">
+          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+          Keep me signed in on this device
+        </label>
         {error && (
           <p className="error-text" role="alert">
             {error}

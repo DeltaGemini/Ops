@@ -13,6 +13,12 @@ and a health check (the container is running again and not unhealthy, as
 the agent reports it; a one-shot container that had finished with exit
 code 0 must finish with exit code 0 again). Before any update, the web UI asks for a preview:
 the exact compose commands OpenMediaVault would run, which you confirm.
+
+Starting, stopping and restarting a container are one step each
+(`start_container`, `stop_container`, `restart_container`), confirmed in the
+web UI and recorded in the same job history. A start or restart then waits
+for the container to be healthy; a stop waits for it to stop. The executor
+refuses them unless its config turns container control on.
 """
 
 from __future__ import annotations
@@ -63,6 +69,22 @@ def public_key_b64(key: Ed25519PrivateKey) -> str:
 # the deploy backend instead.
 SELF_IMAGES = ("ops-agent", "ops-hub")
 SELF_REASON = "Ops can't update its own agent or hub; update it in your deploy backend"
+
+
+# Container control: start, stop and restart.
+CONTROL_KINDS = ("start", "stop", "restart")
+CONTROL_HUB_REASON = "Ops can't start, stop or restart its own hub from the dashboard; use your deploy backend"
+CONTROL_AGENT_REASON = "Ops won't stop its own agent: nothing could start it again from the dashboard"
+
+
+def control_why_not(image: str | None, action: str) -> str | None:
+    """Why this container can't be started, stopped or restarted from Ops."""
+    if not is_self_image(image):
+        return None
+    name = str(image).split("@", 1)[0].rsplit("/", 1)[-1].split(":", 1)[0]
+    if name == "ops-hub":
+        return CONTROL_HUB_REASON
+    return CONTROL_AGENT_REASON if action == "stop" else None
 
 
 def is_self_image(image: str | None) -> bool:
@@ -260,7 +282,7 @@ class Jobs:
         skipped = skipped or {}
         job = {
             "id": uuid.uuid4().hex[:16],
-            "kind": kind,  # update | rollback
+            "kind": kind,  # update | rollback | start | stop | restart
             "automatic": automatic,
             "term": self.state.db.term,
             # Run by the standby while it was in control after a takeover.
@@ -317,8 +339,10 @@ class Jobs:
                 await self.state.notifier.send("Updated automatically", f"{names}.", priority="low", tags=["package"])
         if bad and self.state.notifier.configured:
             names = ", ".join(f"{i['container']} on {i['node']}" for i in bad[:5])
+            what = {"update": "Update", "rollback": "Rollback", "start": "Start", "stop": "Stop",
+                    "restart": "Restart"}.get(job["kind"], "Job")
             await self.state.notifier.send(
-                f"{'Update' if job['kind'] == 'update' else 'Rollback'} needs attention",
+                f"{what} needs attention",
                 f"{names}: see the Updates page.",
                 priority="high",
                 tags=["warning"],
@@ -328,7 +352,12 @@ class Jobs:
         node, name = item["node"], item["container"]
         item["status"] = "running"
         self.state.db.save_job(job)
-        commands = ["pull_image", "redeploy_stack"] if job["kind"] == "update" else ["rollback"]
+        if job["kind"] in CONTROL_KINDS:
+            commands = [f"{job['kind']}_container"]
+        elif job["kind"] == "update":
+            commands = ["pull_image", "redeploy_stack"]
+        else:
+            commands = ["rollback"]
         one_shot = is_one_shot(container_state(self.state, node, name))
         for command in commands:
             try:
@@ -340,12 +369,29 @@ class Jobs:
             if result.get("status") != "done":
                 item["status"] = result.get("status", "failed") if result.get("status") == "refused" else "failed"
                 return
+        if job["kind"] == "stop":
+            stopped, detail = await self._stopped(node, name)
+            item["steps"].append({"command": "stopped", "status": "done" if stopped else "failed", "error": detail,
+                                  "at": time.time()})
+            item["status"] = "done" if stopped else "failed"
+            return
         healthy, detail = await self._health(node, name, one_shot)
         item["steps"].append({"command": "health", "status": "done" if healthy else "failed", "error": detail,
                               "at": time.time()})
         pull = next((s for s in item["steps"] if s["command"] == "pull_image"), None)
         changed = pull is not None and pull.get("image_before") != pull.get("image_after")
-        item["status"] = ("done" if changed or job["kind"] == "rollback" else "unchanged") if healthy else "unhealthy"
+        item["status"] = ("done" if changed or job["kind"] != "update" else "unchanged") if healthy else "unhealthy"
+
+    async def _stopped(self, node: str, name: str) -> tuple[bool, str | None]:
+        """Wait until the agent reports the container no longer running."""
+        deadline = time.monotonic() + HEALTH_WAIT
+        seen = None
+        while time.monotonic() < deadline:
+            seen = container_state(self.state, node, name)
+            if seen is None or seen.get("state") not in ("running", "restarting"):
+                return True, None
+            await asyncio.sleep(HEALTH_POLL)
+        return False, f"{name} is still {seen.get('state') if seen else 'unknown'}"
 
     async def _health(self, node: str, name: str, one_shot: bool = False) -> tuple[bool, str | None]:
         """Wait until the agent reports the container running and not

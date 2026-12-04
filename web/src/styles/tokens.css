@@ -47,6 +47,29 @@
   --ops-group-title-color: var(--ops-color-text-muted);
   --ops-group-title-padding: 0;
   --ops-group-title-radius: 0;
+  /* How much of the section colour fills the title (0% none, 100% a solid
+     bar), and whether the title stretches across the section (1) or not (0). */
+  --ops-group-title-section: 0%;
+  --ops-group-title-grow: 0 1 auto;
+
+  /* A column of section buttons beside the dashboard. Off by default:
+     a theme turns it on with --ops-section-nav: block and a width. */
+  --ops-section-nav: none;
+  --ops-section-nav-width: 0px;
+  --ops-section-nav-gap: 0px;
+  --ops-section-nav-radius: var(--ops-radius-pill);
+  --ops-section-nav-item-height: 2.25rem;
+  --ops-section-nav-text: var(--ops-color-accent-contrast);
+
+  /* Section colours. Default: every section uses the frame colour. */
+  --ops-color-section-1: var(--ops-color-group-frame);
+  --ops-color-section-2: var(--ops-color-group-frame);
+  --ops-color-section-3: var(--ops-color-group-frame);
+  --ops-color-section-4: var(--ops-color-group-frame);
+  --ops-color-section-5: var(--ops-color-group-frame);
+  --ops-color-section-6: var(--ops-color-group-frame);
+  --ops-color-section-7: var(--ops-color-group-frame);
+  --ops-color-section-8: var(--ops-color-group-frame);
 
   /* Chart lines differ by dash pattern as well as colour. */
   --ops-chart-temp-width: 2.25px;
@@ -57,6 +80,17 @@
   --ops-chart-dash-4: 1 5;
 
   --ops-tile-min: 16rem;
+  /* The smallest a tile is; tiles in one row share a height. */
+  --ops-tile-height: 6.5rem;
+  /* Optional clip-path for tiles, stat boxes and section bars, for themes
+     with cut (chamfered) corners. "none" keeps the rounded corners. */
+  --ops-tile-clip: none;
+  --ops-stat-clip: none;
+  --ops-section-clip: none;
+  /* Stat boxes on service tiles. */
+  --ops-stat-bg: var(--ops-color-surface-2);
+  --ops-stat-radius: var(--ops-radius-sm);
+  --ops-stat-value-color: var(--ops-color-text);
   --ops-header-height: 3.5rem;
   --ops-focus-ring: 0 0 0 3px var(--ops-color-focus);
   --ops-transition: 120ms ease;
@@ -203,6 +237,14 @@
   --ops-color-stopped-bg: rgba(182, 168, 200, 0.14);
   --ops-color-offline: #8f84a0;
   --ops-color-group-frame: #c99cf0;
+  --ops-color-section-1: #ff9c3d;
+  --ops-color-section-2: #c99cf0;
+  --ops-color-section-3: #8fa8ff;
+  --ops-color-section-4: #7fd6ff;
+  --ops-color-section-5: #ff8a5c;
+  --ops-color-section-6: #ffcc66;
+  --ops-color-section-7: #d9b98c;
+  --ops-color-section-8: #ff8fb8;
   --ops-color-cat-media: #c99cf0;
   --ops-color-cat-arr: #ff9c3d;
   --ops-color-cat-downloads: #7fd6ff;

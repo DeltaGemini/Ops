@@ -70,7 +70,9 @@ Ops never sends telemetry or phones home.
 - **Executor:** only allowlisted named commands (`preview` and
   `host_report`, which are read-only, `wake`, which sends one Wake-on-LAN
   packet to a private broadcast address, then `pull_image`,
-  `redeploy_stack`, `rollback`), each with a valid hub signature (Ed25519),
+  `redeploy_stack`, `rollback`, and `start_container`, `stop_container`,
+  `restart_container`, which stay refused unless the owner turns on
+  container control in the executor's config), each with a valid hub signature (Ed25519),
   nonce, timestamp and a term number at least as high as the highest seen.
   No shell passthrough, no arbitrary Docker API calls. Every command and result
   goes to a local audit log no hub can modify.

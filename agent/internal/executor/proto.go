@@ -2,7 +2,8 @@
 
 // Package executor runs a short allowlist of signed commands from a hub:
 // preview, pull_image, redeploy_stack and rollback, each for one container,
-// host_report, which only reads the host's security facts, and wake, which
+// start_container, stop_container and restart_container (only when the
+// executor's config turns them on), host_report, which only reads the host's security facts, and wake, which
 // sends one Wake-on-LAN packet.
 //
 // Every command arrives as an envelope: the raw JSON payload, the hub's
@@ -40,7 +41,16 @@ const (
 	// CmdWake sends one Wake-on-LAN magic packet to a MAC address through a
 	// private broadcast address. It names no container.
 	CmdWake = "wake"
+	// CmdStart, CmdStop and CmdRestart start, stop or restart one container
+	// of a stack the backend manages. They are refused unless the config
+	// sets container_control.
+	CmdStart   = "start_container"
+	CmdStop    = "stop_container"
+	CmdRestart = "restart_container"
 )
+
+// controlVerb is the docker container verb for each control command.
+var controlVerb = map[string]string{CmdStart: "start", CmdStop: "stop", CmdRestart: "restart"}
 
 // ProtocolVersion is the payload format this executor understands.
 const ProtocolVersion = 1
@@ -183,7 +193,7 @@ func (p *Payload) validate() error {
 		if p.Action != "pull" && p.Action != "up" {
 			return refuse("preview needs action pull or up")
 		}
-	case CmdPull, CmdRedeploy, CmdRollback:
+	case CmdPull, CmdRedeploy, CmdRollback, CmdStart, CmdStop, CmdRestart:
 		if p.Action != "" {
 			return refuse("%s takes no action", p.Command)
 		}

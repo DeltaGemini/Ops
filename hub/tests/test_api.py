@@ -29,10 +29,32 @@ def test_login_and_logout(web):
     r = web.post("/api/v1/auth/login", json={"password": PASSWORD})
     assert r.status_code == 200
     cookie = r.headers["set-cookie"].lower()
-    assert "httponly" in cookie and "samesite=strict" in cookie
+    assert "httponly" in cookie and "samesite=lax" in cookie and "max-age=" in cookie
     assert web.get("/api/v1/auth/me").status_code == 200
     web.post("/api/v1/auth/logout")
     assert web.get("/api/v1/auth/me").status_code == 401
+
+
+def test_login_without_remember_sets_a_browser_session_cookie(web):
+    r = web.post("/api/v1/auth/login", json={"password": PASSWORD, "remember": False})
+    assert r.status_code == 200
+    assert "max-age" not in r.headers["set-cookie"].lower()
+    assert web.get("/api/v1/auth/me").status_code == 200
+
+
+def test_session_renews_while_used(web, state):
+    import time as _time
+
+    from ops_hub.security import SESSION_COOKIE
+
+    old = state.sessions.issue(now=_time.time() - 2 * 86400)
+    web.cookies.set(SESSION_COOKIE, old)
+    r = web.get("/api/v1/auth/me")
+    assert r.status_code == 200
+    assert SESSION_COOKIE in r.headers.get("set-cookie", "")
+    # A fresh session isn't renewed on every request.
+    r = web.get("/api/v1/auth/me")
+    assert "set-cookie" not in r.headers
 
 
 def test_login_throttle(web):

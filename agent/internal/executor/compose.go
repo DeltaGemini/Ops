@@ -188,6 +188,10 @@ func (c *Compose) Tag(ctx context.Context, id, ref string) error {
 }
 
 // NewBackend builds the backend named in the config.
+func (c *Compose) Control(ctx context.Context, t Target, verb string) (string, error) {
+	return dockerControl(ctx, c.Run, verb, t.Container)
+}
+
 func NewBackend(cfg *Config, r Runner) Backend {
 	if cfg.Backend == "compose" {
 		return &Compose{Run: r, Roots: cfg.ComposeRoots}

@@ -10,12 +10,13 @@ from fastapi.responses import StreamingResponse
 
 from . import metrics as history
 from .dashboard import build_alerts, build_dashboard, build_nodes, hub_info, saved_layout, update_summary
-from .commands import MAX_ITEMS, policy_fixed, policy_warning, split_key
+from .commands import MAX_ITEMS, control_why_not, policy_fixed, policy_warning, split_key
 from .models import (
     AcceptBody,
     ActionBody,
     ApplyBody,
     ConfirmBody,
+    ControlBody,
     KeysBody,
     Layout,
     LoginBody,
@@ -126,16 +127,26 @@ def login(body: LoginBody, request: Request, response: Response, state: HubState
         state.throttle.failed(client)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong password")
     state.throttle.succeeded(client)
+    set_session_cookie(response, request, state.sessions.issue(remember=body.remember),
+                       state.sessions.lifetime if body.remember else None)
+    return {"ok": True}
+
+
+def set_session_cookie(response: Response, request: Request, token: str, max_age: int | None) -> None:
+    """The admin session cookie. SameSite=Lax, not Strict: the browser then
+    sends it when you follow a link to the dashboard from another page (a
+    bookmark page, another dashboard), so you stay signed in. Changes are
+    still safe from other sites: every change is a POST, PUT, PATCH or
+    DELETE with a JSON body, which Lax never sends cross-site."""
     response.set_cookie(
         SESSION_COOKIE,
-        state.sessions.issue(),
-        max_age=state.sessions.lifetime,
+        token,
+        max_age=max_age,
         httponly=True,
-        samesite="strict",
+        samesite="lax",
         secure=request.url.scheme == "https",
         path="/",
     )
-    return {"ok": True}
 
 
 @router.post("/auth/logout", tags=["auth"])
@@ -330,6 +341,26 @@ async def rollback_update(body: RollbackBody, state: HubState = Depends(get_stat
     if why:
         raise HTTPException(status.HTTP_409_CONFLICT, why)
     return state.jobs.start("rollback", keys)
+
+
+@router.post(
+    "/containers/control",
+    tags=["containers"],
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_admin), Depends(require_writable)],
+)
+async def control_container(body: ControlBody, state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """Start, stop or restart one container through its node's executor.
+    Runs in the background as a job (see /updates/jobs); the executor
+    refuses unless its config turns container control on."""
+    if not body.confirm:
+        raise HTTPException(422, f"Confirm the {body.action} first.")
+    [key] = _known_keys(state, [body.key])
+    container = _containers(state)[key]
+    why = control_why_not(container.get("image"), body.action) or state.commands.can_send(split_key(key)[0])
+    if why:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{container.get('name') or key}: {why}")
+    return state.jobs.start(body.action, [key])
 
 
 @router.put(

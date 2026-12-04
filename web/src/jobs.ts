@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Wording for update and rollback jobs, kept apart from the UI so it can be tested.
-import type { JobItem, JobStep, UpdateJob, UpdatePolicy } from "./types";
+import type { ControlAction, JobItem, JobStep, UpdateJob, UpdatePolicy } from "./types";
 
 export const POLICY_NAMES: Record<UpdatePolicy, string> = {
   manual: "Manual",
@@ -20,7 +20,22 @@ const STEP_NAMES: Record<JobStep["command"], string> = {
   redeploy_stack: "Redeploy",
   rollback: "Roll back",
   health: "Health check",
+  start_container: "Start",
+  stop_container: "Stop",
+  restart_container: "Restart",
+  stopped: "Stopped check",
 };
+
+/** Container actions: what they're called in titles and confirmations. */
+export const CONTROL_VERBS: Record<ControlAction, { verb: string; doing: string; done: string }> = {
+  start: { verb: "Start", doing: "Starting", done: "Started and running." },
+  stop: { verb: "Stop", doing: "Stopping", done: "Stopped." },
+  restart: { verb: "Restart", doing: "Restarting", done: "Restarted and running." },
+};
+
+export function isControl(kind: UpdateJob["kind"]): kind is ControlAction {
+  return kind === "start" || kind === "stop" || kind === "restart";
+}
 
 export function stepName(step: JobStep): string {
   return STEP_NAMES[step.command] ?? step.command;
@@ -35,6 +50,7 @@ export function itemText(item: JobItem, kind: UpdateJob["kind"]): string {
     case "running":
       return last ? `${stepName(last)} finished; working on the next step…` : "Starting…";
     case "done":
+      if (isControl(kind)) return CONTROL_VERBS[kind].done;
       if (kind === "rollback") return "Back on the previous image and running.";
       return item.steps.some((s) => s.no_rollback)
         ? "Updated and running. No rollback copy: Docker no longer had the previous image."
@@ -42,6 +58,7 @@ export function itemText(item: JobItem, kind: UpdateJob["kind"]): string {
     case "unchanged":
       return "Already had the newest image; redeployed and running.";
     case "unhealthy":
+      if (isControl(kind)) return `${CONTROL_VERBS[kind].verb === "Start" ? "Started" : "Restarted"}, but not healthy: ${last?.error ?? "check the container"}.`;
       return `Redeployed, but not healthy: ${last?.error ?? "check the container"}.`;
     case "refused":
       return `The executor refused: ${last?.error ?? "no reason given"}.`;
@@ -57,8 +74,11 @@ export function itemText(item: JobItem, kind: UpdateJob["kind"]): string {
 export function jobTitle(job: UpdateJob): string {
   const n = job.items.length;
   const what = n === 1 ? job.items[0].container : `${n} containers`;
-  const title =
-    job.kind === "rollback" ? `Roll back ${what}` : job.automatic ? `Automatic update: ${what}` : `Update ${what}`;
+  const title = isControl(job.kind)
+    ? `${CONTROL_VERBS[job.kind].verb} ${what}`
+    : job.kind === "rollback"
+      ? `Roll back ${what}`
+      : job.automatic ? `Automatic update: ${what}` : `Update ${what}`;
   return job.takeover ? `${title} (during takeover${job.hub ? `, on ${job.hub}` : ""})` : title;
 }
 
