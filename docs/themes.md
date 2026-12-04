@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Custom themes
 
-Ops ships with three themes: Light, Dark and Console (an original sci-fi
-look). You can add your own as JSON files in a folder the hub reads:
+Ops ships with four themes: Light, Dark, Console (an original sci-fi look)
+and Jefferies (amber section bars, a column of section buttons and cut
+corners). You can add your own as JSON files in a folder the hub reads:
 
 ```yaml
     environment:
@@ -36,9 +37,9 @@ theme files aren't copied between hubs (the choice of theme is).
 ```
 
 - `label`: the name in the theme menu.
-- `base`: the built-in theme it builds on: `light`, `dark` (default) or
-  `console` (which brings its condensed font, uppercase titles and rounded
-  shapes). Your tokens override the base's.
+- `base`: the built-in theme it builds on: `light`, `dark` (default),
+  `console` (its condensed font, uppercase titles and rounded shapes) or
+  `jefferies` (the same font, with cut corners and section bars). Your tokens override the base's.
 - `swatches`: up to five colours shown in the menu.
 - `tokens`: design tokens, by their CSS variable name without `--ops-`.
   Values may not contain `;`, `{`, `}`, `<`, `>`, `\`, `url(` or
@@ -66,5 +67,5 @@ Keep readable contrast for the healthy, warning and critical colours.
 | `stat-bg`, `stat-radius`, `stat-value-color` | the boxes service stats sit in |
 
 Themes may use only fonts the browser already has or that Ops bundles
-(Antonio, through the console base): Ops loads nothing from outside.
+(Antonio, through the console or jefferies base): Ops loads nothing from outside.
 Don't use other people's trademarks, logos or fonts in a theme you share.

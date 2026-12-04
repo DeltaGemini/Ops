@@ -99,7 +99,7 @@ def test_layout_validation(admin):
 
 def test_theme(admin):
     ids = [t["id"] for t in admin.get("/api/v1/themes").json()]
-    assert {"light", "dark", "console"} <= set(ids)
+    assert {"light", "dark", "console", "jefferies"} <= set(ids)
     assert admin.get("/api/v1/dashboard").json()["theme"] == "dark"
     assert admin.put("/api/v1/theme", json={"theme": "light"}).status_code == 200
     assert admin.get("/api/v1/dashboard").json()["theme"] == "light"

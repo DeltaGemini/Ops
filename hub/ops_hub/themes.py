@@ -8,8 +8,8 @@ A custom theme is a JSON file such as `my-theme.json`:
      "tokens": {"color-bg": "#101010", "color-accent": "#ff9900"}}
 
 Token names are the design-token CSS variables without the `--ops-` prefix.
-`base` is the built-in theme it builds on: light, dark (the default) or
-console. See docs/themes.md for the tokens a theme can set.
+`base` is the built-in theme it builds on: light, dark (the default),
+console or jefferies. See docs/themes.md for the tokens a theme can set.
 """
 
 from __future__ import annotations
@@ -27,6 +27,8 @@ BUILTIN = [
     {"id": "dark", "label": "Dark", "builtin": True, "swatches": ["#11151c", "#5b9bff", "#e6e9ef"]},
     # Original sci-fi console theme (see web/src/styles/tokens.css).
     {"id": "console", "label": "Console", "builtin": True, "swatches": ["#000000", "#ff9c3d", "#c99cf0", "#8fa8ff"]},
+    # Original industrial theme: amber section bars and cut corners.
+    {"id": "jefferies", "label": "Jefferies", "builtin": True, "swatches": ["#0c0905", "#e8a33d", "#c8642a", "#f0c75a"]},
 ]
 DEFAULT_THEME = "dark"
 
@@ -58,7 +60,7 @@ def _custom(path: Path) -> dict[str, Any] | None:
         "builtin": False,
         # A custom theme builds on a built-in one: its tokens override that
         # theme's (the console base brings its condensed font and shapes).
-        "base": data.get("base") if data.get("base") in ("light", "dark", "console") else "dark",
+        "base": data.get("base") if data.get("base") in ("light", "dark", "console", "jefferies") else "dark",
         "swatches": swatches,
         "tokens": tokens,
     }
