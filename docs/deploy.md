@@ -847,7 +847,8 @@ the remedy is an update. When a container runs an older image than its tag
 points to, the finding says so: update it first.
 
 **Export vulnerabilities (.txt)**, beside the scanner's status on the
-Alerts page, downloads a plain-text report of every scanned image: the
+Alerts page, saves a plain-text report of every scanned image (**View**
+opens the same text in a new tab): the
 containers that use it, when and with which Trivy version and database it
 was scanned, the count for each severity (and how many are fixable), and
 for critical and high ones the ID, package, installed and fixed version,

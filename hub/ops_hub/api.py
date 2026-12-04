@@ -449,12 +449,14 @@ def security_findings(state: HubState = Depends(get_state)) -> dict[str, Any]:
 
 
 @router.get("/security/vulnerabilities.txt", tags=["security"], dependencies=[Depends(require_admin)])
-def vulnerabilities_report(state: HubState = Depends(get_state)) -> Response:
-    """Every scanned image's vulnerabilities as a plain-text file to save."""
+def vulnerabilities_report(view: bool = Query(False), state: HubState = Depends(get_state)) -> Response:
+    """Every scanned image's vulnerabilities as plain text: a file to save,
+    or with ?view=true shown in the browser."""
     from . import vulnreport
 
+    how = "inline" if view else "attachment"
     return Response(vulnreport.report(state), media_type="text/plain; charset=utf-8", headers={
-        "Content-Disposition": f'attachment; filename="{vulnreport.filename()}"',
+        "Content-Disposition": f'{how}; filename="{vulnreport.filename()}"',
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
     })

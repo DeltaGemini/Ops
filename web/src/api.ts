@@ -61,7 +61,29 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return (await res.json()) as T;
 }
 
+/** The vulnerability report as text, and the file name the hub suggests. */
+async function vulnerabilityReport(): Promise<{ text: string; filename: string }> {
+  const res = await fetch("/api/v1/security/vulnerabilities.txt", { credentials: "same-origin" });
+  if (!res.ok) throw new ApiError(res.status, res.statusText);
+  const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1];
+  return { text: await res.text(), filename: name ?? "ops-vulnerabilities.txt" };
+}
+
+/** Save text as a file from the page itself (a blob, not a download over
+ * the network, which some browsers hold back on plain-HTTP sites). */
+export function saveText(text: string, filename: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 export const api = {
+  vulnerabilityReport,
   hub: () => request<HubInfo>("GET", "/hub"),
   login: (password: string, remember = true) => request<{ ok: boolean }>("POST", "/auth/login", { password, remember }),
   logout: () => request<{ ok: boolean }>("POST", "/auth/logout"),
