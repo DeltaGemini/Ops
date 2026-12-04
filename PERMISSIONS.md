@@ -200,6 +200,12 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   the project uses. Because the unit sets `ProtectHome=yes`, stacks under
   `/home` and credentials in `/root/.docker` aren't visible unless you
   relax that (see the deploy guide).
+- **Compose fallback (`"backend": "omv"` with `compose_roots`, optional):**
+  a container OpenMediaVault doesn't manage is then handled exactly like the
+  plain Docker Compose backend above (same commands, same checks), but only
+  when its project lies under `compose_roots`. Without `compose_roots`,
+  such containers are refused as before. Each container goes through the
+  backend that recognised it.
 - **Docker CLI calls:** `docker container inspect` (the container's compose
   labels and image), `docker container start|stop|restart` (container
   control only, see above), `docker image inspect` (image IDs), and `docker image
@@ -213,7 +219,8 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   point for that container is forgotten.
 - **Files:**
   - `/etc/ops-executor/config.json` (read): node name, hub public keys,
-    paths, backend, (compose backend) `compose_roots` and whether container
+    paths, backend, `compose_roots` (compose backend, or the compose
+    fallback) and whether container
     control is on. No secrets.
   - `/var/lib/ops-executor/state.json` (mode 0600): highest term seen,
     recent nonces, one rollback point per container (image reference and

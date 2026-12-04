@@ -200,5 +200,62 @@ func NewBackend(cfg *Config, r Runner) Backend {
 	if cfg.Backend == "compose" {
 		return &Compose{Run: r, Roots: cfg.ComposeRoots}
 	}
+	if len(cfg.ComposeRoots) > 0 {
+		return &Fallback{OMV: &OMV{Run: r}, Compose: &Compose{Run: r, Roots: cfg.ComposeRoots}}
+	}
 	return &OMV{Run: r}
+}
+
+// Fallback is OpenMediaVault first, then plain Docker Compose for
+// containers OpenMediaVault doesn't manage whose project lies under the
+// owner's compose_roots. Each container goes through the backend that
+// resolved it (a Compose target carries its project folder).
+type Fallback struct {
+	OMV     Backend
+	Compose *Compose
+}
+
+func (f *Fallback) Name() string { return "omv, then compose" }
+
+func (f *Fallback) Resolve(ctx context.Context, container string) (Target, error) {
+	t, err := f.OMV.Resolve(ctx, container)
+	var r *Refusal
+	if err == nil || !errors.As(err, &r) || !r.Unmanaged {
+		return t, err
+	}
+	t, cerr := f.Compose.Resolve(ctx, container)
+	if cerr == nil {
+		return t, nil
+	}
+	var cr *Refusal
+	if errors.As(cerr, &cr) && cr.Unmanaged {
+		return Target{}, unmanaged("%s; plain Docker Compose can't either: %s", err.Error(), cerr.Error())
+	}
+	return Target{}, cerr
+}
+
+func (f *Fallback) pick(t Target) Backend {
+	if t.Dir != "" {
+		return f.Compose
+	}
+	return f.OMV
+}
+
+func (f *Fallback) Preview(ctx context.Context, t Target, action string) (string, error) {
+	return f.pick(t).Preview(ctx, t, action)
+}
+func (f *Fallback) Pull(ctx context.Context, t Target) (string, error) { return f.pick(t).Pull(ctx, t) }
+func (f *Fallback) Up(ctx context.Context, t Target) (string, error)   { return f.pick(t).Up(ctx, t) }
+func (f *Fallback) Control(ctx context.Context, t Target, verb string) (string, error) {
+	return f.pick(t).Control(ctx, t, verb)
+}
+func (f *Fallback) ImageID(ctx context.Context, ref string) (string, error) {
+	return f.OMV.ImageID(ctx, ref)
+}
+func (f *Fallback) HasImage(ctx context.Context, id string) (bool, error) {
+	return f.OMV.HasImage(ctx, id)
+}
+func (f *Fallback) Tag(ctx context.Context, id, ref string) error { return f.OMV.Tag(ctx, id, ref) }
+func (f *Fallback) Health(ctx context.Context, container string) (string, string, error) {
+	return f.OMV.Health(ctx, container)
 }

@@ -115,6 +115,8 @@ export interface ContainerUpdate {
   source: string | null;
   checked_at: number | null;
   error: string | null;
+  /** Pinned by digest: the reference with the digest its tag points to now. */
+  pin?: string;
 }
 
 export interface UpdateSummary {
@@ -141,6 +143,8 @@ export interface UpdateItem extends ContainerUpdate {
   state: string;
   /** Why Ops can't update this container now (offline, no executor, standby), or null. */
   blocked?: string | null;
+  /** True when that is for good: pinned by digest, or not managed by the deploy backend. */
+  cannot_update?: boolean;
   policy?: UpdatePolicy;
   /** Why the policy won't update it by itself, or null. */
   policy_note?: string | null;

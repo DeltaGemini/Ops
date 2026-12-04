@@ -76,9 +76,11 @@ SELF_ROLLBACK_REASON = ("Ops's own agent and hub are rolled back by the executor
                         "start; to go back by hand, use your deploy backend")
 SELF_OLD_EXECUTOR = "the executor on this node is too old to update Ops itself; install executor 0.14 or later"
 # Containers the deploy backend can't update (not managed by it, pinned by
-# digest), as the executor said in a preview: key -> {id, reason}. Kept
-# until the container is recreated (its ID changes).
+# digest), as the executor said in a preview: key -> {id, reason, at}. Kept
+# until the container is recreated (its ID changes) or for a day (the
+# executor's config may change), and forgotten on Check now.
 UNMANAGED_SETTING = "update_unmanaged"
+UNMANAGED_TTL = 86400.0
 DIGEST_REASON = "It's pinned by digest in your deploy backend, so updating can't move it"
 # Markers of the same refusals from executors before 0.14, which don't say
 # "unmanaged" in their answer.
@@ -168,6 +170,8 @@ class CommandBus:
     state: Any
     signer: Ed25519PrivateKey  # the hub's command-signing key
     pending: dict[str, asyncio.Future] = field(default_factory=dict)
+    # Containers the probe asked about: key -> (container ID, when).
+    asked: dict[str, tuple[str, float]] = field(default_factory=dict)
 
     def envelope(self, node: str, command: str, container: str, action: str | None = None,
                  wake: dict[str, str] | None = None) -> tuple[str, dict]:
@@ -195,13 +199,25 @@ class CommandBus:
 
     def why_not(self, node: str, container: dict[str, Any] | None) -> str | None:
         """Why this container can't be updated from Ops now, or None."""
+        return self.cannot_update(container) or self.can_send(node)
+
+    def cannot_update(self, container: dict[str, Any] | None) -> str | None:
+        """Why this container can't be updated from Ops at all (pinned by
+        digest, or not managed by the deploy backend), as opposed to not
+        right now (node offline, standby hub)."""
         c = container or {}
         if "@sha256:" in str(c.get("image")):
             return DIGEST_REASON
         known = (self.state.db.get_setting(UNMANAGED_SETTING) or {}).get(c.get("key"))
-        if known and c.get("id") and known.get("id") == c.get("id"):
+        if (known and c.get("id") and known.get("id") == c.get("id")
+                and time.time() - float(known.get("at") or 0) < UNMANAGED_TTL):
             return known.get("reason")
-        return self.can_send(node)
+        return None
+
+    def forget_unmanaged(self) -> None:
+        """Ask the executors again (Check now)."""
+        self.state.db.set_setting(UNMANAGED_SETTING, {})
+        self.asked.clear()
 
     def remember_unmanaged(self, node: str, name: str, result: dict[str, Any]) -> None:
         """Note a container the executor said it can't update, so the
@@ -212,7 +228,7 @@ class CommandBus:
         if c is None or not c.get("id"):
             return
         known = self.state.db.get_setting(UNMANAGED_SETTING) or {}
-        known[_key(node, name)] = {"id": c["id"], "reason": str(result.get("error") or "")[:500]}
+        known[_key(node, name)] = {"id": c["id"], "reason": str(result.get("error") or "")[:500], "at": time.time()}
         # Forget containers that no longer exist.
         live = {_key(n.name, x.get("name", "")) for n in self.state.db.list_nodes()
                 for x in (n.snapshot or {}).get("containers") or []}
@@ -526,7 +542,7 @@ class Jobs:
         container, so the Updates page only offers ones that can."""
         from .dashboard import build_nodes
 
-        asked: dict[str, str] = {}  # key -> container ID already asked about
+        asked = self.bus.asked
         while True:
             await asyncio.sleep(60)
             try:
@@ -534,13 +550,15 @@ class Jobs:
                     for c in n["containers"]:
                         if (c.get("update") or {}).get("status") != "update" or not c.get("id"):
                             continue
-                        if asked.get(c["key"]) == c["id"] or self.bus.why_not(n["name"], c):
+                        seen = asked.get(c["key"])
+                        if (seen and seen[0] == c["id"] and time.time() - seen[1] < UNMANAGED_TTL) \
+                                or self.bus.why_not(n["name"], c):
                             continue
                         try:
                             r = await self.bus.send(n["name"], "preview", c["name"], "pull", timeout=PREVIEW_TIMEOUT)
                         except CommandError:
                             continue
-                        asked[c["key"]] = c["id"]
+                        asked[c["key"]] = (c["id"], time.time())
                         self.bus.remember_unmanaged(n["name"], c["name"], r)
             except Exception:  # noqa: BLE001 - keep probing later
                 log.exception("checking which containers can be updated failed")

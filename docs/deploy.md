@@ -488,6 +488,20 @@ deploy backends, set with `backend` in its config:
   registry whose login is in `/root/.docker`, add a drop-in
   (`systemctl edit ops-executor`) with `ProtectHome=read-only`.
 
+- `omv` with `compose_roots`: OpenMediaVault first, and plain Docker
+  Compose for containers OpenMediaVault doesn't manage, such as a project
+  you started yourself with `docker compose up` from its own folder, when
+  that folder lies under one of `compose_roots`:
+
+  ```json
+    "backend": "omv",
+    "compose_roots": ["/srv/projects"],
+  ```
+
+  `ops-executor check` then shows `compose fallback: on`. The same rules as
+  the `compose` backend apply to those containers. Leave `compose_roots`
+  out to keep the executor on OpenMediaVault only.
+
 On each node whose containers Ops should update:
 
 1. **Get the hubs' public keys.** On each hub's node (primary and standby):
@@ -629,8 +643,15 @@ outside it (a compose file the OpenMediaVault plugin doesn't manage, or a
 project outside `compose_roots`), and images pinned by digest. The hub
 learns this from the executor's read-only preview, once per container (it
 asks on its own every 15 minutes for containers with an update), and then
-shows the reason instead of a tick box. Recreating such a container under
-the deploy backend gives it a new ID, and Ops asks again.
+shows the reason instead of a tick box. They are listed in a folded
+section, **Can't update from Ops**, and don't count towards the Updates
+badge. Ops asks again when the container is recreated (it gets a new ID),
+after a day, or when you press Check now, so a change to the executor's
+config (such as adding `compose_roots`) is picked up.
+
+For an image pinned by digest, the Updates page shows the reference with
+the digest its tag points to now, with a Copy button: paste it over the
+`image:` line in your deploy backend once you have checked the release.
 
 ## 10. Security findings
 

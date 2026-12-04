@@ -193,7 +193,11 @@ def saved_layout(state: HubState) -> dict[str, Any]:
 def update_summary(state: HubState, nodes: list[dict[str, Any]]) -> dict[str, Any]:
     """For the header badge and the Updates widget. On a standby the
     results are the primary's, copied with the setup."""
-    waiting = sum(1 for n in nodes for c in n["containers"] if (c.get("update") or {}).get("status") in WAITING)
+    # Containers Ops can't update at all (pinned by digest, not managed by
+    # the deploy backend) are listed, but not counted.
+    blocked = state.commands.cannot_update if state.commands else (lambda c: None)
+    waiting = sum(1 for n in nodes for c in n["containers"]
+                  if (c.get("update") or {}).get("status") in WAITING and not blocked(c))
     if state.updates is not None:
         status = state.updates.status()
     else:

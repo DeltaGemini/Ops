@@ -25,6 +25,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -115,6 +116,9 @@ func check(path string) int {
 		fmt.Println("container control: on (start, stop and restart from the dashboard)")
 	} else {
 		fmt.Println("container control: off")
+	}
+	if cfg.Backend == "omv" && len(cfg.ComposeRoots) > 0 {
+		fmt.Printf("compose fallback: on (containers OpenMediaVault doesn't manage, under %s)\n", strings.Join(cfg.ComposeRoots, ", "))
 	}
 	ok := true
 	r := executor.ExecRunner{}

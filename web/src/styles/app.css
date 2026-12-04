@@ -2096,3 +2096,11 @@ select {
   align-items: center;
   gap: var(--ops-space-2);
 }
+
+.updates-pin {
+  display: block;
+  margin-top: var(--ops-space-1);
+  overflow-wrap: anywhere;
+}
+
+.updates-section-note { margin: 0 0 var(--ops-space-2); }

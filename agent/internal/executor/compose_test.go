@@ -172,15 +172,69 @@ func TestLoadConfigCompose(t *testing.T) {
 	if b := NewBackend(c, ExecRunner{}); b.Name() != "compose" {
 		t.Fatalf("backend %s", b.Name())
 	}
+	os.WriteFile(p, []byte(fmt.Sprintf(`{"node":"node-a","backend":"omv","compose_roots":["/srv/projects"],"hub_keys":{"hub-a":%q}}`, key)), 0o644)
+	if c, _, err := LoadConfig(p); err != nil {
+		t.Fatal(err)
+	} else if b := NewBackend(c, ExecRunner{}); b.Name() != "omv, then compose" {
+		t.Fatalf("backend %s", b.Name())
+	}
 	for _, bad := range []string{
 		`{"node":"node-a","backend":"compose","hub_keys":{"hub-a":%q}}`,
 		`{"node":"node-a","backend":"compose","compose_roots":["/"],"hub_keys":{"hub-a":%q}}`,
 		`{"node":"node-a","backend":"compose","compose_roots":["srv"],"hub_keys":{"hub-a":%q}}`,
-		`{"node":"node-a","backend":"omv","compose_roots":["/srv"],"hub_keys":{"hub-a":%q}}`,
+		`{"node":"node-a","backend":"omv","compose_roots":["/"],"hub_keys":{"hub-a":%q}}`,
 	} {
 		os.WriteFile(p, []byte(fmt.Sprintf(bad, key)), 0o644)
 		if _, _, err := LoadConfig(p); err == nil {
 			t.Errorf("accepted %s", bad)
 		}
+	}
+}
+
+// omvStub stands in for OpenMediaVault: it manages only "omv-app".
+type omvStub struct{ Backend }
+
+func (omvStub) Resolve(_ context.Context, c string) (Target, error) {
+	if c == "omv-app" {
+		return Target{Container: c, Stack: "Omv", Service: "omv-app"}, nil
+	}
+	if c == "broken" {
+		return Target{}, refuse("bad container name")
+	}
+	return Target{}, unmanaged("%s is not managed by OpenMediaVault", c)
+}
+func (omvStub) Up(context.Context, Target) (string, error) { return "omv up", nil }
+
+func TestFallbackToCompose(t *testing.T) {
+	ctx := context.Background()
+	c, r := newCompose(composeLabels(), false)
+	f := &Fallback{OMV: omvStub{}, Compose: c}
+	if tg, err := f.Resolve(ctx, "omv-app"); err != nil || tg.Dir != "" {
+		t.Fatalf("omv: %+v %v", tg, err)
+	} else if out, _ := f.Up(ctx, tg); out != "omv up" {
+		t.Fatalf("omv target went to %q", out)
+	}
+	tg, err := f.Resolve(ctx, "app")
+	if err != nil || tg.Dir != "/srv/stacks/media" {
+		t.Fatalf("compose: %+v %v", tg, err)
+	}
+	if out, err := f.Up(ctx, tg); err != nil || !strings.Contains(out, "Started") {
+		t.Fatalf("compose up: %q %v", out, err)
+	}
+	if !strings.Contains(strings.Join(r.calls[len(r.calls)-1], " "), "compose") {
+		t.Fatal("compose target didn't use docker compose")
+	}
+	// A refusal that isn't about management doesn't fall back.
+	if _, err := f.Resolve(ctx, "broken"); err == nil || strings.Contains(err.Error(), "compose") {
+		t.Fatalf("broken: %v", err)
+	}
+	// Outside compose_roots: both reasons, still unmanaged.
+	outside := composeLabels()
+	outside["com.docker.compose.project.working_dir"] = "/home/someone/web"
+	c2, _ := newCompose(outside, false)
+	_, err = (&Fallback{OMV: omvStub{}, Compose: c2}).Resolve(ctx, "app")
+	var ref *Refusal
+	if !errors.As(err, &ref) || !ref.Unmanaged || !strings.Contains(err.Error(), "compose_roots") {
+		t.Fatalf("outside: %v", err)
 	}
 }

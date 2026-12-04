@@ -30,7 +30,9 @@ type Config struct {
 	AuditLog  string            `json:"audit_log"`
 	Backend   string            `json:"backend"`
 	// ComposeRoots lists the folders whose compose projects the "compose"
-	// backend may deploy.
+	// backend may deploy. With the "omv" backend it is optional: containers
+	// OpenMediaVault doesn't manage are then updated with plain Docker
+	// Compose when their project lies under one of these folders.
 	ComposeRoots []string `json:"compose_roots"`
 	MaxSkew      int      `json:"max_skew_seconds"`
 	// ContainerControl allows start_container, stop_container and
@@ -80,20 +82,20 @@ func LoadConfig(path string) (*Config, map[string]ed25519.PublicKey, error) {
 	}
 	switch c.Backend {
 	case "omv":
-		if len(c.ComposeRoots) > 0 {
-			return nil, nil, fmt.Errorf("%s: compose_roots is only used by the compose backend", path)
-		}
 	case "compose":
-		if len(c.ComposeRoots) == 0 || len(c.ComposeRoots) > 16 {
+		if len(c.ComposeRoots) == 0 {
 			return nil, nil, fmt.Errorf("%s: the compose backend needs compose_roots: 1 to 16 folders whose stacks Ops may deploy", path)
-		}
-		for _, r := range c.ComposeRoots {
-			if !cleanAbs(r) || r == "/" {
-				return nil, nil, fmt.Errorf("%s: compose_roots entry %q must be an absolute, clean folder other than /", path, r)
-			}
 		}
 	default:
 		return nil, nil, fmt.Errorf("%s: backend %q is not supported (omv or compose)", path, c.Backend)
+	}
+	if len(c.ComposeRoots) > 16 {
+		return nil, nil, fmt.Errorf("%s: compose_roots lists more than 16 folders", path)
+	}
+	for _, r := range c.ComposeRoots {
+		if !cleanAbs(r) || r == "/" {
+			return nil, nil, fmt.Errorf("%s: compose_roots entry %q must be an absolute, clean folder other than /", path, r)
+		}
 	}
 	if len(c.HubKeys) == 0 {
 		return nil, nil, fmt.Errorf("%s: hub_keys lists no hub", path)
