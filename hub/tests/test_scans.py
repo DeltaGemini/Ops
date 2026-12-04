@@ -226,6 +226,8 @@ def test_vulnerability_report(state, admin):
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/plain")
     assert 'attachment; filename="ops-vulnerabilities-' in r.headers["content-disposition"]
     assert "CVE-2026-0000" in r.text
+    shown = admin.get("/api/v1/security/vulnerabilities.txt?view=true")
+    assert shown.headers["content-disposition"].startswith("inline;")
 
 
 def test_vulnerability_report_needs_login(web):

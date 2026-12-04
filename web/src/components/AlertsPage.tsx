@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useEffect, useMemo, useState } from "react";
-import { api, ApiError } from "../api";
+import { api, ApiError, saveText } from "../api";
 import { ago, clock, duration } from "../format";
 import { findingPlace, groupByRule, hostReportText, portScanText, scannerText, tailscaleText } from "../security";
 import type { Alert, Dashboard, Finding, HostReportStatus, Outage, ScannerStatus, SecuritySummary, TailscaleStatus } from "../types";
@@ -263,6 +263,33 @@ function CveList({ f }: { f: Finding }) {
   );
 }
 
+/** Save the vulnerability report as a text file, or open it in a new tab. */
+function ExportVulns({ onError }: { onError: (message: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    setBusy(true);
+    try {
+      const { text, filename } = await api.vulnerabilityReport();
+      saveText(text, filename);
+    } catch (err) {
+      onError(err instanceof ApiError ? err.message : "Could not make the vulnerability report.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <button className="link-button" onClick={save} disabled={busy}>
+        {busy ? "Exporting…" : "Export vulnerabilities (.txt)"}
+      </button>
+      {" · "}
+      <a className="link-button" href="/api/v1/security/vulnerabilities.txt?view=true" target="_blank" rel="noopener">
+        View
+      </a>
+    </>
+  );
+}
+
 function SeverityBar({ s }: { s: SecuritySummary }) {
   const total = s.open || 1;
   return (
@@ -339,11 +366,7 @@ function FindingsSection({ data }: { data: Dashboard }) {
         {result && (
           <p className="muted small">
             {scannerText(result.scanner)}{" "}
-            {(result.scanner?.scanned ?? 0) > 0 && (
-              <a className="link-button" href="/api/v1/security/vulnerabilities.txt" download>
-                Export vulnerabilities (.txt)
-              </a>
-            )}
+            {(result.scanner?.scanned ?? 0) > 0 && <ExportVulns onError={setError} />}
           </p>
         )}
         {result && portScanText(result.scanner) && <p className="muted small">{portScanText(result.scanner)}</p>}
