@@ -7,10 +7,15 @@
   box-sizing: border-box;
 }
 
+/* The page colour sits on html alone: a background on body would be
+   painted over the background image layer. */
+html {
+  background: var(--ops-color-bg);
+}
+
 html,
 body {
   margin: 0;
-  background: var(--ops-color-bg);
   color: var(--ops-color-text);
   font-family: var(--ops-font-body);
   font-size: var(--ops-text-md);
@@ -445,10 +450,89 @@ a {
 }
 
 .group-head {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--ops-space-2);
-  margin: 0 0 var(--ops-space-3);
+  margin: 0 0 var(--ops-space-3) calc(var(--ops-group-head-inset) * -1);
+  padding: var(--ops-group-head-padding);
+  border-radius: var(--ops-group-head-radius);
+  color: var(--ops-group-head-color);
+  /* --ops-group-head-section (0% to 100%) fills the whole head with the
+     section colour, so the title becomes part of the section's frame. */
+  background: color-mix(in srgb, var(--ops-section-colour, var(--ops-color-group-frame)) var(--ops-group-head-section), transparent);
+}
+
+.group-head .icon-button {
+  color: inherit;
+}
+
+/* The inside curve where a filled head meets the frame's left bar. */
+.group-head::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 0;
+  width: var(--ops-group-elbow);
+  height: var(--ops-group-elbow);
+  background: radial-gradient(
+    circle at 100% 100%,
+    transparent calc(var(--ops-group-elbow) - 0.5px),
+    var(--ops-section-colour, var(--ops-color-group-frame)) var(--ops-group-elbow)
+  );
+  pointer-events: none;
+}
+
+.group.collapsed .group-head {
+  margin-bottom: 0;
+}
+
+.group.collapsed .group-head::after {
+  display: none;
+}
+
+.grid[hidden] {
+  display: none;
+}
+
+.group-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--ops-space-2);
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.group-chevron {
+  display: inline-flex;
+  transition: transform var(--ops-transition);
+}
+
+.group-toggle[aria-expanded="false"] .group-chevron {
+  transform: rotate(-90deg);
+}
+
+.group-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-folded {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  font-size: var(--ops-text-xs);
+  opacity: 0.8;
 }
 
 .group-title {
@@ -456,7 +540,7 @@ a {
   font-family: var(--ops-font-display);
   font-size: var(--ops-text-sm);
   font-weight: var(--ops-display-weight);
-  letter-spacing: var(--ops-display-spacing);
+  letter-spacing: var(--ops-group-title-spacing);
   text-transform: var(--ops-display-transform);
   color: var(--ops-group-title-color);
   /* --ops-group-title-section (0% to 100%) blends the section's colour into
@@ -478,6 +562,7 @@ a {
   border-radius: var(--ops-radius-sm);
   background: var(--ops-color-surface);
   font-size: var(--ops-text-sm);
+  color: var(--ops-color-text);
 }
 
 .group-count {
@@ -1966,4 +2051,25 @@ select {
 .group-title .muted {
   color: inherit;
   opacity: 0.75;
+}
+
+/* The owner's background image, behind everything, faded towards the
+   theme's background colour. */
+.app-background {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background-color: var(--ops-color-bg);
+  background-size: cover;
+  background-position: center;
+  opacity: var(--ops-background-opacity, 0.25);
+  pointer-events: none;
+}
+
+.background-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 12rem;
+  border-radius: var(--ops-chart-radius);
+  object-fit: cover;
 }

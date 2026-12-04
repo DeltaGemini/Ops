@@ -24,9 +24,11 @@ interface Props {
   onLogout?: () => void;
   /** The tile search, shown between the buttons and Log out. */
   search?: { query: string; onQuery: (q: string) => void };
+  /** Opens the background image settings. */
+  onBackground?: () => void;
 }
 
-export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, onAlerts, alertsOpen, updates, onUpdates, updatesOpen, onHistory, historyOpen, onActions, actionsOpen, onHome, onLogout, search }: Props) {
+export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, onAlerts, alertsOpen, updates, onUpdates, updatesOpen, onHistory, historyOpen, onActions, actionsOpen, onHome, onLogout, search, onBackground }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const anchor = useRef<HTMLDivElement>(null);
   const searchBox = useRef<HTMLInputElement>(null);
@@ -160,6 +162,18 @@ export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, on
                   {t.label}
                 </button>
               ))}
+              {onBackground && (
+                <button
+                  className="menu-item"
+                  role="menuitem"
+                  onClick={() => {
+                    onBackground();
+                    setMenuOpen(false);
+                  }}
+                >
+                  Background image…
+                </button>
+              )}
             </div>
           )}
         </div>

@@ -62,6 +62,9 @@ Keep readable contrast for the healthy, warning and critical colours.
 | `group-title-section` | how much of the section colour fills the section title: `0%` (none) to `100%` (a solid bar) |
 | `group-title-grow` | `1 1 auto` stretches the title bar across the section |
 | `group-title-color`, `group-title-padding`, `group-title-radius` | the title's text colour and shape |
+| `group-title-spacing` | letter spacing of section titles |
+| `group-head-section`, `group-head-padding`, `group-head-radius`, `group-head-color` | fill the whole section head (title and buttons) with the section colour, so the title becomes the frame's top bar |
+| `group-head-inset`, `group-elbow` | how far the head reaches left to join the frame's left bar, and the size of the inside curve where they meet |
 | `section-nav` | `block` shows a column of section buttons beside the dashboard (hidden on narrow screens) |
 | `section-nav-width`, `section-nav-gap`, `section-nav-radius`, `section-nav-item-height`, `section-nav-text` | that column's size and buttons |
 | `tile-radius`, `tile-height` | tile corners, and the smallest tile height (tiles in a row share a height) |
@@ -71,3 +74,12 @@ Keep readable contrast for the healthy, warning and critical colours.
 Themes may use only fonts the browser already has or that Ops bundles
 (Antonio, through the jefferies or occupation base): Ops loads nothing from outside.
 Don't use other people's trademarks, logos or fonts in a theme you share.
+
+## Background image
+
+Any theme can show an image behind the dashboard: open the theme menu and
+choose **Background image…**. Upload a PNG, JPEG or WebP of up to 3 MB
+(a WebP 1920 pixels across is plenty) and set how strongly it shows; tiles
+stay solid, so a low strength keeps them easy to read. The image is kept in
+the hub's database and copied to a standby with the rest of the setup. SVG
+isn't accepted, because it can carry scripts.

@@ -325,6 +325,10 @@ class NodePatch(Strict):
         return v
 
 
+class OpacityBody(Strict):
+    opacity: Annotated[float, Field(ge=0, le=1)]
+
+
 class ThemeBody(Strict):
     theme: Annotated[str, StringConstraints(min_length=1, max_length=64, pattern=r"^[a-z0-9-]+$")]
 

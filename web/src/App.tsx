@@ -5,6 +5,7 @@ import { ActionsPage } from "./components/ActionsPage";
 import { AlertsPage } from "./components/AlertsPage";
 import { Dashboard } from "./components/Dashboard";
 import { Header } from "./components/Header";
+import { AppBackground, BackgroundDialog } from "./components/Background";
 import { HistoryPage } from "./components/History";
 import { Login } from "./components/Login";
 import { UpdatesPage } from "./components/UpdatesPage";
@@ -33,6 +34,7 @@ export function App() {
   const timer = useRef<number | undefined>(undefined);
   const [view, setView] = useState<View>(viewFromHash);
   const [query, setQuery] = useState("");
+  const [bgOpen, setBgOpen] = useState(false);
 
   useEffect(() => {
     const onHash = () => setView(viewFromHash());
@@ -123,6 +125,7 @@ export function App() {
         onActions={data ? () => go(view === "actions" ? "dashboard" : "actions") : undefined}
         actionsOpen={view === "actions"}
         onHome={() => go("dashboard")}
+        onBackground={status === "ready" ? () => setBgOpen(true) : undefined}
         search={
           data && status !== "login"
             ? {
@@ -137,6 +140,15 @@ export function App() {
         }
         onLogout={status === "ready" || status === "error" ? logout : undefined}
       />
+      {data?.background && status !== "login" && <AppBackground bg={data.background} />}
+      {bgOpen && data && (
+        <BackgroundDialog
+          current={data.background}
+          writable={data.hub.writable}
+          onClose={() => setBgOpen(false)}
+          onSaved={load}
+        />
+      )}
       {status === "loading" && <main className="page" aria-busy="true" />}
       {status === "login" && (
         <Login

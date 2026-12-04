@@ -231,7 +231,9 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
 - **Docker socket and root:** none. The hub never touches Docker and runs as a
   non-root user (uid 10001 in the image).
 - **Data directory** (`OPS_DATA_DIR`, `/data` in the image):
-  - `ops.db`: SQLite database: layout, theme, nodes and their chart
+  - `ops.db`: SQLite database: layout, theme, the optional background
+    image you upload (PNG, JPEG or WebP, at most 3 MB, copied to a standby
+    with the setup), nodes and their chart
     settings, last snapshot and metrics per node, metrics history (every
     sample for 48 hours, 5-minute averages for 30 days), outage history
     (one year), widget settings, registered standby hubs, term number,
