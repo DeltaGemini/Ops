@@ -2,9 +2,11 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { ago, bytes, duration, number } from "../format";
 import { containerHealth, type Health, type Item } from "../layout";
+import { diskName, sensorName } from "../names";
 import { findingPlace } from "../security";
 import type {
   Container,
+  ContainerStats,
   ContainerUpdate,
   Link,
   NodeView,
@@ -136,7 +138,7 @@ interface TileProps {
 
 export function Tile({ item, title, size, url, icon, hidden, editing, tools, className = "", writable = false }: TileProps) {
   const stale = (item.kind === "node" || item.kind === "container") && !item.node.online;
-  const classes = ["tile", `size-${size}`, item.kind === "link" && "link-tile", stale && "stale", hidden && "is-hidden", className]
+  const classes = ["tile", `size-${size}`, item.kind === "link" && "link-tile", stale && "stale", hidden && "is-hidden", editing && "is-editing", className]
     .filter(Boolean)
     .join(" ");
   const body =
@@ -249,20 +251,26 @@ function ContainerBody({
   const health = containerHealth(c, node.online);
   const update = updateText(c.update);
   const ports = c.ports.filter((p) => p.public).map((p) => `${p.public}${p.type === "udp" ? "/udp" : ""}`);
-  const sub = title === c.name ? node.name : `${c.name} · ${node.name}`;
+  const state = stateLabel(c, health);
   return (
     <>
       <div className="tile-row">
-        <AppIcon icon={icon} label={title} category={c.service?.category} />
+        {/* The state is a dot on the icon, so the name gets the room; the
+            word is in its tooltip and read out by screen readers. */}
+        <span className="icon-with-dot">
+          <AppIcon icon={icon} label={title} category={c.service?.category} />
+          <span className="status-dot" data-health={health} title={state} />
+        </span>
         <div className="tile-text">
           <p className="tile-title" title={title}>
             {title}
+            <span className="visually-hidden">, {state}</span>
           </p>
           <p className="tile-sub" title={c.image}>
-            {sub}
+            <span className="node-tag">{node.name}</span>
+            {title !== c.name && <span className="tile-sub-text">{c.name}</span>}
           </p>
         </div>
-        <StatusBadge health={health} label={stateLabel(c, health)} />
         <ContainerControls node={node} container={c} title={title} />
       </div>
       <ControlNote container={c} />
@@ -296,8 +304,53 @@ function ContainerBody({
           </div>
         )}
       </dl>
-      {c.widget && node.online && c.state === "running" && <WidgetBody w={c.widget} max={size === "s" ? 4 : 6} />}
+      {node.online && c.state === "running" && (
+        c.widget && (["down", "auth", "error"].includes(c.widget.status ?? "") || (c.widget.stats ?? []).length > 0) ? (
+          <WidgetBody w={c.widget} max={size === "s" ? 4 : 6} />
+        ) : c.stats ? (
+          <ResourceStats s={c.stats} />
+        ) : c.widget ? (
+          <WidgetBody w={c.widget} max={size === "s" ? 4 : 6} />
+        ) : null
+      )}
     </>
+  );
+}
+
+/** Bytes without a decimal from 10 up ("28 KB", "4.2 MB"), to fit a stat box. */
+function compactBytes(n: number): string {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  let v = n;
+  while (v >= 1000 && i < units.length - 1) {
+    v /= 1000;
+    i++;
+  }
+  return `${v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+}
+
+/** CPU, memory and network for a container without service stats. */
+function ResourceStats({ s }: { s: ContainerStats }) {
+  const rate = (v: number | null | undefined) => (v == null ? "–" : `${compactBytes(v)}/s`);
+  const items = [
+    { label: "CPU", value: s.cpu == null ? "–" : `${s.cpu < 10 ? s.cpu.toFixed(1) : Math.round(s.cpu)} %`, title: "Percent of one core" },
+    {
+      label: "MEM",
+      value: compactBytes(s.mem_used),
+      title: s.mem_limit ? `${bytes(s.mem_used)} of ${bytes(s.mem_limit)}` : undefined,
+    },
+    { label: "RX", value: rate(s.rx_rate), title: "Received" },
+    { label: "TX", value: rate(s.tx_rate), title: "Sent" },
+  ];
+  return (
+    <dl className="widget-stats resource-stats">
+      {items.map((i) => (
+        <div key={i.label} title={i.title}>
+          <dt>{i.label}</dt>
+          <dd>{i.value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -452,14 +505,19 @@ function NodeBody({
           {node.temp && (
             <div className="usage-row">
               <span>Temp</span>
-              <Bar value={(node.temp.value / node.temp.max) * 100} label={`Temperature, ${node.temp.label}`} />
+              <Bar
+                value={(node.temp.value / node.temp.max) * 100}
+                label={`Temperature, ${sensorName("temp", node.temp.label, node.prefs)}`}
+              />
               <span className="usage-value">{Math.round(node.temp.value)} °C</span>
             </div>
           )}
           {disks.slice(0, size === "l" ? 12 : 4).map((d) => (
             <div className="usage-row" key={d.mount}>
-              <span title={`${d.device} (${d.fs_type})`}>{d.mount}</span>
-              <Bar value={d.percent} label={`Disk ${d.mount}`} />
+              <span className="usage-name" title={`${d.mount} · ${d.device} (${d.fs_type})`}>
+                {diskName(d, node.prefs)}
+              </span>
+              <Bar value={d.percent} label={`Disk ${diskName(d, node.prefs)}`} />
               <span className="usage-value" title={`${bytes(d.used)} of ${bytes(d.total)}`}>
                 {bytes(d.total - d.used)} free
               </span>

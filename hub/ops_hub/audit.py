@@ -29,7 +29,10 @@ ACCEPTED_SETTING = "accepted_findings"
 SEEN_META = "findings_seen"
 SEVERITIES = ("critical", "high", "medium", "low")
 # Severities that count towards the Alerts badge and send ntfy alerts.
-ALERTING = ("critical", "high", "medium")
+# What the Alerts badge and notifications count. Medium and low findings
+# are listed for review but don't raise the badge (changed in 0.12: medium
+# findings, such as containers without limits, were too noisy).
+ALERTING = ("critical", "high")
 
 DOCS = "https://docs.docker.com"
 COMPOSE = f"{DOCS}/reference/compose-file/services/"
@@ -248,11 +251,17 @@ def accepted_findings(db: Any) -> dict[str, dict[str, Any]]:
 
 
 def set_accepted(db: Any, finding_id: str, accepted: bool, now: float | None = None) -> None:
+    set_accepted_many(db, [finding_id], accepted, now)
+
+
+def set_accepted_many(db: Any, finding_ids: list[str], accepted: bool, now: float | None = None) -> None:
     items = accepted_findings(db)
-    if accepted:
-        items[finding_id] = {"at": time.time() if now is None else now}
-    else:
-        items.pop(finding_id, None)
+    at = time.time() if now is None else now
+    for finding_id in finding_ids:
+        if accepted:
+            items[finding_id] = {"at": at}
+        else:
+            items.pop(finding_id, None)
     db.set_setting(ACCEPTED_SETTING, dict(sorted(items.items())))
 
 

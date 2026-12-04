@@ -135,6 +135,29 @@
   --ops-color-chart-fan-4: #9a5b00;
   --ops-color-chart-grid: #e3e6ec;
   --ops-color-bar-track: #e6e9ef;
+  /* Sections: a thin bar in the section colour down the left, a tinted title
+     bar, and a column of section buttons. */
+  --ops-color-section-1: #2f6fde;
+  --ops-color-section-2: #7b4fd6;
+  --ops-color-section-3: #1f7a6c;
+  --ops-color-section-4: #b4561a;
+  --ops-color-section-5: #a8306f;
+  --ops-color-section-6: #3b7d2a;
+  --ops-color-section-7: #4b5566;
+  --ops-color-section-8: #a83f3f;
+  --ops-group-frame-left: 4px;
+  --ops-group-radius: var(--ops-radius-sm);
+  --ops-group-padding: 0 0 0 var(--ops-space-3);
+  --ops-group-title-section: 12%;
+  --ops-group-title-color: var(--ops-color-text);
+  --ops-group-title-padding: var(--ops-space-1) var(--ops-space-3);
+  --ops-group-title-radius: var(--ops-radius-sm);
+  --ops-group-title-grow: 1 1 auto;
+  --ops-section-nav: block;
+  --ops-section-nav-width: 10rem;
+  --ops-section-nav-gap: var(--ops-space-4);
+  --ops-section-nav-radius: var(--ops-radius-sm);
+  --ops-section-nav-text: #ffffff;
 }
 
 :root[data-theme="dark"] {
@@ -176,12 +199,34 @@
   --ops-color-chart-fan-4: #f2b54a;
   --ops-color-chart-grid: #2a323e;
   --ops-color-bar-track: #2a323e;
+  --ops-color-section-1: #6ea8ff;
+  --ops-color-section-2: #a98bf0;
+  --ops-color-section-3: #4fc7b4;
+  --ops-color-section-4: #f0965a;
+  --ops-color-section-5: #ec7bbd;
+  --ops-color-section-6: #7fcf6a;
+  --ops-color-section-7: #9aa4b5;
+  --ops-color-section-8: #f08a8a;
+  --ops-group-frame-left: 4px;
+  --ops-group-radius: var(--ops-radius-sm);
+  --ops-group-padding: 0 0 0 var(--ops-space-3);
+  --ops-group-title-section: 16%;
+  --ops-group-title-color: var(--ops-color-text);
+  --ops-group-title-padding: var(--ops-space-1) var(--ops-space-3);
+  --ops-group-title-radius: var(--ops-radius-sm);
+  --ops-group-title-grow: 1 1 auto;
+  --ops-section-nav: block;
+  --ops-section-nav-width: 10rem;
+  --ops-section-nav-gap: var(--ops-space-4);
+  --ops-section-nav-radius: var(--ops-radius-sm);
+  --ops-section-nav-text: #0b1220;
 }
 
 /*
- * Console: an original sci-fi theme inspired by starship control panels.
+ * Jefferies: an original sci-fi theme inspired by starship control panels.
  * Black background, colour-blocked frames with rounded elbow corners,
- * condensed uppercase type, warm orange, lilac and blue. Font: Antonio
+ * pill-shaped section bars and buttons, condensed uppercase type, warm
+ * orange, lilac and blue. Font: Antonio
  * (SIL Open Font License 1.1), bundled in /fonts.
  */
 @font-face {
@@ -192,7 +237,7 @@
   font-display: swap;
 }
 
-:root[data-theme="console"] {
+:root[data-theme="jefferies"] {
   color-scheme: dark;
   --ops-font-display: "Antonio", "Arial Narrow", sans-serif-condensed, sans-serif;
   --ops-font-body: "Antonio", "Arial Narrow", sans-serif-condensed, system-ui, sans-serif;
@@ -212,10 +257,18 @@
   --ops-group-frame-left: 26px;
   --ops-group-padding: var(--ops-space-3) 0 0 var(--ops-space-4);
   --ops-group-title-bg: var(--ops-color-bg);
-  --ops-group-title-color: #ffb067;
-  --ops-group-title-padding: 0 var(--ops-space-3);
-  --ops-group-title-radius: 0;
+  --ops-group-title-color: #000000;
+  --ops-group-title-padding: var(--ops-space-1) var(--ops-space-4);
+  --ops-group-title-radius: 999px;
+  --ops-group-title-section: 100%;
+  --ops-group-title-grow: 1 1 auto;
   --ops-border-width: 0;
+  --ops-section-nav: block;
+  --ops-section-nav-width: 11rem;
+  --ops-section-nav-gap: var(--ops-space-4);
+  --ops-section-nav-radius: 4px 999px 999px 4px;
+  --ops-section-nav-item-height: 2.5rem;
+  --ops-section-nav-text: #000000;
 
   --ops-color-bg: #000000;
   --ops-color-surface: #121014;
@@ -265,12 +318,12 @@
 }
 
 /*
- * Jefferies: an original industrial theme. Dark bronze background, amber,
+ * Occupation: an original industrial theme. Dark bronze background, amber,
  * rust and gold section bars, a column of section buttons, and cut
  * (chamfered) corners on tiles and stat boxes. Font: Antonio (SIL Open
- * Font License 1.1), bundled in /fonts, as for Console.
+ * Font License 1.1), bundled in /fonts, as for Jefferies.
  */
-:root[data-theme="jefferies"] {
+:root[data-theme="occupation"] {
   color-scheme: dark;
   --ops-font-display: "Antonio", "Arial Narrow", sans-serif-condensed, sans-serif;
   --ops-font-body: "Antonio", "Arial Narrow", sans-serif-condensed, system-ui, sans-serif;

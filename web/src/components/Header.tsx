@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ago } from "../format";
 import type { HubInfo, Theme } from "../types";
-import { AlertsIcon, LogoutIcon, PowerIcon, ThemeIcon, UpdatesIcon, HistoryIcon } from "./Icons";
+import { AlertsIcon, HistoryIcon, LogoutIcon, PowerIcon, SearchIcon, ThemeIcon, UpdatesIcon } from "./Icons";
 
 interface Props {
   hub: HubInfo | null;
@@ -22,11 +22,32 @@ interface Props {
   actionsOpen?: boolean;
   onHome: () => void;
   onLogout?: () => void;
+  /** The tile search, shown between the buttons and Log out. */
+  search?: { query: string; onQuery: (q: string) => void };
 }
 
-export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, onAlerts, alertsOpen, updates, onUpdates, updatesOpen, onHistory, historyOpen, onActions, actionsOpen, onHome, onLogout }: Props) {
+export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, onAlerts, alertsOpen, updates, onUpdates, updatesOpen, onHistory, historyOpen, onActions, actionsOpen, onHome, onLogout, search }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const anchor = useRef<HTMLDivElement>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
+  // On narrow screens the box folds into a button until it is opened.
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  // "/" jumps to the search box, as on many sites.
+  useEffect(() => {
+    if (!search) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
+      e.preventDefault();
+      setSearchOpen(true);
+      // The box may only just have been shown.
+      requestAnimationFrame(() => searchBox.current?.focus());
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [search]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -141,6 +162,46 @@ export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, on
               ))}
             </div>
           )}
+        </div>
+      )}
+      {search && (
+        <div className={`search header-search${searchOpen || search.query ? " open" : ""}`} role="search">
+          <button
+            className="icon-button search-toggle"
+            aria-label="Search tiles"
+            title="Search tiles (/)"
+            aria-expanded={searchOpen || !!search.query}
+            onClick={() => {
+              setSearchOpen(true);
+              requestAnimationFrame(() => searchBox.current?.focus());
+            }}
+          >
+            <SearchIcon />
+          </button>
+          <span className="search-icon" aria-hidden="true">
+            <SearchIcon />
+          </span>
+          <label className="visually-hidden" htmlFor="tile-search">
+            Search tiles by name
+          </label>
+          <input
+            id="tile-search"
+            ref={searchBox}
+            type="search"
+            placeholder="Search  /"
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={100}
+            value={search.query}
+            onChange={(e) => search.onQuery(e.target.value)}
+            onBlur={() => setSearchOpen(false)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                search.onQuery("");
+                e.currentTarget.blur();
+              }
+            }}
+          />
         </div>
       )}
       {onLogout && (

@@ -74,7 +74,7 @@ are trademarks of their owners and identify their service only.
 
 | Font | Used for | Licence | Source |
 |---|---|---|---|
-| Antonio (variable, Latin subset), © 2013 The Antonio Project Authors | the built-in Console and Jefferies themes | SIL Open Font License 1.1 (`web/public/fonts/Antonio-OFL.txt`) | https://github.com/googlefonts/antonioFont, packaged as `@fontsource-variable/antonio` 5.3.0 |
+| Antonio (variable, Latin subset), © 2013 The Antonio Project Authors | the built-in Jefferies and Occupation themes | SIL Open Font License 1.1 (`web/public/fonts/Antonio-OFL.txt`) | https://github.com/googlefonts/antonioFont, packaged as `@fontsource-variable/antonio` 5.3.0 |
 
 ## Container base images
 

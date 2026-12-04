@@ -32,6 +32,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const [view, setView] = useState<View>(viewFromHash);
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     const onHash = () => setView(viewFromHash());
@@ -122,6 +123,18 @@ export function App() {
         onActions={data ? () => go(view === "actions" ? "dashboard" : "actions") : undefined}
         actionsOpen={view === "actions"}
         onHome={() => go("dashboard")}
+        search={
+          data && status !== "login"
+            ? {
+                query,
+                onQuery: (q: string) => {
+                  setQuery(q);
+                  // Searching from another page goes back to the tiles.
+                  if (q.trim() && view !== "dashboard") go("dashboard");
+                },
+              }
+            : undefined
+        }
         onLogout={status === "ready" || status === "error" ? logout : undefined}
       />
       {status === "loading" && <main className="page" aria-busy="true" />}
@@ -158,7 +171,11 @@ export function App() {
           ) : view === "actions" ? (
             <ActionsPage data={data} />
           ) : (
-            <Dashboard data={data} onRefresh={load} onSaved={(layout: Layout) => setData((d) => (d ? { ...d, layout } : d))} />
+            <Dashboard
+              data={data}
+              query={query}
+              onQuery={setQuery}
+              onRefresh={load} onSaved={(layout: Layout) => setData((d) => (d ? { ...d, layout } : d))} />
           )}
         </>
       )}

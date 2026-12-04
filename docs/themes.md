@@ -22,7 +22,7 @@ theme files aren't copied between hubs (the choice of theme is).
 ```json
 {
   "label": "Amber panels",
-  "base": "console",
+  "base": "occupation",
   "swatches": ["#0c0905", "#e8a33d", "#c8642a"],
   "tokens": {
     "color-bg": "#0c0905",
@@ -38,8 +38,10 @@ theme files aren't copied between hubs (the choice of theme is).
 
 - `label`: the name in the theme menu.
 - `base`: the built-in theme it builds on: `light`, `dark` (default),
-  `console` (its condensed font, uppercase titles and rounded shapes) or
-  `jefferies` (the same font, with cut corners and section bars). Your tokens override the base's.
+  `jefferies` (a condensed font, uppercase titles and rounded colour-blocked
+  frames) or `occupation` (the same font, amber, with cut corners). Your
+  tokens override the base's. Themes written for 0.11 with the base
+  `console` get `jefferies`.
 - `swatches`: up to five colours shown in the menu.
 - `tokens`: design tokens, by their CSS variable name without `--ops-`.
   Values may not contain `;`, `{`, `}`, `<`, `>`, `\`, `url(` or
@@ -67,5 +69,5 @@ Keep readable contrast for the healthy, warning and critical colours.
 | `stat-bg`, `stat-radius`, `stat-value-color` | the boxes service stats sit in |
 
 Themes may use only fonts the browser already has or that Ops bundles
-(Antonio, through the console or jefferies base): Ops loads nothing from outside.
+(Antonio, through the jefferies or occupation base): Ops loads nothing from outside.
 Don't use other people's trademarks, logos or fonts in a theme you share.

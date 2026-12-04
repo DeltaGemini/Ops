@@ -27,7 +27,7 @@ PEER_KEY = "opsp_test-peer-key"
 def test_primary_answers_check_ins_and_serves_the_setup(state):
     state.db.add_node("node-a", NODE_KEY, "192.0.2.10")
     state.db.add_peer("standby", PEER_KEY)
-    state.db.set_setting("theme", "console")
+    state.db.set_setting("theme", "occupation")
     agent = TestClient(create_apps(state)[1])
 
     for path in (CHECKIN_PATH, SETUP_PATH):
@@ -52,7 +52,7 @@ def test_primary_answers_check_ins_and_serves_the_setup(state):
     assert peer["last_seen"] and peer["info"]["hub_name"] == "hub-b" and peer["info"]["in_sync"] is True
 
     setup = agent.get(SETUP_PATH, headers={"Authorization": f"Bearer {PEER_KEY}"}).json()
-    assert setup["schema"] == SCHEMA_VERSION and setup["settings"]["theme"] == '"console"'
+    assert setup["schema"] == SCHEMA_VERSION and setup["settings"]["theme"] == '"occupation"'
     assert [n["name"] for n in setup["nodes"]] == ["node-a"]
     assert "snapshot" not in setup["nodes"][0] and "samples" not in setup  # no live data or history
 
@@ -123,7 +123,7 @@ def _fake_primary(primary: Database, calls: list[str]):
 def test_standby_copies_the_setup_only_when_it_changes(make_state, tmp_path, monkeypatch):
     primary = Database(tmp_path / "primary.db")
     primary.add_node("node-a", NODE_KEY)
-    primary.set_setting("theme", "console")
+    primary.set_setting("theme", "occupation")
     standby = make_state(role="standby", hub_name="hub-b")
     key_file = tmp_path / "peer_key"
     key_file.write_text(PEER_KEY + "\n")
@@ -133,7 +133,7 @@ def test_standby_copies_the_setup_only_when_it_changes(make_state, tmp_path, mon
     rep = standby.replicator
 
     assert rep.sync_once() is True
-    assert standby.db.get_setting("theme") == "console" and standby.db.node_for_key(NODE_KEY) == "node-a"
+    assert standby.db.get_setting("theme") == "occupation" and standby.db.node_for_key(NODE_KEY) == "node-a"
     assert rep.status()["name"] == "hub-a" and rep.status()["reachable"] and rep.error is None
     assert standby.db.get_meta("primary_name") == "hub-a"  # kept across restarts
 
@@ -153,7 +153,7 @@ def test_standby_copies_the_setup_only_when_it_changes(make_state, tmp_path, mon
         ws.send_json({"type": "metrics", "cpu": 55.5, "temps": [], "fans": [], "disks": []})
         ws.send_json({"type": "heartbeat"})
     assert standby.db.get_node("node-a").metrics["cpu"] == 55.5
-    primary.set_setting("theme", "console")
+    primary.set_setting("theme", "occupation")
     rep.sync_once()
     assert standby.db.get_node("node-a").metrics["cpu"] == 55.5
 
@@ -258,3 +258,28 @@ def test_requests_pin_the_fingerprint_before_sending_the_key(tmp_path):
         server.close()
     with pytest.raises(ReplicaError, match="can't reach"):
         peer_get(server.url, server.fingerprint, PEER_KEY, CHECKIN_PATH, {})
+
+
+def test_old_theme_ids_are_renamed_once(tmp_path):
+    path = tmp_path / "hub.db"
+    db = Database(path)
+    db.set_setting("theme", "jefferies")
+    db.set_meta("theme_names", "1")  # as a database from before 0.12
+    db.close()
+    db = Database(path)
+    assert db.get_setting("theme") == "occupation"
+    db.set_setting("theme", "jefferies")  # chosen after the rename
+    db.close()
+    db = Database(path)
+    assert db.get_setting("theme") == "jefferies"
+    db.close()
+
+
+def test_import_renames_themes_from_an_older_primary(tmp_path):
+    db = Database(tmp_path / "hub.db")
+    db.import_setup({"schema": SCHEMA_VERSION, "settings": {"theme": '"console"'}, "nodes": [], "widgets": []})
+    assert db.get_setting("theme") == "jefferies"
+    setup = db.export_setup()
+    db.import_setup(setup)
+    assert db.get_setting("theme") == "jefferies"
+    db.close()

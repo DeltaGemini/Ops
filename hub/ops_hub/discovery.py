@@ -83,7 +83,10 @@ _CATALOGUE: dict[str, Service] = {
         Service("mosquitto", "Mosquitto", "home", ()),
         Service("frigate", "Frigate", "home", (8971, 5000)),
         Service("zigbee2mqtt", "Zigbee2MQTT", "home", (8080,)),
-        Service("ops", "Ops", "admin", (8080,), ""),
+        # Ops itself: one name per part, so the tiles can be told apart.
+        Service("ops-hub", "Ops hub", "admin", (8080,), ""),
+        Service("ops-agent", "Ops agent", "admin", (), ""),
+        Service("ops-worker", "Ops worker", "admin", (), ""),
     ]
 }
 
@@ -99,8 +102,6 @@ _ALIASES: dict[str, str] = {
     "uptime-kuma": "uptime-kuma",
     "paperless": "paperless-ngx",
     "pi-hole": "pihole",
-    "ops-hub": "ops",
-    "ops-agent": "ops",
     "eclipse-mosquitto": "mosquitto",
 }
 

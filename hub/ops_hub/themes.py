@@ -9,7 +9,7 @@ A custom theme is a JSON file such as `my-theme.json`:
 
 Token names are the design-token CSS variables without the `--ops-` prefix.
 `base` is the built-in theme it builds on: light, dark (the default),
-console or jefferies. See docs/themes.md for the tokens a theme can set.
+jefferies or occupation. See docs/themes.md for the tokens a theme can set.
 """
 
 from __future__ import annotations
@@ -25,11 +25,19 @@ log = logging.getLogger("ops.themes")
 BUILTIN = [
     {"id": "light", "label": "Light", "builtin": True, "swatches": ["#f6f7f9", "#2f6fde", "#1d2330"]},
     {"id": "dark", "label": "Dark", "builtin": True, "swatches": ["#11151c", "#5b9bff", "#e6e9ef"]},
-    # Original sci-fi console theme (see web/src/styles/tokens.css).
-    {"id": "console", "label": "Console", "builtin": True, "swatches": ["#000000", "#ff9c3d", "#c99cf0", "#8fa8ff"]},
-    # Original industrial theme: amber section bars and cut corners.
-    {"id": "jefferies", "label": "Jefferies", "builtin": True, "swatches": ["#0c0905", "#e8a33d", "#c8642a", "#f0c75a"]},
+    # Original sci-fi theme: colour-blocked frames with rounded elbows (see
+    # web/src/styles/tokens.css). Called "console" before 0.12.
+    {"id": "jefferies", "label": "Jefferies", "builtin": True, "swatches": ["#000000", "#ff9c3d", "#c99cf0", "#8fa8ff"]},
+    # Original industrial theme: amber section bars and cut corners. Called
+    # "jefferies" in 0.11.1.
+    {"id": "occupation", "label": "Occupation", "builtin": True,
+     "swatches": ["#0c0905", "#e8a33d", "#c8642a", "#f0c75a"]},
 ]
+# Old built-in ids a custom theme may still name as its base.
+_OLD_BASES = {"console": "jefferies"}
+# Ids no custom theme may take (old built-in names included, so a stored
+# choice never silently points at someone's file).
+_RESERVED = {t["id"] for t in BUILTIN} | {"console"}
 DEFAULT_THEME = "dark"
 
 _ID = re.compile(r"^[a-z0-9-]{1,64}$")
@@ -40,7 +48,7 @@ _BAD_VALUE = re.compile(r"[;{}<>\\]|url\s*\(|expression\s*\(|@import", re.IGNORE
 
 def _custom(path: Path) -> dict[str, Any] | None:
     theme_id = path.stem.lower()
-    if not _ID.match(theme_id) or theme_id in {t["id"] for t in BUILTIN}:
+    if not _ID.match(theme_id) or theme_id in _RESERVED:
         log.warning("ignoring theme %s: bad or reserved name", path.name)
         return None
     try:
@@ -60,10 +68,15 @@ def _custom(path: Path) -> dict[str, Any] | None:
         "builtin": False,
         # A custom theme builds on a built-in one: its tokens override that
         # theme's (the console base brings its condensed font and shapes).
-        "base": data.get("base") if data.get("base") in ("light", "dark", "console", "jefferies") else "dark",
+        "base": _base(data.get("base")),
         "swatches": swatches,
         "tokens": tokens,
     }
+
+
+def _base(value: Any) -> str:
+    value = _OLD_BASES.get(value, value)
+    return value if value in {t["id"] for t in BUILTIN} else "dark"
 
 
 def list_themes(themes_dir: Path | None) -> list[dict[str, Any]]:

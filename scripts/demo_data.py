@@ -88,6 +88,10 @@ def container(name: str, image: str, ports: list[int], node: str) -> dict:
                    "network_mode": "host" if name == "homeassistant" else "bridge", "pid_mode": "",
                    "ipc_mode": "private", "cap_add": [], "security_opt": [],
                    "memory": 0 if risky else 1 << 30, "nano_cpus": 0, "cpu_quota": 0, "mounts": []},
+        # Made-up resource use, steady per container.
+        "stats": {"cpu": round((sum(map(ord, name)) % 70) / 10, 1), "mem_used": (sum(map(ord, name)) % 900 + 40) << 20,
+                  "mem_limit": 0 if risky else 1 << 30, "rx_rate": float(sum(map(ord, name)) % 50 * 1000),
+                  "tx_rate": float(sum(map(ord, name)) % 20 * 800)},
     }
 
 

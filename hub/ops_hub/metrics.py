@@ -145,6 +145,10 @@ def chart(db: Database, node: NodeRow, window: str, now: float | None = None) ->
     fans = []
     for f in shown(node, "fans"):
         fmax, fmax_source = fan_max(db, node, f)
+        if fmax is None and not f.get("value"):
+            # Never seen turning: a header with no fan on it. Chart settings
+            # still lists it.
+            continue
         fans.append(
             {
                 "label": f["label"],

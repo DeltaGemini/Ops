@@ -82,6 +82,18 @@ export interface Container {
   image_id?: string;
   /** How the image compares with its registry; absent when not checked. */
   update?: ContainerUpdate | null;
+  /** Resource use of a running container, read by its agent every 30 s. */
+  stats?: ContainerStats | null;
+}
+
+export interface ContainerStats {
+  /** Percent of one core; missing until the agent has two samples. */
+  cpu?: number | null;
+  mem_used: number;
+  mem_limit?: number;
+  /** Bytes per second. */
+  rx_rate?: number | null;
+  tx_rate?: number | null;
 }
 
 /**
@@ -308,6 +320,8 @@ export interface NodePrefs {
   /** Switched off: not shown, charted or used for alerts. */
   hidden_temps?: string[];
   hidden_fans?: string[];
+  /** The owner's names: "disk:<mount>", "temp:<label>", "fan:<label>". */
+  names?: Record<string, string>;
 }
 
 export type MaxSource = "set" | "sensor" | "source" | "default" | "highest_seen";

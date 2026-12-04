@@ -34,7 +34,7 @@ def pair(tmp_path, monkeypatch):
                  primary_url="https://192.0.2.10:8443", primary_fingerprint="sha256:x", peer_key_file=key)
     )
     a.db.add_peer("hub-b", PEER_KEY)
-    a.db.set_setting("theme", "console")
+    a.db.set_setting("theme", "occupation")
     peer = TestClient(create_apps(a)[1])
     up = {"a": True}
 
@@ -60,7 +60,7 @@ def test_normal_roles(pair):
     a, b, _ = pair
     b.replicator.sync_once()
     assert a.role == "primary" and a.writable and b.role == "standby" and not b.writable
-    assert b.db.get_setting("theme") == "console"
+    assert b.db.get_setting("theme") == "occupation"
     assert control.status(a)["event"] is None
 
 

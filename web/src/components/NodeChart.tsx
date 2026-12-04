@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import { linePath, segments, timeTicks, VIEW_H, VIEW_W } from "../chart";
 import { fanValue } from "../format";
+import { defaultDiskName, nameKey, sensorName } from "../names";
 import type { ChartData, MaxSource, NodeView } from "../types";
 import { Modal } from "./Modal";
 
@@ -118,14 +119,14 @@ export function NodeChart({ node, writable }: Props) {
         {data.temp && (
           <span>
             <Swatch className="line-temp" />
-            {data.temp.label}: <strong>{Math.round(data.temp.current)} °C</strong> / {Math.round(data.temp.max)} °C
+            {sensorName("temp", data.temp.label, node.prefs)}: <strong>{Math.round(data.temp.current)} °C</strong> / {Math.round(data.temp.max)} °C
             {SOURCE_NOTE[data.temp.max_source] && <em> ({SOURCE_NOTE[data.temp.max_source]})</em>}
           </span>
         )}
         {data.fans.map((f, i) => (
           <span key={f.label}>
             <Swatch className={`line-fan-${(i % FAN_CLASSES) + 1}`} />
-            {f.label}: <strong>{fanValue(f.current, f.unit)}</strong>
+            {sensorName("fan", f.label, node.prefs)}: <strong>{fanValue(f.current, f.unit)}</strong>
             {f.max ? ` / ${fanValue(f.max, f.unit)}` : ""}
             {SOURCE_NOTE[f.max_source] && <em> ({SOURCE_NOTE[f.max_source]})</em>}
           </span>
@@ -174,6 +175,10 @@ function ChartSettings({ node, data, onClose, onSaved }: { node: NodeView; data:
   );
   const [offTemps, setOffTemps] = useState<Set<string>>(new Set(prefs.hidden_temps ?? []));
   const [offFans, setOffFans] = useState<Set<string>>(new Set(prefs.hidden_fans ?? []));
+  const disks = node.metrics?.disks ?? [];
+  const [names, setNames] = useState<Record<string, string>>(() => ({ ...(prefs.names ?? {}) }));
+  const nameOf = (key: string) => names[key] ?? "";
+  const setName = (key: string, value: string) => setNames((v) => ({ ...v, [key]: value }));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -198,6 +203,14 @@ function ChartSettings({ node, data, onClose, onSaved }: { node: NodeView; data:
         fan_max: Object.fromEntries(Object.entries(fans).map(([k, v]) => [k, v ? Number(v) : null])),
         hidden_temps: data.sensors.filter((s) => offTemps.has(s)),
         hidden_fans: data.all_fans.map((f) => f.label).filter((l) => offFans.has(l)),
+        // Every name shown in the form; empty ones clear the old name.
+        names: Object.fromEntries(
+          [
+            ...disks.map((d) => nameKey("disk", d.mount)),
+            ...data.sensors.map((s) => nameKey("temp", s)),
+            ...data.all_fans.map((f) => nameKey("fan", f.label)),
+          ].map((k) => [k, nameOf(k).trim() || null]),
+        ),
       });
       onSaved();
     } catch (err) {
@@ -267,7 +280,7 @@ function ChartSettings({ node, data, onClose, onSaved }: { node: NodeView; data:
             const c = charted.get(f.label);
             return (
               <label key={f.label}>
-                {f.label} maximum ({f.unit === "%" ? "%" : "rpm"})
+                {sensorName("fan", f.label, node.prefs)} maximum ({f.unit === "%" ? "%" : "rpm"})
                 <input
                   type="number"
                   min={1}
@@ -282,6 +295,21 @@ function ChartSettings({ node, data, onClose, onSaved }: { node: NodeView; data:
           })}
         {data.all_fans.some((f) => !offFans.has(f.label)) && (
           <small>Linux doesn't report rated fan speeds. Leave a field empty to use the highest speed seen so far.</small>
+        )}
+        {disks.length + data.sensors.length + data.all_fans.length > 0 && (
+          <fieldset className="names">
+            <legend>Names</legend>
+            {disks.map((d) => (
+              <NameField key={d.mount} label={d.mount} placeholder={defaultDiskName(d)} value={nameOf(nameKey("disk", d.mount))} onChange={(v) => setName(nameKey("disk", d.mount), v)} />
+            ))}
+            {data.sensors.map((s) => (
+              <NameField key={`t-${s}`} label={s} placeholder={s} value={nameOf(nameKey("temp", s))} onChange={(v) => setName(nameKey("temp", s), v)} />
+            ))}
+            {data.all_fans.map((f) => (
+              <NameField key={`f-${f.label}`} label={f.label} placeholder={f.label} value={nameOf(nameKey("fan", f.label))} onChange={(v) => setName(nameKey("fan", f.label), v)} />
+            ))}
+            <small>Shown on the tile and the chart instead of what the node reports. Leave empty for the default.</small>
+          </fieldset>
         )}
         {error && (
           <p className="error-text" role="alert">
@@ -298,5 +326,16 @@ function ChartSettings({ node, data, onClose, onSaved }: { node: NodeView; data:
         </div>
       </form>
     </Modal>
+  );
+}
+
+function NameField({ label, placeholder, value, onChange }: { label: string; placeholder: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <label className="name-field">
+      <span className="name-field-id" title={label}>
+        {label}
+      </span>
+      <input type="text" maxLength={40} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
+    </label>
   );
 }
