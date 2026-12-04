@@ -73,7 +73,18 @@ type fakeBackend struct {
 	failUp  bool
 	tagged  map[string]string
 	resolve error
-	gone    bool // the container's image no longer exists
+	gone    bool   // the container's image no longer exists
+	badID   string // a container running this image never becomes healthy
+}
+
+func (f *fakeBackend) Health(context.Context, string) (string, string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, "health")
+	if f.badID != "" && f.target.ImageID == f.badID {
+		return "restarting", "", nil
+	}
+	return "running", "healthy", nil
 }
 
 func (f *fakeBackend) log(s string) { f.mu.Lock(); f.calls = append(f.calls, s); f.mu.Unlock() }
@@ -686,5 +697,67 @@ func TestDockerControlArgs(t *testing.T) {
 	}
 	if _, err := dockerControl(context.Background(), r, "stop", "-f"); err == nil {
 		t.Fatal("a name starting with - must be refused")
+	}
+}
+
+func selfSetup(t *testing.T) (*Executor, *fakeBackend, string, hubKey) {
+	hub := newHub(t, "hub-a")
+	ex, fb, auditPath := setup(t, hub)
+	fb.target.Container, fb.target.ImageRef = "ops-agent", "ghcr.io/example/ops-agent:latest"
+	oldDelay, oldWait, oldPoll := SelfDelay, SelfWait, selfPoll
+	SelfDelay, SelfWait, selfPoll = 0, 50*time.Millisecond, 5*time.Millisecond
+	t.Cleanup(func() { SelfDelay, SelfWait, selfPoll = oldDelay, oldWait, oldPoll })
+	return ex, fb, auditPath, hub
+}
+
+func TestSelfUpdateRecreates(t *testing.T) {
+	ex, fb, auditPath, hub := selfSetup(t)
+	fb.pullTo = idNew
+	res := ex.Handle(context.Background(), seal(hub, payload(hub, CmdSelfUpdate, "ops-agent")))
+	if res.Status != "done" || res.ImageAfter != idNew || !strings.Contains(res.Note, "recreates") {
+		t.Fatalf("self_update: %+v", res)
+	}
+	ex.WaitSelf()
+	if fb.target.ImageID != idNew {
+		t.Fatalf("not recreated: %v", fb.calls)
+	}
+	b, _ := os.ReadFile(auditPath)
+	if !strings.Contains(string(b), "recreated with the new image") {
+		t.Fatalf("audit: %s", b)
+	}
+}
+
+func TestSelfUpdateRollsBack(t *testing.T) {
+	ex, fb, auditPath, hub := selfSetup(t)
+	fb.pullTo, fb.badID = idNew, idNew
+	res := ex.Handle(context.Background(), seal(hub, payload(hub, CmdSelfUpdate, "ops-agent")))
+	if res.Status != "done" {
+		t.Fatalf("self_update: %+v", res)
+	}
+	ex.WaitSelf()
+	if fb.target.ImageID != idOld || fb.tagged["ghcr.io/example/ops-agent:latest"] != idOld {
+		t.Fatalf("not rolled back: %+v %v", fb.target, fb.tagged)
+	}
+	b, _ := os.ReadFile(auditPath)
+	if !strings.Contains(string(b), "rolled back to the previous image") {
+		t.Fatalf("audit: %s", b)
+	}
+}
+
+func TestSelfUpdateUnchangedAndRefused(t *testing.T) {
+	ex, fb, _, hub := selfSetup(t)
+	res := ex.Handle(context.Background(), seal(hub, payload(hub, CmdSelfUpdate, "ops-agent")))
+	ex.WaitSelf()
+	if res.Status != "done" || res.ImageAfter != idOld {
+		t.Fatalf("unchanged: %+v", res)
+	}
+	for _, c := range fb.calls {
+		if c == "up" {
+			t.Fatal("nothing new, so nothing should be recreated")
+		}
+	}
+	fb.target.ImageRef = "example/app:latest"
+	if res := ex.Handle(context.Background(), seal(hub, payload(hub, CmdSelfUpdate, "ops-agent"))); res.Status != "refused" {
+		t.Fatalf("not an Ops image: %+v", res)
 	}
 }

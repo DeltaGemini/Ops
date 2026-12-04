@@ -72,7 +72,7 @@ def auto_note(policy: str, container: dict[str, Any], update: dict[str, Any] | N
     if policy == DEFAULT:
         return None
     if is_self_image(container.get("image")):
-        return "Ops never updates its own agent or hub."
+        return "Ops updates its own agent and hub only when you ask."
     if update is None:
         return "Not checked for updates (label ops.updates=off)."
     ref = parse_ref(container.get("image", ""))

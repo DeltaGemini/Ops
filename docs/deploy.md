@@ -598,6 +598,40 @@ newer tag, such as a new major version, is still done in your deploy
 backend. Only the primary runs them; a standby keeps the policies for a
 takeover. Ops's own agent and hub always stay manual.
 
+### Updating Ops itself
+
+Ops's own agent and hub containers (`ops-agent`, `ops-hub`) are updated
+from the Updates page too, but only when you tick them (they always stay
+on the manual policy). This needs executor 0.14 or later on the node; an
+older executor refuses and the page says to update it. Use a tag such as
+`latest` or `0.14` in the compose file: an image pinned by digest can't be
+moved this way.
+
+Recreating the agent cuts the connection the update runs through, and
+recreating a hub stops the process running the job, so the executor
+handles these by itself: it pulls the image, keeps the current one, answers
+the hub, and then recreates the container. It waits up to 3 minutes for it
+to run (and pass its health check, if it has one). If it doesn't, the
+executor puts the previous image back and recreates the container again,
+without waiting for any hub. Both steps are in the executor's audit log.
+
+Ops's own containers go last in a job: agents after everything else on
+their node, then hubs one at a time, the hub you are using at the very end.
+The page may lose its connection for a moment while that hub restarts; the
+restarted hub finishes the job once its container reports the new image.
+Nodes without an executor (an agent installed as a systemd service, say)
+are still updated by installing the new binary.
+
+### Containers Ops can't update
+
+Some containers can't be updated through the deploy backend: ones started
+outside it (a compose file the OpenMediaVault plugin doesn't manage, or a
+project outside `compose_roots`), and images pinned by digest. The hub
+learns this from the executor's read-only preview, once per container (it
+asks on its own every 15 minutes for containers with an update), and then
+shows the reason instead of a tick box. Recreating such a container under
+the deploy backend gives it a new ID, and Ops asks again.
+
 ## 10. Security findings
 
 The Alerts page lists security findings for every running container,

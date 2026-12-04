@@ -47,6 +47,11 @@ const (
 	CmdStart   = "start_container"
 	CmdStop    = "stop_container"
 	CmdRestart = "restart_container"
+	// CmdSelfUpdate updates one of Ops's own containers (its agent or hub),
+	// which carry the update's own connection: the executor pulls, answers,
+	// then recreates the container on its own, checks that it starts and
+	// rolls it back by itself if it doesn't.
+	CmdSelfUpdate = "self_update"
 )
 
 // controlVerb is the docker container verb for each control command.
@@ -104,6 +109,10 @@ type Result struct {
 	// because Docker no longer has it; Note says so in words.
 	NoRollback bool   `json:"no_rollback,omitempty"`
 	Note       string `json:"note,omitempty"`
+	// Unmanaged is set when the refusal is about the container itself
+	// (the deploy backend doesn't manage it), so asking again won't help
+	// until it is recreated differently.
+	Unmanaged bool `json:"unmanaged,omitempty"`
 	// Report is host_report's answer.
 	Report *hostreport.Report `json:"report,omitempty"`
 }
@@ -118,11 +127,19 @@ var (
 
 // Refusal is a command the executor will not run; it is logged and
 // answered with status "refused".
-type Refusal struct{ Reason string }
+type Refusal struct {
+	Reason    string
+	Unmanaged bool // the deploy backend doesn't manage this container
+}
 
 func (r *Refusal) Error() string { return r.Reason }
 
-func refuse(format string, a ...any) error { return &Refusal{fmt.Sprintf(format, a...)} }
+func refuse(format string, a ...any) error { return &Refusal{Reason: fmt.Sprintf(format, a...)} }
+
+// unmanaged refuses a container the deploy backend can't update.
+func unmanaged(format string, a ...any) error {
+	return &Refusal{Reason: fmt.Sprintf(format, a...), Unmanaged: true}
+}
 
 // Open checks the envelope's signature and decodes the payload. It does not
 // check node, time, nonce or term; Executor does that with its state.
@@ -193,7 +210,7 @@ func (p *Payload) validate() error {
 		if p.Action != "pull" && p.Action != "up" {
 			return refuse("preview needs action pull or up")
 		}
-	case CmdPull, CmdRedeploy, CmdRollback, CmdStart, CmdStop, CmdRestart:
+	case CmdPull, CmdRedeploy, CmdRollback, CmdStart, CmdStop, CmdRestart, CmdSelfUpdate:
 		if p.Action != "" {
 			return refuse("%s takes no action", p.Command)
 		}

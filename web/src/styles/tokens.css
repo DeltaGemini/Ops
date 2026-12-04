@@ -37,6 +37,9 @@
   /* Tiles and controls. */
   --ops-tile-radius: var(--ops-radius-md);
   --ops-control-radius: var(--ops-radius-sm);
+  /* Code and command output blocks, and dialogs on narrow screens. */
+  --ops-code-radius: var(--ops-radius-sm);
+  --ops-dialog-radius-narrow: var(--ops-radius-md);
   --ops-chart-radius: 6px;
   /* Group frames: a theme can draw a coloured bar along the top and left
      edges, joined by a rounded outer corner. Off by default. */
@@ -262,6 +265,8 @@
   --ops-radius-lg: 28px;
   --ops-tile-radius: 4px 20px 20px 4px;
   --ops-control-radius: 999px;
+  --ops-code-radius: 4px 14px 14px 4px;
+  --ops-dialog-radius-narrow: 18px;
   --ops-chart-radius: 2px 14px 14px 2px;
   --ops-group-radius: 34px 0 0 0;
   /* The section title is the top bar of the frame: a filled head joined to

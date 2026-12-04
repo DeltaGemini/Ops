@@ -125,7 +125,8 @@ type Executor struct {
 	ContainerControl bool
 	Now              func() time.Time
 
-	run sync.Mutex
+	run  sync.Mutex
+	self sync.WaitGroup
 }
 
 var reTagPart = regexp.MustCompile(`[^a-z0-9._-]+`)
@@ -245,7 +246,7 @@ func outcome(res Result, out string, err error) Result {
 	if err != nil {
 		var r *Refusal
 		if errors.As(err, &r) {
-			res.Status = "refused"
+			res.Status, res.Unmanaged = "refused", r.Unmanaged
 		} else {
 			res.Status = "failed"
 		}
@@ -279,43 +280,28 @@ func (e *Executor) dispatch(ctx context.Context, p *Payload) Result {
 		return outcome(res, "", err)
 
 	case CmdPull:
-		out, err := b.Pull(ctx, t)
-		if err != nil {
-			return outcome(res, out, err)
+		return e.pull(ctx, t, res)
+
+	case CmdSelfUpdate:
+		if !isSelfImage(t.ImageRef) {
+			return outcome(res, "", refuse("self_update is only for Ops's own agent and hub; %s runs %s", t.Container, t.ImageRef))
 		}
 		if strings.Contains(t.ImageRef, "@") {
-			return outcome(res, out, nil) // pinned by digest: nothing to keep
+			return outcome(res, "", unmanaged("%s is pinned by digest; change it in your deploy tool", t.Container))
 		}
-		after, err := b.ImageID(ctx, t.ImageRef)
-		if err != nil {
-			return outcome(res, out, err)
+		res = e.pull(ctx, t, res)
+		if res.Status != "done" || res.ImageAfter == "" || res.ImageAfter == t.ImageID {
+			return res
 		}
-		res.ImageAfter = after
-		if after != t.ImageID {
-			has, err := b.HasImage(ctx, t.ImageID)
-			if err != nil {
-				return outcome(res, out, fmt.Errorf("pulled, but couldn't check the previous image: %w", err))
-			}
-			if !has {
-				// Nothing left to keep (the preview said so). Forget any
-				// older point: it would go back further than the person thinks.
-				if err := e.State.ClearRollback(t.Container); err != nil {
-					return outcome(res, out, err)
-				}
-				res.NoRollback, res.Note = true, noRollbackNote
-				return outcome(res, out, nil)
-			}
-			// Keep the image the container runs now, for rollback.
-			tag := RollbackTag(t.Container)
-			if err := b.Tag(ctx, t.ImageID, tag); err != nil {
-				return outcome(res, out, fmt.Errorf("pulled, but couldn't keep the previous image: %w", err))
-			}
-			rp := RollbackPoint{ImageRef: t.ImageRef, ImageID: t.ImageID, Tag: tag, SavedAt: float64(e.now().Unix())}
-			if err := e.State.SetRollback(t.Container, rp); err != nil {
-				return outcome(res, out, fmt.Errorf("pulled, but couldn't record the rollback point: %w", err))
-			}
+		if res.NoRollback {
+			return outcome(res, res.Output, refuse("pulled, but the image %s runs is gone, so there would be nothing to roll back to; recreate it in your deploy tool", t.Container))
 		}
-		return outcome(res, out, nil)
+		// The answer has to reach the hub before the agent (or the hub)
+		// goes away, so the container is recreated after this returns.
+		e.self.Add(1)
+		go e.finishSelf(p, t, res.ImageAfter)
+		res.Note = "Pulled. The executor now recreates " + t.Container + " by itself, checks that it starts, and rolls it back if it doesn't."
+		return res
 
 	case CmdRedeploy:
 		out, err := b.Up(ctx, t)
@@ -356,6 +342,136 @@ func (e *Executor) dispatch(ctx context.Context, p *Payload) Result {
 	}
 	return outcome(res, "", refuse("command %q is not allowed", p.Command))
 }
+
+// pull pulls a container's image and keeps the image it runs now for a
+// rollback.
+func (e *Executor) pull(ctx context.Context, t Target, res Result) Result {
+	b := e.Backend
+	out, err := b.Pull(ctx, t)
+	if err != nil {
+		return outcome(res, out, err)
+	}
+	if strings.Contains(t.ImageRef, "@") {
+		return outcome(res, out, nil) // pinned by digest: nothing to keep
+	}
+	after, err := b.ImageID(ctx, t.ImageRef)
+	if err != nil {
+		return outcome(res, out, err)
+	}
+	res.ImageAfter = after
+	if after != t.ImageID {
+		has, err := b.HasImage(ctx, t.ImageID)
+		if err != nil {
+			return outcome(res, out, fmt.Errorf("pulled, but couldn't check the previous image: %w", err))
+		}
+		if !has {
+			// Nothing left to keep (the preview said so). Forget any
+			// older point: it would go back further than the person thinks.
+			if err := e.State.ClearRollback(t.Container); err != nil {
+				return outcome(res, out, err)
+			}
+			res.NoRollback, res.Note = true, noRollbackNote
+			return outcome(res, out, nil)
+		}
+		// Keep the image the container runs now, for rollback.
+		tag := RollbackTag(t.Container)
+		if err := b.Tag(ctx, t.ImageID, tag); err != nil {
+			return outcome(res, out, fmt.Errorf("pulled, but couldn't keep the previous image: %w", err))
+		}
+		rp := RollbackPoint{ImageRef: t.ImageRef, ImageID: t.ImageID, Tag: tag, SavedAt: float64(e.now().Unix())}
+		if err := e.State.SetRollback(t.Container, rp); err != nil {
+			return outcome(res, out, fmt.Errorf("pulled, but couldn't record the rollback point: %w", err))
+		}
+	}
+	return outcome(res, out, nil)
+}
+
+// Self updates: how long after answering the executor waits before it
+// recreates the container, and how long the new one has to come up.
+var (
+	SelfDelay = 3 * time.Second
+	SelfWait  = 3 * time.Minute
+	selfPoll  = 3 * time.Second
+)
+
+// finishSelf recreates one of Ops's own containers after self_update has
+// answered, waits for it to run (and pass its health check, if it has
+// one), and rolls it back to the kept image if it doesn't. Every step goes
+// to the audit log. It holds the run lock, so other commands wait.
+func (e *Executor) finishSelf(p *Payload, t Target, want string) {
+	defer e.self.Done()
+	time.Sleep(SelfDelay)
+	e.run.Lock()
+	defer e.run.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), CommandTimeout)
+	defer cancel()
+	entry := Entry{ID: p.ID, Hub: p.Hub, Term: p.Term, Command: CmdSelfUpdate, Container: t.Container, Stack: t.Stack, Service: t.Service,
+		Before: t.ImageID, After: want}
+	out, err := e.Backend.Up(ctx, t)
+	if err == nil {
+		err = e.waitHealthy(ctx, t.Container)
+	}
+	if err == nil {
+		entry.Status, entry.Note, entry.Output = "done", "recreated with the new image and running", out
+		e.audit(entry)
+		return
+	}
+	// Roll back to the image it ran before.
+	reason := err.Error()
+	rp, ok := e.State.GetRollback(t.Container)
+	if !ok || rp.ImageID != t.ImageID {
+		entry.Status, entry.Error, entry.Output = "failed", reason+"; no kept image to roll back to", out
+		e.audit(entry)
+		return
+	}
+	if terr := e.Backend.Tag(ctx, rp.ImageID, t.ImageRef); terr != nil {
+		entry.Status, entry.Error = "failed", reason+"; rollback failed: "+terr.Error()
+		e.audit(entry)
+		return
+	}
+	out2, uerr := e.Backend.Up(ctx, t)
+	if uerr == nil {
+		uerr = e.waitHealthy(ctx, t.Container)
+	}
+	entry.Output = out + "\n" + out2
+	if uerr != nil {
+		entry.Status, entry.Error = "failed", reason+"; rollback didn't start either: "+uerr.Error()
+	} else {
+		entry.Status, entry.Error, entry.Note, entry.After = "failed", reason, "rolled back to the previous image", rp.ImageID
+	}
+	e.audit(entry)
+}
+
+// waitHealthy waits until a container runs and its health check (if any)
+// passes.
+func (e *Executor) waitHealthy(ctx context.Context, container string) error {
+	deadline := time.Now().Add(SelfWait)
+	last := "not seen"
+	for {
+		state, health, err := e.Backend.Health(ctx, container)
+		if err == nil {
+			last = state
+			if health != "" {
+				last += " (" + health + ")"
+			}
+			if state == "running" && (health == "" || health == "healthy") {
+				return nil
+			}
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%s didn't start within %s: %s", container, SelfWait, last)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(selfPoll):
+		}
+	}
+}
+
+// WaitSelf waits for self updates still running in the background (tests,
+// and a clean shutdown).
+func (e *Executor) WaitSelf() { e.self.Wait() }
 
 // isSelfImage says whether an image reference is Ops's own agent or hub.
 func isSelfImage(ref string) bool {

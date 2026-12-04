@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import { ago, clock, duration } from "../format";
 import { POLICY_HELP, POLICY_NAMES } from "../jobs";
@@ -59,6 +59,7 @@ function scheduleText(r: UpdatesResponse, standby: boolean): string {
 interface Selection {
   selected: Set<string>;
   toggle: (key: string) => void;
+  setMany: (keys: string[], on: boolean) => void;
 }
 
 /** Changes a container's update policy; absent on a standby. */
@@ -121,17 +122,17 @@ function Row({
     <tr data-status={u.status}>
       <td>
         <span className="updates-name">
-          {selection && (
+          {selection && !u.blocked && (
             <input
               type="checkbox"
               className="updates-select"
               aria-label={`Update ${u.container} on ${u.node}`}
-              title={u.blocked ?? `Update ${u.container}`}
+              title={`Update ${u.container}`}
               checked={selection.selected.has(u.key)}
-              disabled={!!u.blocked}
               onChange={() => selection.toggle(u.key)}
             />
           )}
+          {selection && u.blocked && <span className="updates-select updates-select-none" aria-hidden="true" />}
           <AppIcon icon={u.icon ?? null} label={u.container} small />
           <span>
             <strong>{u.container}</strong>
@@ -172,6 +173,29 @@ function Row({
   );
 }
 
+/** A tick box for every container in a section that can be updated now. */
+function SelectAll({ items, selection }: { items: UpdateItem[]; selection: Selection }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const keys = items.filter((u) => !u.blocked).map((u) => u.key);
+  const ticked = keys.filter((k) => selection.selected.has(k)).length;
+  const all = keys.length > 0 && ticked === keys.length;
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = ticked > 0 && !all;
+  }, [ticked, all]);
+  if (!keys.length) return null;
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      className="updates-select-all"
+      aria-label={all ? "Clear all in this section" : "Select all that can be updated"}
+      title={all ? "Clear all in this section" : "Select all that can be updated"}
+      checked={all}
+      onChange={() => selection.setMany(keys, !all)}
+    />
+  );
+}
+
 function Section({
   title,
   items,
@@ -202,7 +226,12 @@ function Section({
           <table className="table updates-table">
             <thead>
               <tr>
-                <th>Container</th>
+                <th>
+                  <span className="updates-th-select">
+                    {selection && <SelectAll items={items} selection={selection} />}
+                    Container
+                  </span>
+                </th>
                 <th>Image</th>
                 <th>Status</th>
                 <th>Policy</th>
@@ -253,6 +282,15 @@ export function UpdatesPage({ data }: Props) {
             const next = new Set(s);
             if (next.has(key)) next.delete(key);
             else next.add(key);
+            return next;
+          }),
+        setMany: (keys, on) =>
+          setSelected((s) => {
+            const next = new Set(s);
+            for (const k of keys) {
+              if (on) next.add(k);
+              else next.delete(k);
+            }
             return next;
           }),
       }
@@ -534,6 +572,13 @@ function PreviewDialog({
                   Stack <strong>{i.stack}</strong>, service <strong>{i.service}</strong>
                 </p>
                 <pre className="job-output">{`${i.pull}\n${i.up}`}</pre>
+                {i.self_update && (
+                  <p className="banner">
+                    This is part of Ops. The executor pulls the new image, answers, then recreates the container by
+                    itself and waits up to 3 minutes for it to start; if it doesn't, the executor puts the previous
+                    image back on its own. It goes last, and this page may lose its connection for a moment.
+                  </p>
+                )}
                 {i.no_rollback && (
                   <p className="banner" data-tone="warning">
                     {i.note ?? "Rollback won't be possible for this container."}

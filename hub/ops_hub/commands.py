@@ -28,6 +28,7 @@ import base64
 import json
 import logging
 import secrets
+import socket
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -64,11 +65,42 @@ def public_key_b64(key: Ed25519PrivateKey) -> str:
     return base64.b64encode(raw).decode("ascii")
 
 
-# Ops's own images. Recreating them from Ops would cut the very connection
-# (agent) or process (hub) the update runs through, so they are updated in
-# the deploy backend instead.
+# Ops's own images. Recreating them cuts the very connection (agent) or
+# process (hub) an update runs through, so the executor does it with
+# self_update: it answers first, then recreates the container by itself,
+# checks that it starts and rolls it back if it doesn't. They are updated
+# only when the owner asks, never by an automatic policy.
 SELF_IMAGES = ("ops-agent", "ops-hub")
-SELF_REASON = "Ops can't update its own agent or hub; update it in your deploy backend"
+SELF_REASON = "Ops updates its own agent and hub only when you ask, never automatically"
+SELF_ROLLBACK_REASON = ("Ops's own agent and hub are rolled back by the executor itself when a new image doesn't "
+                        "start; to go back by hand, use your deploy backend")
+SELF_OLD_EXECUTOR = "the executor on this node is too old to update Ops itself; install executor 0.14 or later"
+# Containers the deploy backend can't update (not managed by it, pinned by
+# digest), as the executor said in a preview: key -> {id, reason}. Kept
+# until the container is recreated (its ID changes).
+UNMANAGED_SETTING = "update_unmanaged"
+DIGEST_REASON = "It's pinned by digest in your deploy backend, so updating can't move it"
+# Markers of the same refusals from executors before 0.14, which don't say
+# "unmanaged" in their answer.
+_UNMANAGED_TEXT = ("not managed by OpenMediaVault", "was not started by docker compose", "compose_roots")
+# How often the hub asks executors (read-only previews) whether containers
+# with an update can be updated at all.
+PROBE_EVERY = 900.0
+
+
+def _key(node: str, name: str) -> str:
+    return f"container:{node}/{name}"
+
+
+def is_unmanaged(result: dict[str, Any]) -> bool:
+    if result.get("status") != "refused":
+        return False
+    return bool(result.get("unmanaged")) or any(t in str(result.get("error")) for t in _UNMANAGED_TEXT)
+
+
+# How long the hub waits for its own agent or hub to come back on the new
+# image (the executor waits 3 minutes before it rolls back).
+SELF_WAIT = 300.0
 
 
 # Container control: start, stop and restart.
@@ -163,9 +195,28 @@ class CommandBus:
 
     def why_not(self, node: str, container: dict[str, Any] | None) -> str | None:
         """Why this container can't be updated from Ops now, or None."""
-        if container is not None and is_self_image(container.get("image")):
-            return SELF_REASON
+        c = container or {}
+        if "@sha256:" in str(c.get("image")):
+            return DIGEST_REASON
+        known = (self.state.db.get_setting(UNMANAGED_SETTING) or {}).get(c.get("key"))
+        if known and c.get("id") and known.get("id") == c.get("id"):
+            return known.get("reason")
         return self.can_send(node)
+
+    def remember_unmanaged(self, node: str, name: str, result: dict[str, Any]) -> None:
+        """Note a container the executor said it can't update, so the
+        Updates page stops offering it."""
+        if not is_unmanaged(result):
+            return
+        c = container_state(self.state, node, name)
+        if c is None or not c.get("id"):
+            return
+        known = self.state.db.get_setting(UNMANAGED_SETTING) or {}
+        known[_key(node, name)] = {"id": c["id"], "reason": str(result.get("error") or "")[:500]}
+        # Forget containers that no longer exist.
+        live = {_key(n.name, x.get("name", "")) for n in self.state.db.list_nodes()
+                for x in (n.snapshot or {}).get("containers") or []}
+        self.state.db.set_setting(UNMANAGED_SETTING, {k: v for k, v in known.items() if k in live})
 
     def can_send(self, node: str) -> str | None:
         """Why a command can't go to this node now, or None."""
@@ -246,9 +297,12 @@ class Jobs:
                 return {"key": key, "ok": False, "error": "not a container"}
             node, name = parts
             out: dict[str, Any] = {"key": key, "node": node, "container": name, "ok": False}
+            if is_self_image((container_state(self.state, node, name) or {}).get("image")):
+                out["self_update"] = True
             try:
                 for action in ("pull", "up"):
                     r = await self.bus.send(node, "preview", name, action, timeout=PREVIEW_TIMEOUT)
+                    self.bus.remember_unmanaged(node, name, r)
                     if r.get("status") != "done":
                         out["error"] = r.get("error") or "preview failed"
                         return out
@@ -305,9 +359,17 @@ class Jobs:
         return job
 
     async def _run(self, job: dict[str, Any]) -> None:
+        # Ops's own containers go last: agents last on each node, then hubs
+        # one at a time, this hub's own container at the very end (the
+        # update restarts the process running this job).
+        hubs = [i for i in job["items"] if self._is_hub(i)]
+        hubs.sort(key=lambda i: self._is_this_hub(i))
         by_node: dict[str, list[dict[str, Any]]] = {}
         for item in job["items"]:
-            by_node.setdefault(item["node"], []).append(item)
+            if item not in hubs:
+                by_node.setdefault(item["node"], []).append(item)
+        for items in by_node.values():
+            items.sort(key=lambda i: self._is_self(i))
 
         async def node_run(items: list[dict[str, Any]]) -> None:
             for item in items:
@@ -321,6 +383,26 @@ class Jobs:
                 self.state.db.save_job(job)
 
         await asyncio.gather(*(node_run(items) for items in by_node.values()))
+        await node_run(hubs)
+        await self._finish(job)
+
+    def _image(self, item: dict[str, Any]) -> str | None:
+        return (container_state(self.state, item["node"], item["container"]) or {}).get("image")
+
+    def _is_self(self, item: dict[str, Any]) -> bool:
+        return is_self_image(self._image(item))
+
+    def _is_hub(self, item: dict[str, Any]) -> bool:
+        return self._is_self(item) and "ops-hub" in str(self._image(item)).split("@", 1)[0].rsplit("/", 1)[-1]
+
+    def _is_this_hub(self, item: dict[str, Any]) -> bool:
+        """Whether this item is the container this hub runs in (Docker sets
+        a container's hostname to the start of its ID)."""
+        c = container_state(self.state, item["node"], item["container"]) or {}
+        host = socket.gethostname()
+        return bool(c.get("id")) and len(host) >= 12 and str(c["id"]).startswith(host)
+
+    async def _finish(self, job: dict[str, Any]) -> None:
         statuses = {i["status"] for i in job["items"]} - {"skipped"}
         if not statuses:
             job["status"] = "skipped"
@@ -352,6 +434,9 @@ class Jobs:
         node, name = item["node"], item["container"]
         item["status"] = "running"
         self.state.db.save_job(job)
+        if job["kind"] == "update" and self._is_self(item):
+            await self._self_item(job, item)
+            return
         if job["kind"] in CONTROL_KINDS:
             commands = [f"{job['kind']}_container"]
         elif job["kind"] == "update":
@@ -366,6 +451,7 @@ class Jobs:
                 result = {"status": "failed", "error": str(exc)}
             item["steps"].append(_step(command, result))
             self.state.db.save_job(job)
+            self.bus.remember_unmanaged(node, name, result)
             if result.get("status") != "done":
                 item["status"] = result.get("status", "failed") if result.get("status") == "refused" else "failed"
                 return
@@ -381,6 +467,99 @@ class Jobs:
         pull = next((s for s in item["steps"] if s["command"] == "pull_image"), None)
         changed = pull is not None and pull.get("image_before") != pull.get("image_after")
         item["status"] = ("done" if changed or job["kind"] != "update" else "unchanged") if healthy else "unhealthy"
+
+    async def _self_item(self, job: dict[str, Any], item: dict[str, Any]) -> None:
+        """Update one of Ops's own containers with self_update."""
+        node, name = item["node"], item["container"]
+        this_hub = self._is_this_hub(item)
+        try:
+            result = await self.bus.send(node, "self_update", name)
+        except CommandError as exc:
+            result = {"status": "failed", "error": str(exc)}
+        if result.get("status") == "refused" and "not allowed" in str(result.get("error")):
+            result["error"] = SELF_OLD_EXECUTOR
+        step = _step("self_update", result)
+        item["steps"].append(step)
+        if result.get("status") != "done":
+            item["status"] = "refused" if result.get("status") == "refused" else "failed"
+            return
+        before, after = step.get("image_before"), step.get("image_after")
+        if not after or after == before:
+            item["status"] = "unchanged"
+            return
+        item["status"], item["want_image"] = "checking", after
+        if this_hub:
+            # This process is about to be replaced; the next one finishes
+            # the job (see resume).
+            item["self_restart"] = True
+        self.state.db.save_job(job)
+        await self._self_check(job, item, time.monotonic() + SELF_WAIT)
+
+    async def _self_check(self, job: dict[str, Any], item: dict[str, Any], deadline: float) -> None:
+        """Wait for one of Ops's own containers to run the new image."""
+        node, name, want = item["node"], item["container"], item.get("want_image")
+        before = next((s.get("image_before") for s in item["steps"] if s["command"] == "self_update"), None)
+        seen = None
+        while time.monotonic() < deadline:
+            c = container_state(self.state, node, name)
+            if c is not None and node in self.state.connections:
+                seen = c
+                status = str(c.get("status") or "").lower()
+                if (c.get("image_id") == want and c.get("state") == "running"
+                        and "unhealthy" not in status and "starting" not in status):
+                    item["steps"].append({"command": "health", "status": "done", "error": None, "at": time.time()})
+                    item["status"] = "done"
+                    return
+            await asyncio.sleep(HEALTH_POLL)
+        if seen is not None and seen.get("image_id") == before and seen.get("state") == "running":
+            detail = f"the new image didn't start, so the executor put {name} back on the previous one"
+        elif seen is None:
+            detail = f"{name} hasn't reported back from {node}"
+        else:
+            detail = f"{name} is {seen.get('state')} ({seen.get('status')})"
+        item["steps"].append({"command": "health", "status": "failed", "error": detail, "at": time.time()})
+        item["status"] = "unhealthy"
+
+    async def probe(self) -> None:
+        """Every so often, ask the executors (a read-only preview) whether
+        each container with an update can be updated at all, once per
+        container, so the Updates page only offers ones that can."""
+        from .dashboard import build_nodes
+
+        asked: dict[str, str] = {}  # key -> container ID already asked about
+        while True:
+            await asyncio.sleep(60)
+            try:
+                for n in build_nodes(self.state, with_widgets=False):
+                    for c in n["containers"]:
+                        if (c.get("update") or {}).get("status") != "update" or not c.get("id"):
+                            continue
+                        if asked.get(c["key"]) == c["id"] or self.bus.why_not(n["name"], c):
+                            continue
+                        try:
+                            r = await self.bus.send(n["name"], "preview", c["name"], "pull", timeout=PREVIEW_TIMEOUT)
+                        except CommandError:
+                            continue
+                        asked[c["key"]] = c["id"]
+                        self.bus.remember_unmanaged(n["name"], c["name"], r)
+            except Exception:  # noqa: BLE001 - keep probing later
+                log.exception("checking which containers can be updated failed")
+            await asyncio.sleep(PROBE_EVERY)
+
+    async def resume(self) -> None:
+        """Finish jobs whose last step restarted this hub: wait for its own
+        container to report the new image, then close the job."""
+        for job in self.state.db.list_jobs(limit=20):
+            if job.get("status") != "running":
+                continue
+            item = next((i for i in job["items"] if i.get("self_restart") and i.get("status") == "checking"), None)
+            if item is None:
+                continue
+            item.pop("self_restart", None)
+            log.info("finishing update job %s after this hub's restart", job["id"])
+            await self._self_check(job, item, time.monotonic() + SELF_WAIT)
+            self.state.db.save_job(job)
+            await self._finish(job)
 
     async def _stopped(self, node: str, name: str) -> tuple[bool, str | None]:
         """Wait until the agent reports the container no longer running."""
@@ -427,6 +606,6 @@ def setup(state: Any) -> None:
     key = load_signing_key(state.settings.data_dir / KEY_FILE)
     state.commands = CommandBus(state, key)
     state.jobs = Jobs(state, state.commands)
-    stale = state.db.interrupt_jobs()
+    stale = state.db.interrupt_jobs(keep_self_restart=True)
     if stale:
         log.warning("%d update job(s) were cut short by a restart", stale)

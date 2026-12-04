@@ -163,6 +163,8 @@ export interface PreviewItem {
   error?: string | null;
   no_rollback?: boolean;
   note?: string | null;
+  /** One of Ops's own containers: the executor recreates it itself. */
+  self_update?: boolean;
 }
 
 export interface JobStep {
@@ -174,6 +176,7 @@ export interface JobStep {
     | "start_container"
     | "stop_container"
     | "restart_container"
+    | "self_update"
     | "stopped";
   status: "done" | "refused" | "failed";
   error?: string | null;
@@ -188,6 +191,7 @@ export interface JobStep {
 export type JobItemStatus =
   | "waiting"
   | "running"
+  | "checking"
   | "done"
   | "unchanged"
   | "unhealthy"
