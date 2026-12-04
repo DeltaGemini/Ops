@@ -202,8 +202,11 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   elsewhere; a standby hub needs the same file.
 - **Secrets read:** the admin password (`OPS_ADMIN_PASSWORD_FILE`), the ntfy
   access token if any (`OPS_NTFY_TOKEN_FILE`, read for each alert, never
-  logged), the widget secrets key (`OPS_SECRET_KEY_FILE`) and, on a
-  standby, its peer key (`OPS_PEER_KEY_FILE`).
+  logged), the widget secrets key (`OPS_SECRET_KEY_FILE`), the Tailscale
+  OAuth client secret if any (`OPS_TAILSCALE_CLIENT_SECRET_FILE`, read for
+  each check, never logged or stored; the device list it returns is kept as
+  a setting and copied to the standby) and, on a standby, its peer key
+  (`OPS_PEER_KEY_FILE`).
 - **Setup copies (primary → standby):** the primary serves two endpoints on
   its agent endpoint to hubs registered with `ops-hub add-peer`, each with
   its own key, at most one request per peer and endpoint every 5 s:
@@ -417,6 +420,7 @@ program into a volume the worker mounts read-only at `/scanner`.
 | Hub | each discovered service's address on your network | service widgets (reachability, and stats once credentials are set) |
 | Hub | your ntfy server (`OPS_NTFY_URL`), if configured | alerts |
 | Hub in control (the primary, or the standby after a takeover) | the registry of each image in use (for example `registry-1.docker.io` and `auth.docker.io`, `ghcr.io`, `lscr.io`, `quay.io`) and the CDN hosts they redirect to | image update checks: anonymous, read-only, every 6 hours by default and on Check now |
+| Hub in control | `api.tailscale.com`, only if `OPS_TAILSCALE_CLIENT_ID` is set | Tailscale device checks every 4 hours: an OAuth token (client credentials), then the device list. The OAuth client should have only the devices read scope; Ops never changes anything in your tailnet |
 | Either hub | `api.github.com` | release notes, only when you open them on the Updates page; anonymous, cached for an hour |
 | Standby hub | the primary's agent endpoint (`OPS_PRIMARY_URL`) | copy the setup (TLS, pinned); while in control after a takeover, send its setup and update history there instead |
 | Web UI | the hub it was loaded from | API calls |
@@ -429,7 +433,8 @@ program into a volume the worker mounts read-only at `/scanner`.
   of it off in code, ignores the `OTEL_*` / `FASTAPI_OTEL_*` environment
   variables, and installs no exporter.
 - No phoning home. The only update checks are the image registry checks
-  and the on-request release notes listed above; Ops never checks for
+  and the on-request release notes listed above (plus the optional Tailscale
+  device check, which talks only to Tailscale's API with your own client); Ops never checks for
   updates to itself on any other server.
 - No data leaves your network except the outbound calls listed in the table above.
   The hub itself never contacts the icon CDN; only browsers showing the

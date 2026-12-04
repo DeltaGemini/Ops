@@ -6,6 +6,7 @@ import type {
   Dashboard,
   Finding,
   HostReportStatus,
+  TailscaleStatus,
   HubInfo,
   Layout,
   NodePrefs,
@@ -68,7 +69,7 @@ export const api = {
       policy,
     }),
   findings: () =>
-    request<{ summary: SecuritySummary; items: Finding[]; scanner: ScannerStatus | null; hosts?: HostReportStatus[] }>(
+    request<{ summary: SecuritySummary; items: Finding[]; scanner: ScannerStatus | null; hosts?: HostReportStatus[]; tailscale?: TailscaleStatus | null }>(
       "GET",
       "/security/findings",
     ),

@@ -11,6 +11,7 @@
     ops-hub rotate-peer-key NAME
     ops-hub remove-peer NAME
     ops-hub add-worker NAME      (let a scanner worker ask for images to scan)
+    ops-hub tailscale-check      (list the tailnet's devices with the OAuth client; stores nothing)
     ops-hub rotate-worker-key NAME
     ops-hub remove-worker NAME
 
@@ -227,6 +228,34 @@ def cmd_remove_worker(settings: Settings, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_tailscale_check(settings: Settings, args: argparse.Namespace) -> int:
+    from . import tailscale
+
+    if not settings.tailscale_client_id or not settings.tailscale_secret_file:
+        print("Set OPS_TAILSCALE_CLIENT_ID and OPS_TAILSCALE_CLIENT_SECRET_FILE first.", file=sys.stderr)
+        return 2
+    try:
+        secret = settings.tailscale_secret_file.read_text().strip()
+        devices = tailscale.fetch(settings.tailscale_client_id, secret, settings.tailscale_tailnet)
+    except OSError as exc:
+        print(f"Can't read the client secret file: {exc.strerror or exc}", file=sys.stderr)
+        return 1
+    except tailscale.TailscaleError as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        return 1
+    print(f"ok: {len(devices)} device(s)")
+    for d in devices:
+        if d["key_expiry_disabled"]:
+            expiry = "key expiry disabled"
+        elif d["expires"]:
+            expiry = "key expires " + time.strftime("%Y-%m-%d", time.localtime(d["expires"]))
+        else:
+            expiry = "no expiry reported"
+        extra = " (update available)" if d["update_available"] else ""
+        print(f"  {d['name'] or d['hostname']}: {d['os']} {d['client_version']}{extra}, {expiry}")
+    return 0
+
+
 def cmd_fingerprint(settings: Settings, args: argparse.Namespace) -> int:
     cert, _ = ensure_certificate(settings.data_dir)
     print(fingerprint(cert))
@@ -340,6 +369,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("name")
     p = sub.add_parser("remove-worker", help="stop a scanner worker asking for images to scan")
     p.add_argument("name")
+    sub.add_parser("tailscale-check", help="check the Tailscale OAuth client: list devices and key expiry; stores nothing")
     args = parser.parse_args(argv)
 
     try:
@@ -363,5 +393,6 @@ def main(argv: list[str] | None = None) -> int:
         "add-worker": cmd_add_worker,
         "rotate-worker-key": cmd_rotate_worker_key,
         "remove-worker": cmd_remove_worker,
+        "tailscale-check": cmd_tailscale_check,
     }
     return handlers[args.command](settings, args)

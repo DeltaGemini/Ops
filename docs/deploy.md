@@ -689,6 +689,47 @@ Some networks watch for port scans; the scan comes from the worker's own
 address, once a day per node. If a node's firewall logs dropped packets, a
 scan adds a burst of those entries.
 
+### Tailscale devices (optional)
+
+If your nodes use Tailscale, the hub in control can list the tailnet's
+devices every 4 hours and warn before a device's key expires: when it does,
+the device drops off the tailnet until someone logs it in again, which is
+awkward for a server you reach over Tailscale.
+
+1. In the Tailscale admin console, under **Settings → OAuth clients**,
+   generate a client with only the **Devices: Read** scope (core devices,
+   read). Ops needs nothing else and never changes your tailnet.
+2. Put the client secret in a file on **both hubs** (mode 0600, readable by
+   the hub's user), next to the other secret files, and mount it into the
+   container.
+3. Set on both hubs:
+
+   ```bash
+   OPS_TAILSCALE_CLIENT_ID=CHANGE_ME
+   OPS_TAILSCALE_CLIENT_SECRET_FILE=/run/secrets/tailscale-client-secret
+   ```
+
+4. Check it:
+
+   ```bash
+   docker exec ops-hub ops-hub tailscale-check
+   ```
+
+   It lists each device with its client version and key expiry, and
+   stores nothing. The first stored check runs within a minute of the hub
+   starting.
+
+| Finding | When |
+|---|---|
+| Tailscale key expired | a device's key has expired (critical) |
+| Tailscale key expires in N days | within 14 days (medium), within 3 days (high). Devices with key expiry disabled never get this |
+| Tailscale device waiting for approval | it joined but isn't approved (medium) |
+| Tailscale client update available | Tailscale reports a newer client for it (low) |
+| Tailscale device unused for a month | not seen for 30 days (low) |
+
+Devices shared into your tailnet from someone else's are skipped. The
+Alerts page shows when the last check ran, or why it failed.
+
 ## Node management
 
 ```bash
@@ -696,6 +737,7 @@ docker exec ops-hub ops-hub list-nodes
 docker exec ops-hub ops-hub rotate-key node-a   # issue a new key, old one stops working
 docker exec ops-hub ops-hub remove-node node-a
 docker exec ops-hub ops-hub fingerprint
+docker exec ops-hub ops-hub tailscale-check     # test the Tailscale OAuth client
 docker exec ops-hub ops-hub add-peer hub-b          # let a standby check in and copy the setup
 docker exec ops-hub ops-hub rotate-peer-key hub-b
 docker exec ops-hub ops-hub remove-peer hub-b
@@ -734,6 +776,9 @@ Hub:
 | `OPS_UPDATE_INTERVAL` | `21600` | primary only: seconds between image update checks (3600 to 604800), or `0` for Check now only |
 | `OPS_SCAN_WINDOW` | `01-06` | hours (hub local time) when images are rescanned, for example `22-05`; `any` for any time. Images never scanned are scanned at once |
 | `OPS_PORT_SCAN` | `on` | hand the scanner worker a daily port scan of each node's LAN address (inside the scan window); `off` to stop |
+| `OPS_TAILSCALE_CLIENT_ID` | – | Tailscale OAuth client ID (devices read scope), to check the tailnet's devices |
+| `OPS_TAILSCALE_CLIENT_SECRET_FILE` | – | file holding that client's secret |
+| `OPS_TAILSCALE_TAILNET` | `-` | the tailnet to check; `-` means the client's own tailnet |
 
 Agent:
 

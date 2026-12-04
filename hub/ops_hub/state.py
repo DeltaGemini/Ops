@@ -39,6 +39,8 @@ class HubState:
     scans: Any = None
     # Host reports from the executors.
     hostchecks: Any = None
+    # Tailscale device checks.
+    tailscale: Any = None
 
     @classmethod
     def create(cls, settings: Settings, db: Database | None = None) -> "HubState":
@@ -76,6 +78,9 @@ class HubState:
         from .hostcheck import HostChecks
 
         state.hostchecks = HostChecks(state)
+        from .tailscale import TailscaleCheck
+
+        state.tailscale = TailscaleCheck(state)
         return state
 
     @property

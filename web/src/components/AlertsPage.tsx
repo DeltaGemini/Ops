@@ -2,8 +2,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../api";
 import { ago, clock, duration } from "../format";
-import { findingPlace, hostReportText, portScanText, scannerText } from "../security";
-import type { Alert, Dashboard, Finding, HostReportStatus, Outage, ScannerStatus, SecuritySummary } from "../types";
+import { findingPlace, hostReportText, portScanText, scannerText, tailscaleText } from "../security";
+import type { Alert, Dashboard, Finding, HostReportStatus, Outage, ScannerStatus, SecuritySummary, TailscaleStatus } from "../types";
 
 interface Props {
   data: Dashboard;
@@ -289,6 +289,7 @@ function FindingsSection({ data }: { data: Dashboard }) {
     items: Finding[];
     scanner: ScannerStatus | null;
     hosts?: HostReportStatus[];
+    tailscale?: TailscaleStatus | null;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showAccepted, setShowAccepted] = useState(false);
@@ -337,6 +338,7 @@ function FindingsSection({ data }: { data: Dashboard }) {
         {result && <p className="muted small">{scannerText(result.scanner)}</p>}
         {result && portScanText(result.scanner) && <p className="muted small">{portScanText(result.scanner)}</p>}
         {result && <p className="muted small">{hostReportText(result.hosts)}</p>}
+        {result && tailscaleText(result.tailscale) && <p className="muted small">{tailscaleText(result.tailscale)}</p>}
         {error && (
           <p className="banner" data-tone="warning" role="status">
             {error}

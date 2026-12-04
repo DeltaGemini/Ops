@@ -318,8 +318,10 @@ def security_findings(state: HubState = Depends(get_state)) -> dict[str, Any]:
     items = audit.findings(state)
     scanner = state.scans.status() if state.scans is not None else None
     from .hostcheck import status as host_status
+    from .tailscale import status as tailscale_status
 
-    return {"summary": audit.summary(items), "items": items, "scanner": scanner, "hosts": host_status(state.db)}
+    return {"summary": audit.summary(items), "items": items, "scanner": scanner, "hosts": host_status(state.db),
+            "tailscale": tailscale_status(state)}
 
 
 @router.put(

@@ -207,6 +207,15 @@ def findings(state: Any, nodes: list[dict[str, Any]] | None = None) -> list[dict
             f["first_seen"] = seen.get(f["id"])
             f["node_online"] = n["online"]
             out.append(f)
+    from . import tailscale
+
+    for f in tailscale.findings(state.db):
+        a = accepted.get(f["id"])
+        f["accepted"] = a is not None
+        f["accepted_at"] = (a or {}).get("at")
+        f["first_seen"] = seen.get(f["id"])
+        f["node_online"] = True
+        out.append(f)
     order = {s: i for i, s in enumerate(SEVERITIES)}
     out.sort(key=lambda f: (f["accepted"], order[f["severity"]], f["node"], f["container"], f["id"]))
     return out

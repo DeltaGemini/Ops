@@ -472,6 +472,13 @@ export interface HostReportStatus {
   problems: string[];
 }
 
+export interface TailscaleStatus {
+  checked_at: number | null;
+  ok: boolean | null;
+  error: string | null;
+  devices: number;
+}
+
 export interface PortScanStatus {
   node: string;
   address: string;
