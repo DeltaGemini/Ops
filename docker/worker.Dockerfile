@@ -5,7 +5,7 @@
 # The scanner is not in this image. A helper container from the official
 # Trivy image, pinned by digest in your compose file, copies the trivy
 # binary into a shared volume mounted read-only at /scanner (see
-# docs/deploy.md), so you choose the scanner version, never Ops.
+# docs/deploy.md), so the scanner version is the owner's choice.
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
 ARG TARGETOS
 ARG TARGETARCH

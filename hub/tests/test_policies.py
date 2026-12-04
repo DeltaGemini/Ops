@@ -199,7 +199,7 @@ def test_api_policy_refuses_ops_itself(state, admin):
     assert r.status_code == 409
 
 
-def test_scanners_are_never_updated_automatically(state, admin):
+def test_scanners_get_a_warning_not_a_lock(state, admin):
     assert commands.is_scanner_image("ghcr.io/aquasecurity/trivy:0.76.2@sha256:" + "a" * 64)
     assert commands.is_scanner_image("aquasec/trivy:latest")
     assert commands.is_scanner_image("docker.io/anchore/grype")
@@ -211,14 +211,19 @@ def test_scanners_are_never_updated_automatically(state, admin):
                                "state": "exited", "status": "Exited (0)"})
     state.db.set_snapshot("node-a", snap)
     key = "container:node-a/trivy"
-    r = admin.put("/api/v1/updates/policy", json={"key": key, "policy": "auto-all"})
-    assert r.status_code == 409 and "scanner" in r.json()["detail"]
     items = {i["key"]: i for i in admin.get("/api/v1/updates").json()["items"]}
-    assert "scanner" in items[key]["policy_fixed"]
-    # Even a policy set some other way never selects it.
-    policies.set_policy(state.db, key, "auto-all")
-    assert policies.auto_note("auto-all", {"image": "aquasec/trivy:latest"}, {"status": "update"})
-    assert key not in [k for k, _ in policies.candidates(state)]
+    assert items[key]["policy_fixed"] is None and items[key]["policy_warning"] is None
+    r = admin.put("/api/v1/updates/policy", json={"key": key, "policy": "auto-all"})
+    assert r.status_code == 200 and "compromised" in r.json()["policy_warning"]
+    items = {i["key"]: i for i in admin.get("/api/v1/updates").json()["items"]}
+    assert "compromised" in items[key]["policy_warning"]
+    assert policies.auto_note("auto-all", {"image": "aquasec/trivy:latest"}, {"status": "update"}) is None
+
+
+def test_digest_pinned_images_say_why_auto_cant_move_them():
+    note = policies.auto_note("auto-all", {"image": "aquasec/trivy:0.76.2@sha256:" + "a" * 64},
+                              {"status": "update", "tag": "0.76.2"})
+    assert note and "pinned by digest" in note
 
 
 def test_policies_travel_with_the_setup(state, tmp_path):

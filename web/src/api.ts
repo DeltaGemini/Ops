@@ -62,7 +62,7 @@ export const api = {
   rollback: (key: string) => request<UpdateJob>("POST", "/updates/rollback", { key, confirm: true }),
   updateJobs: () => request<{ jobs: UpdateJob[] }>("GET", "/updates/jobs"),
   setPolicy: (key: string, policy: UpdatePolicy) =>
-    request<{ key: string; policy: UpdatePolicy; policy_note: string | null }>("PUT", "/updates/policy", {
+    request<{ key: string; policy: UpdatePolicy; policy_note: string | null; policy_warning?: string | null }>("PUT", "/updates/policy", {
       key,
       policy,
     }),

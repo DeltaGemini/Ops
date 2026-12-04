@@ -1308,6 +1308,11 @@ select {
   color: var(--ops-color-text-muted);
 }
 
+.updates-warning {
+  display: block;
+  color: var(--ops-color-warning);
+}
+
 .updates-policy select {
   width: auto;
   min-width: 9rem;

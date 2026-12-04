@@ -132,8 +132,10 @@ export interface UpdateItem extends ContainerUpdate {
   policy?: UpdatePolicy;
   /** Why the policy won't update it by itself, or null. */
   policy_note?: string | null;
+  /** Shown with an automatic policy on a vulnerability scanner. */
+  policy_warning?: string | null;
   /** Ops's own agent and hub stay manual. */
-  /** Why it must stay manual (Ops itself, or a vulnerability scanner); null when it can change. */
+  /** Why it must stay manual (Ops itself); null when it can change. */
   policy_fixed?: string | null;
 }
 

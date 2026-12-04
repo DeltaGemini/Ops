@@ -480,7 +480,9 @@ Each container on the Updates page has a policy:
 | Auto: all | Updates it whenever its tag has a new image, including `latest` and `stable`. |
 
 An automatic update is the same pull, redeploy and health check as one you
-confirm, and appears under Recent updates marked automatic, with Roll back.
+confirm (the container must be running again; a one-shot helper such as
+`ops-trivy`, which had finished with exit code 0, must finish with exit
+code 0 again), and appears under Recent updates marked automatic, with Roll back.
 It is skipped (and says so) when no rollback copy could be kept. Each new
 image is tried once, so a failed automatic update waits for you. Automatic
 updates follow the tag in the compose file and never change it: moving to a
@@ -519,8 +521,7 @@ Trivy is not part of the Ops image. A small helper container from the
 official Trivy image, pinned by digest in your compose file, copies the
 `trivy` program into a shared volume and exits; the worker runs it from
 there, read-only. So **you** choose the Trivy version, and change it when
-you decide to, without waiting for an Ops release. Ops never updates it for
-you: scanner images can't be given an automatic update policy.
+you decide to, without waiting for an Ops release.
 
 Register the worker on the hub in control and save its key next to the worker:
 
@@ -567,8 +568,19 @@ volumes:
   ops-worker-cache:
 ```
 
-**Changing the Trivy version.** The Updates page lists `ops-trivy` like any
-other container and shows when a newer Trivy release exists. When you
+**Pinned or automatic: your choice.** The example pins Trivy by digest, so
+it only changes when you change it. If you'd rather Trivy update itself,
+make `ops-trivy` follow a tag instead (for example
+`ghcr.io/aquasecurity/trivy:latest`, without `@sha256:…`) and give it an
+automatic update policy on the Updates page. Ops then reruns the helper
+with each new release, and the worker uses it from its next scan. The
+Updates page warns you when you do this: a compromised release, as happened
+with Trivy 0.69.4 to 0.69.6, would be installed without anyone checking it.
+Ops still refuses those known compromised releases, but it can't recognise
+a new one.
+
+**Changing a pinned Trivy version.** The Updates page lists `ops-trivy` like
+any other container and shows when a newer Trivy release exists. When you
 decide to move to it:
 
 1. Read its release notes. Never use the compromised releases 0.69.4,

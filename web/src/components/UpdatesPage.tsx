@@ -70,7 +70,7 @@ function PolicyCell({ u, onPolicy }: { u: UpdateItem; onPolicy?: PolicyChange })
   if (u.policy_fixed)
     return (
       <span className="muted small" title={u.policy_fixed}>
-        Manual ({u.policy_fixed.includes("scanner") ? "scanner" : "Ops itself"})
+        Manual (Ops itself)
       </span>
     );
   return (
@@ -91,6 +91,11 @@ function PolicyCell({ u, onPolicy }: { u: UpdateItem; onPolicy?: PolicyChange })
       ) : (
         <span className="small" title={POLICY_HELP[policy]}>
           {POLICY_NAMES[policy]}
+        </span>
+      )}
+      {u.policy_warning && (
+        <span className="updates-warning small" role="note">
+          {u.policy_warning}
         </span>
       )}
       {u.policy_note && <span className="updates-blocked small">{u.policy_note}</span>}
@@ -263,7 +268,9 @@ export function UpdatesPage({ data }: Props) {
                 ? {
                     ...res,
                     items: res.items.map((i) =>
-                      i.key === u.key ? { ...i, policy: r.policy, policy_note: r.policy_note } : i,
+                      i.key === u.key
+                        ? { ...i, policy: r.policy, policy_note: r.policy_note, policy_warning: r.policy_warning }
+                        : i,
                     ),
                   }
                 : res,

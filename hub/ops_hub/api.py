@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 
 from . import metrics as history
 from .dashboard import build_alerts, build_dashboard, build_nodes, hub_info, saved_layout, update_summary
-from .commands import MAX_ITEMS, policy_fixed, split_key
+from .commands import MAX_ITEMS, policy_fixed, policy_warning, split_key
 from .models import (
     AcceptBody,
     ApplyBody,
@@ -194,6 +194,7 @@ def updates(state: HubState = Depends(get_state)) -> dict[str, Any]:
                     "policy_fixed": policy_fixed(c.get("image")),
                     # Why the policy won't update it by itself, or None.
                     "policy_note": auto_note(policy, c, u),
+                    "policy_warning": policy_warning(c.get("image"), policy),
                     **u,
                 }
             )
@@ -307,7 +308,8 @@ def put_update_policy(body: PolicyBody, state: HubState = Depends(get_state)) ->
     if body.policy != "manual" and fixed:
         raise HTTPException(status.HTTP_409_CONFLICT, fixed)
     set_policy(state.db, body.key, body.policy)
-    return {"key": body.key, "policy": body.policy, "policy_note": auto_note(body.policy, c, c.get("update"))}
+    return {"key": body.key, "policy": body.policy, "policy_note": auto_note(body.policy, c, c.get("update")),
+            "policy_warning": policy_warning(c.get("image"), body.policy)}
 
 
 @router.get("/security/findings", tags=["security"], dependencies=[Depends(require_admin)])

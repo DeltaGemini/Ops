@@ -336,10 +336,11 @@ program into a volume the worker mounts read-only at `/scanner`.
   digest reference only) before it reaches the command line, behind `--`.
   Trivy's update check and telemetry are off
   (`TRIVY_SKIP_VERSION_CHECK`, `TRIVY_DISABLE_TELEMETRY`).
-- **Pinned scanner:** you pin the Trivy release by digest in your compose
-  file and change it yourself. Ops never updates it: the hub refuses an
-  automatic update policy for scanner images (`aquasec/trivy`,
-  `aquasecurity/trivy`, `anchore/grype`). The worker refuses to run, and the
+- **Scanner version:** your choice, in your compose file. Pinned by digest
+  (recommended), it changes only when you change it. Following a tag, it
+  can be given an automatic update policy like any container; the Updates
+  page then warns that each release is installed unchecked (scanner images:
+  `aquasec/trivy`, `aquasecurity/trivy`, `anchore/grype`). The worker refuses to run, and the
   hub refuses results from, the compromised releases 0.69.4, 0.69.5 and
   0.69.6 (CVE-2026-33634). The worker only executes the program in
   `/scanner`, which it cannot write.
