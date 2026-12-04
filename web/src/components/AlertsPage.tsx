@@ -336,7 +336,16 @@ function FindingsSection({ data }: { data: Dashboard }) {
           medium and low ones wait here for review.
           {!canAccept && " Accept findings on the hub in control."}
         </p>
-        {result && <p className="muted small">{scannerText(result.scanner)}</p>}
+        {result && (
+          <p className="muted small">
+            {scannerText(result.scanner)}{" "}
+            {(result.scanner?.scanned ?? 0) > 0 && (
+              <a className="link-button" href="/api/v1/security/vulnerabilities.txt" download>
+                Export vulnerabilities (.txt)
+              </a>
+            )}
+          </p>
+        )}
         {result && portScanText(result.scanner) && <p className="muted small">{portScanText(result.scanner)}</p>}
         {result && <p className="muted small">{hostReportText(result.hosts)}</p>}
         {result && tailscaleText(result.tailscale) && <p className="muted small">{tailscaleText(result.tailscale)}</p>}

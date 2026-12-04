@@ -203,3 +203,30 @@ def test_a_hub_not_in_control_sends_workers_away(make_state):
     scans.add_worker(standby.db, "scanner", WKEY)
     r = _worker_client(standby).post("/worker/v1/poll", json={}, headers={"Authorization": f"Bearer {WKEY}"})
     assert r.status_code == 409
+
+
+def test_vulnerability_report(state, admin):
+    from ops_hub import vulnreport
+
+    _updates(state)
+    _node(state)
+    assert "No image has been scanned yet" in vulnreport.report(state)
+    state.scans.record("scanner", _result(), now=time.time())
+    text = vulnreport.report(state)
+    assert "Image: nginx:1.27 (amd64)" in text and "Used by: web on node-a" in text
+    assert "Found: 1 critical (1 fixable), 2 high, 1 medium, 0 low, 0 unknown" in text
+    assert "CVE-2026-0000  CRITICAL  openssl 3.0.1 (fixed in 3.0.2)" in text
+    assert "CVE-2026-0100  HIGH  zlib 1.2 (no fix yet)" in text and "https://example.com/x" in text
+    assert "CVE-2026-9999" not in text  # medium ones are counted, not kept
+    [f] = _cve_findings(state)
+    audit.set_accepted(state.db, f["id"], True)
+    assert "Used by: web on node-a (accepted)" in vulnreport.report(state)
+
+    r = admin.get("/api/v1/security/vulnerabilities.txt")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/plain")
+    assert 'attachment; filename="ops-vulnerabilities-' in r.headers["content-disposition"]
+    assert "CVE-2026-0000" in r.text
+
+
+def test_vulnerability_report_needs_login(web):
+    assert web.get("/api/v1/security/vulnerabilities.txt").status_code == 401

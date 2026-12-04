@@ -846,6 +846,15 @@ fixes each. A fix usually arrives as a newer image from the maintainer, so
 the remedy is an update. When a container runs an older image than its tag
 points to, the finding says so: update it first.
 
+**Export vulnerabilities (.txt)**, beside the scanner's status on the
+Alerts page, downloads a plain-text report of every scanned image: the
+containers that use it, when and with which Trivy version and database it
+was scanned, the count for each severity (and how many are fixable), and
+for critical and high ones the ID, package, installed and fixed version,
+title and link. Ops keeps only counts for medium and low vulnerabilities,
+so the report lists those as numbers. The file is made from what the hub
+already has; nothing is scanned or fetched to make it.
+
 ### Host checks (failed logins, updates, firewall)
 
 Every 6 hours each node sends a **host report**: failed SSH logins over the

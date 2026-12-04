@@ -448,6 +448,18 @@ def security_findings(state: HubState = Depends(get_state)) -> dict[str, Any]:
             "tailscale": tailscale_status(state)}
 
 
+@router.get("/security/vulnerabilities.txt", tags=["security"], dependencies=[Depends(require_admin)])
+def vulnerabilities_report(state: HubState = Depends(get_state)) -> Response:
+    """Every scanned image's vulnerabilities as a plain-text file to save."""
+    from . import vulnreport
+
+    return Response(vulnreport.report(state), media_type="text/plain; charset=utf-8", headers={
+        "Content-Disposition": f'attachment; filename="{vulnreport.filename()}"',
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
 @router.put(
     "/security/accept",
     tags=["security"],
