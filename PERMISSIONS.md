@@ -55,7 +55,8 @@ Runs on every node. **Read-only**: it never changes anything on the node.
   sockets, and bound UDP sockets outside the ephemeral range in
   `/proc/sys/net/ipv4/ip_local_port_range`; loopback ones dropped),
   `/proc/net/route` (which interface carries the default route), that
-  interface's addresses (read from the kernel, as `ip addr` does), and
+  interface's addresses (read from the kernel over netlink, as `ip addr` does; a
+  systemd unit must allow `AF_NETLINK`), and
   whether `/sys/class/net/docker0` exists. Reported: protocol, address and
   port of each socket (no process names: those would need root), the
   private IPv4 addresses of the default-route interface, and whether a
