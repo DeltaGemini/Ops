@@ -240,14 +240,14 @@ def test_vulnerability_report_needs_login(web):
 
 def test_merge_vulns_one_line_per_cve_without_kernel_packages():
     merged = scans.merge_vulns([
-        {"id": "CVE-1", "severity": "high", "package": "libkrb5-3", "installed": "1.20", "fixed": "1.21", "title": "krb5"},
-        {"id": "CVE-1", "severity": "critical", "package": "libgssapi-krb5-2", "installed": "1.20", "fixed": "1.21"},
+        {"id": "CVE-1", "severity": "high", "package": "libauth", "installed": "1.20", "fixed": "1.21", "title": "krb5"},
+        {"id": "CVE-1", "severity": "critical", "package": "libgss", "installed": "1.20", "fixed": "1.21"},
         {"id": "CVE-2", "severity": "critical", "package": "linux-libc-dev", "installed": "6.1", "fixed": "6.2"},
         {"id": "CVE-3", "severity": "high", "package": "linux-headers-6.1.0-amd64, libc6", "installed": "6.1, 2.36"},
         {"id": "CVE-4", "severity": "medium", "package": "x"},
     ])
     assert [v["id"] for v in merged] == ["CVE-1", "CVE-3"]
-    assert merged[0] | {} == {"id": "CVE-1", "severity": "critical", "package": "libkrb5-3, libgssapi-krb5-2",
+    assert merged[0] | {} == {"id": "CVE-1", "severity": "critical", "package": "libauth, libgss",
                              "installed": "1.20", "fixed": "1.21", "title": "krb5", "url": ""}
     assert merged[1]["package"] == "libc6"
     assert scans.is_kernel_package("linux-libc-dev") and not scans.is_kernel_package("util-linux")

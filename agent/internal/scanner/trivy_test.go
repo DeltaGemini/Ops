@@ -157,9 +157,9 @@ func TestProxySettingsArePassedOn(t *testing.T) {
 
 const splitReport = `{"Metadata":{"OS":{"Family":"debian","Name":"12.8"}},"Results":[
  {"Target":"img (debian 12.8)","Class":"os-pkgs","Type":"debian","Vulnerabilities":[
-  {"VulnerabilityID":"CVE-2026-1000","PkgName":"libkrb5-3","InstalledVersion":"1.20.1-2","FixedVersion":"1.20.1-2+deb12u3","Severity":"HIGH","Title":"krb5"},
-  {"VulnerabilityID":"CVE-2026-1000","PkgName":"libgssapi-krb5-2","InstalledVersion":"1.20.1-2","FixedVersion":"1.20.1-2+deb12u3","Severity":"CRITICAL"},
-  {"VulnerabilityID":"CVE-2026-1000","PkgName":"libk5crypto3","InstalledVersion":"1.20.1-2","FixedVersion":"1.20.1-2+deb12u3","Severity":"HIGH"},
+  {"VulnerabilityID":"CVE-2026-1000","PkgName":"libauth","InstalledVersion":"1.20.1-2","FixedVersion":"1.20.1-2+deb12u3","Severity":"HIGH","Title":"krb5"},
+  {"VulnerabilityID":"CVE-2026-1000","PkgName":"libgss","InstalledVersion":"1.20.1-2","FixedVersion":"1.20.1-2+deb12u3","Severity":"CRITICAL"},
+  {"VulnerabilityID":"CVE-2026-1000","PkgName":"libcrypt","InstalledVersion":"1.20.1-2","FixedVersion":"1.20.1-2+deb12u3","Severity":"HIGH"},
   {"VulnerabilityID":"CVE-2026-2000","PkgName":"linux-libc-dev","InstalledVersion":"6.1.0","FixedVersion":"6.1.1","Severity":"CRITICAL"},
   {"VulnerabilityID":"CVE-2026-2001","PkgName":"linux-headers-6.1.0-amd64","InstalledVersion":"6.1.0","Severity":"HIGH"},
   {"VulnerabilityID":"CVE-2026-2002","PkgName":"linux-libc-dev","InstalledVersion":"6.1.0","Severity":"HIGH"},
@@ -181,7 +181,7 @@ func TestOneLinePerVulnerabilityAndKernelApart(t *testing.T) {
 		t.Fatalf("listed %+v", res.Vulns)
 	}
 	krb := res.Vulns[0]
-	if krb.ID != "CVE-2026-1000" || krb.Severity != "critical" || krb.Package != "libkrb5-3, libgssapi-krb5-2, libk5crypto3" ||
+	if krb.ID != "CVE-2026-1000" || krb.Severity != "critical" || krb.Package != "libauth, libgss, libcrypt" ||
 		krb.Installed != "1.20.1-2" || krb.Fixed != "1.20.1-2+deb12u3" || krb.Title != "krb5" {
 		t.Fatalf("merged %+v", krb)
 	}
@@ -200,7 +200,7 @@ func TestKernelPackages(t *testing.T) {
 			t.Errorf("%s should be a kernel package", p)
 		}
 	}
-	for _, p := range []string{"libc6", "linux-pam", "util-linux", "libkrb5-3"} {
+	for _, p := range []string{"libc6", "linux-pam", "util-linux", "libauth"} {
 		if IsKernelPackage(p) {
 			t.Errorf("%s is not a kernel package", p)
 		}

@@ -4,3 +4,7 @@
 # A type annotation on a dataclass field (the field name and its type), not a key.
 # The field was renamed afterwards; the entry covers the old commit only.
 a29b766ca1426f433ab013e6338d632782a4d3dc:hub/ops_hub/commands.py:generic-api-key:71
+#
+# Made-up package names in a scanner test ("libk5crypto3"), not a key. The
+# names were changed in the next commit; the entry covers that commit only.
+f7e6adf58e1171a425ed5c7a1c5955a331545460:agent/internal/scanner/trivy_test.go:generic-api-key:184
