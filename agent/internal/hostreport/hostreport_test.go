@@ -52,6 +52,12 @@ func TestExecutorReportOnDebian(t *testing.T) {
 	root := t.TempDir()
 	touch(t, root, "var/lib/dpkg/status", "")
 	touch(t, root, "var/lib/apt/lists/deb.debian.org_debian_dists_trixie_InRelease", "")
+	touch(t, root, "var/lib/apt/lists/deb.debian.org_debian_dists_trixie_main_binary-amd64_Packages.lz4", "")
+	touch(t, root, "var/lib/apt/periodic/update-stamp", "")
+	old := now.Add(-300 * 24 * time.Hour)
+	os.Chtimes(filepath.Join(root, "var/lib/apt/lists/deb.debian.org_debian_dists_trixie_InRelease"), old, old)
+	stamp := now.Add(-3 * time.Hour)
+	os.Chtimes(filepath.Join(root, "var/lib/apt/periodic/update-stamp"), stamp, stamp)
 	touch(t, root, "run/reboot-required", "")
 	day := now.Add(-2 * 24 * time.Hour).Unix()
 	hour := now.Add(-time.Hour).Unix()
@@ -62,7 +68,8 @@ func TestExecutorReportOnDebian(t *testing.T) {
 			itoa(hour) + ".0 node-a sshd[2]: Failed password for root from 198.51.100.7 port 1 ssh2",
 			itoa(hour) + ".1 node-a sshd[2]: Accepted publickey for someone from 10.0.0.2 port 2 ssh2",
 		}, "\n"),
-		"apt-get": "Inst libssl3t64 [3.5.1-1] (3.5.1-1+deb13u1 Debian-Security:13/stable-security [amd64])\n" +
+		"apt-get indextargets": indextargets,
+		"apt-get --simulate": "Inst libssl3t64 [3.5.1-1] (3.5.1-1+deb13u1 Debian-Security:13/stable-security [amd64])\n" +
 			"Inst tzdata [2025a-1] (2025b-0+deb13u1 Debian:13.2/stable [all])\n" +
 			"Conf tzdata (2025b-0+deb13u1 Debian:13.2/stable [all])\n",
 		"iptables -S INPUT":       "-P INPUT ACCEPT\n-A INPUT -s 10.0.0.0/24 -p tcp --dport 53 -j ACCEPT\n",
@@ -80,8 +87,12 @@ func TestExecutorReportOnDebian(t *testing.T) {
 		t.Fatalf("ssh %+v", rep.SSH)
 	}
 	u := rep.Updates
-	if u.Manager != "apt" || u.Pending != 2 || u.Security != 1 || u.Packages[0] != "libssl3t64" || u.ListsAt == 0 {
+	if u.Manager != "apt" || u.Pending != 2 || u.Security != 1 || u.Packages[0] != "libssl3t64" ||
+		u.ListsAt != float64(stamp.Unix()) {
 		t.Fatalf("updates %+v", u)
+	}
+	if !reflect.DeepEqual(u.Unread, []string{"http://security.debian.org/debian-security trixie-security"}) {
+		t.Fatalf("unread %v", u.Unread)
 	}
 	fw := rep.Firewall
 	if fw.Tool != "iptables" || fw.Active || fw.InputPolicy != "ACCEPT" || fw.InputRules != 1 || fw.DockerUser != 0 {
@@ -91,6 +102,29 @@ func TestExecutorReportOnDebian(t *testing.T) {
 		t.Fatal("reboot-required not noticed")
 	}
 }
+
+// Two architectures of one source (one list is enough), an optional
+// target, and a source with no list at all.
+const indextargets = `Filename: /var/lib/apt/lists/deb.debian.org_debian_dists_trixie_main_binary-amd64_Packages
+Optional: no
+Release: trixie
+Site: http://deb.debian.org/debian
+
+Filename: /var/lib/apt/lists/deb.debian.org_debian_dists_trixie_main_binary-armhf_Packages
+Optional: no
+Release: trixie
+Site: http://deb.debian.org/debian
+
+Filename: /var/lib/apt/lists/deb.debian.org_debian_dists_trixie_main_binary-all_Packages
+Optional: yes
+Release: trixie
+Site: http://deb.debian.org/debian
+
+Filename: /var/lib/apt/lists/security.debian.org_debian-security_dists_trixie-security_main_binary-amd64_Packages
+Optional: no
+Release: trixie-security
+Site: http://security.debian.org/debian-security
+`
 
 func TestChainSeesUfwStyleRules(t *testing.T) {
 	p, n, blocks := chain("-P INPUT DROP\n-A INPUT -j ufw-before-input\n", "INPUT")

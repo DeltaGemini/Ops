@@ -175,6 +175,17 @@ def node_findings(node: dict[str, Any], done: dict[str, dict[str, Any]], now: fl
             elif pending:
                 out.append(_finding("pending_updates", "low", name, f"{pending} package update{'s' if pending != 1 else ''} waiting",
                                     f"None of them is a security update ({names}). {seen}"))
+            unread = [str(u) for u in (up.get("unread") or [])]
+            if unread:
+                security_unread = any("security" in u for u in unread)
+                out.append(_finding(
+                    "package_source_unread", "high" if security_unread else "medium", name,
+                    ("Security updates can't be seen" if security_unread else
+                     f"{len(unread)} package source{'s' if len(unread) != 1 else ''} not read"),
+                    f"apt has no package list for: {', '.join(unread)}. apt-get update only warns when a source "
+                    "fails (a missing signing key, a suite that no longer exists), so its updates stay invisible"
+                    + (", and the security update count above can't be trusted" if security_unread else "")
+                    + ". Run apt-get update and read its warnings (W: or E: lines) to see why. " + seen))
             if lists_age is not None and lists_age > LISTS_STALE:
                 out.append(_finding(
                     "stale_package_lists", "medium", name,

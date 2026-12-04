@@ -657,7 +657,8 @@ filters incoming traffic.
 | SSH logins tried from the internet | failed logins from internet addresses (high): SSH is reachable from outside |
 | Many failed SSH logins | 20 or more in a day from your own network (medium); fewer is low |
 | N security updates waiting | apt: updates from the security archive (high); other updates are low |
-| Package lists not refreshed | apt hasn't refreshed its lists for 7 days (medium) |
+| Package lists not refreshed | apt hasn't refreshed its lists for 7 days (medium), judged by apt's own record of its last successful refresh |
+| Security updates can't be seen / N package sources not read | a configured apt source has no package list, so its updates are invisible: high when it's a security source, else medium. `apt-get update` only warns when a source fails, so run it and read its warnings |
 | N package updates waiting | pacman: medium when the last full upgrade is over 30 days old, else low |
 | Restart needed | `/run/reboot-required` exists (medium) |
 | No host firewall | incoming traffic is accepted (low) |
