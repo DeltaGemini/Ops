@@ -396,6 +396,12 @@ class PolicyBody(Strict):
     policy: Literal["manual", "auto-patch", "auto-all"]
 
 
+class StackModeBody(Strict):
+    node: str = Field(min_length=1, max_length=100)
+    project: str = Field(min_length=1, max_length=200)
+    together: bool
+
+
 class ControlBody(Strict):
     key: ContainerKey
     action: Literal["start", "stop", "restart"]

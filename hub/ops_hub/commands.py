@@ -14,6 +14,13 @@ the agent reports it; a one-shot container that had finished with exit
 code 0 must finish with exit code 0 again). Before any update, the web UI asks for a preview:
 the exact compose commands OpenMediaVault would run, which you confirm.
 
+Containers from one compose stack on one node update as a group, unless
+the owner set that stack to one at a time: every image is pulled before
+anything restarts (a failed pull leaves the whole stack as it was), then
+the group is redeployed in the stack's start order and health-checked
+together, and if any of them fails, every member whose image changed is
+rolled back, so the stack never ends up half updated.
+
 Starting, stopping and restarting a container are one step each
 (`start_container`, `stop_container`, `restart_container`), confirmed in the
 web UI and recorded in the same job history. A start or restart then waits
@@ -38,6 +45,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from .security import load_or_create_secret
+from .stacks import modes as stack_modes
+from .stacks import project_of, start_order, together
 
 log = logging.getLogger("ops.commands")
 
@@ -388,19 +397,139 @@ class Jobs:
             items.sort(key=lambda i: self._is_self(i))
 
         async def node_run(items: list[dict[str, Any]]) -> None:
-            for item in items:
-                if item["status"] == "skipped":
-                    continue
+            for unit in self._units(job, items):
                 try:
-                    await self._item(job, item)
+                    if len(unit) > 1:
+                        await self._group(job, unit)
+                    elif unit[0]["status"] != "skipped":
+                        await self._item(job, unit[0])
                 except Exception:  # noqa: BLE001 - one item must not stop the rest
-                    log.exception("update of %s failed unexpectedly", item["key"])
-                    item["status"] = "failed"
+                    log.exception("update of %s failed unexpectedly", ", ".join(i["key"] for i in unit))
+                    for i in unit:
+                        if i["status"] in ("waiting", "running", "checking"):
+                            i["status"] = "failed"
                 self.state.db.save_job(job)
 
         await asyncio.gather(*(node_run(items) for items in by_node.values()))
         await node_run(hubs)
         await self._finish(job)
+
+    def _units(self, job: dict[str, Any], items: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+        """One node's items as the units an update runs: containers of one
+        stack (updating together) as a group, at the first one's place;
+        everything else, and Ops's own containers, one at a time."""
+        if job["kind"] != "update":
+            return [[i] for i in items]
+        modes = stack_modes(self.state.db)
+        units: list[list[dict[str, Any]]] = []
+        groups: dict[str, list[dict[str, Any]]] = {}
+        for item in items:
+            project = None if self._is_self(item) else project_of(
+                container_state(self.state, item["node"], item["container"]))
+            if project and together(modes, item["node"], project):
+                if project not in groups:
+                    groups[project] = []
+                    units.append(groups[project])
+                groups[project].append(item)
+            else:
+                units.append([item])
+        return units
+
+    async def _send_step(self, job: dict[str, Any], item: dict[str, Any], command: str) -> bool:
+        """Send one command for an item and record it; False when it didn't
+        succeed (the item's status then says why)."""
+        node, name = item["node"], item["container"]
+        try:
+            result = await self.bus.send(node, command, name)
+        except CommandError as exc:
+            result = {"status": "failed", "error": str(exc)}
+        item["steps"].append(_step(command, result))
+        self.state.db.save_job(job)
+        self.bus.remember_unmanaged(node, name, result)
+        if result.get("status") != "done":
+            item["status"] = "refused" if result.get("status") == "refused" else "failed"
+            return False
+        return True
+
+    @staticmethod
+    def _changed(item: dict[str, Any]) -> dict[str, Any] | None:
+        """The item's pull step when it brought a new image."""
+        pull = next((s for s in item["steps"] if s["command"] == "pull_image" and s["status"] == "done"), None)
+        if pull and pull.get("image_before") != pull.get("image_after"):
+            return pull
+        return None
+
+    async def _group(self, job: dict[str, Any], items: list[dict[str, Any]]) -> None:
+        """Update one stack's containers together (see the module notes)."""
+        containers = {id(i): container_state(self.state, i["node"], i["container"]) for i in items}
+        project = project_of(containers[id(items[0])]) or "?"
+        skipped = [i for i in items if i["status"] == "skipped"]
+        if skipped:
+            names = ", ".join(i["container"] for i in skipped)
+            for i in items:
+                if i["status"] != "skipped":
+                    i["status"] = "skipped"
+                    i["note"] = f"Skipped with the rest of stack {project}: {names} couldn't be updated this time."
+            return
+        one_shot = {id(i): is_one_shot(containers[id(i)]) for i in items}
+        for i in items:
+            i["status"], i["group"] = "running", project
+        self.state.db.save_job(job)
+
+        # 1. Pull every image before anything restarts.
+        for i in items:
+            if not await self._send_step(job, i, "pull_image"):
+                for other in items:
+                    if other["status"] == "running":
+                        other["status"] = "skipped"
+                        other["note"] = (f"Not restarted: {i['container']} couldn't be pulled, so stack {project} "
+                                         "was left as it was.")
+                return
+
+        # 2. Redeploy in the stack's start order, 3. check them together.
+        bad: list[dict[str, Any]] = []
+        for i in start_order([(i, containers[id(i)]) for i in items]):
+            if not await self._send_step(job, i, "redeploy_stack"):
+                bad.append(i)
+                break
+        if not bad:
+            for i in items:
+                i["status"] = "checking"
+            self.state.db.save_job(job)
+            checks = await asyncio.gather(*(self._health(i["node"], i["container"], one_shot[id(i)]) for i in items))
+            for i, (healthy, detail) in zip(items, checks):
+                i["steps"].append({"command": "health", "status": "done" if healthy else "failed", "error": detail,
+                                   "at": time.time()})
+                i["status"] = ("done" if self._changed(i) else "unchanged") if healthy else "unhealthy"
+                if not healthy:
+                    bad.append(i)
+            self.state.db.save_job(job)
+        if not bad:
+            return
+
+        # 4. Something failed: put every changed member back.
+        names = ", ".join(i["container"] for i in bad)
+        for i in items:
+            if i not in bad:
+                i["status"] = "rolled_back"
+                i["note"] = f"Put back on its previous image with the rest of stack {project}, because {names} failed."
+            if self._changed(i) is None:
+                continue
+            if self._changed(i).get("no_rollback"):
+                i["note"] = (f"Stack {project} was rolled back because {names} failed, but this container has no "
+                             "rollback copy (Docker no longer had its previous image); check it.")
+                if i not in bad:
+                    i["status"] = "failed"
+                continue
+            was = i["status"]
+            ok = await self._send_step(job, i, "rollback")
+            if i in bad:
+                i["status"] = was
+                i["note"] = (f"Stack {project} was put back on its previous images." if ok
+                             else "Rolling it back failed too; check it.")
+            elif not ok:
+                i["note"] = f"Stack {project} was being rolled back because {names} failed, but this rollback failed."
+        self.state.db.save_job(job)
 
     def _image(self, item: dict[str, Any]) -> str | None:
         return (container_state(self.state, item["node"], item["container"]) or {}).get("image")
@@ -461,15 +590,7 @@ class Jobs:
             commands = ["rollback"]
         one_shot = is_one_shot(container_state(self.state, node, name))
         for command in commands:
-            try:
-                result = await self.bus.send(node, command, name)
-            except CommandError as exc:
-                result = {"status": "failed", "error": str(exc)}
-            item["steps"].append(_step(command, result))
-            self.state.db.save_job(job)
-            self.bus.remember_unmanaged(node, name, result)
-            if result.get("status") != "done":
-                item["status"] = result.get("status", "failed") if result.get("status") == "refused" else "failed"
+            if not await self._send_step(job, item, command):
                 return
         if job["kind"] == "stop":
             stopped, detail = await self._stopped(node, name)

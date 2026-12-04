@@ -33,6 +33,7 @@ from .models import (
     NodePatch,
     PolicyBody,
     RollbackBody,
+    StackModeBody,
     ThemeBody,
     TokenBody,
     WidgetConfigBody,
@@ -40,6 +41,8 @@ from .models import (
 from . import audit, background, control
 from .policies import auto_note, get_policies, policy_for, set_policy
 from .security import SESSION_COOKIE
+from .stacks import modes as stack_modes
+from .stacks import project_of, set_together, together
 from .state import HubState
 from .themes import list_themes
 
@@ -247,6 +250,7 @@ def updates(state: HubState = Depends(get_state)) -> dict[str, Any]:
     registry, newest problems first, and the state of the checker."""
     nodes = build_nodes(state, with_widgets=False)
     policies = get_policies(state.db)
+    modes = stack_modes(state.db)
     items = []
     for n in nodes:
         for c in n["containers"]:
@@ -273,6 +277,10 @@ def updates(state: HubState = Depends(get_state)) -> dict[str, Any]:
                     # Why the policy won't update it by itself, or None.
                     "policy_note": auto_note(policy, c, u),
                     "policy_warning": policy_warning(c.get("image"), policy),
+                    # The compose stack it belongs to, and whether that stack's
+                    # containers update together (the default).
+                    "stack": project_of(c),
+                    "stack_together": together(modes, n["name"], project_of(c)),
                     **u,
                 }
             )
@@ -410,6 +418,22 @@ def put_update_policy(body: PolicyBody, state: HubState = Depends(get_state)) ->
     set_policy(state.db, body.key, body.policy)
     return {"key": body.key, "policy": body.policy, "policy_note": auto_note(body.policy, c, c.get("update")),
             "policy_warning": policy_warning(c.get("image"), body.policy)}
+
+
+@router.put(
+    "/updates/stack",
+    tags=["updates"],
+    dependencies=[Depends(require_admin), Depends(require_writable)],
+)
+def put_stack_mode(body: StackModeBody, state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """Whether a compose stack's containers update together as one group
+    (the default) or one at a time."""
+    known = any(n["name"] == body.node and any(project_of(c) == body.project for c in n["containers"])
+                for n in build_nodes(state, with_widgets=False))
+    if not known:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such stack")
+    set_together(state.db, body.node, body.project, body.together)
+    return {"node": body.node, "project": body.project, "together": body.together}
 
 
 @router.get("/security/findings", tags=["security"], dependencies=[Depends(require_admin)])

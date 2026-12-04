@@ -578,7 +578,8 @@ On each node whose containers Ops should update:
 
    The Updates page then shows tick boxes for that node's containers.
 
-Updates run one at a time per node; nodes run in parallel. A container the
+Updates run one at a time per node (a stack's containers as one group, see
+below); nodes run in parallel. A container the
 backend doesn't manage (not an OpenMediaVault stack, or outside
 `compose_roots`) is refused with a reason. An
 update that fails or leaves the container unhealthy is reported on the
@@ -588,6 +589,34 @@ database, isn't rolled back, so read the release notes first for major
 versions. Each rollback copy is a tagged image
 (`ops-rollback/<container>:previous`) that uses disk space until you
 remove it.
+
+### Stacks update together
+
+Containers from one compose stack on one node (the same
+`com.docker.compose.project` label, such as an app's server and its
+machine-learning container) update as one group by default:
+
+1. every image in the group is pulled first; if one pull fails, nothing in
+   the stack restarts;
+2. the group is redeployed in the stack's start order (from Compose's
+   `depends_on` labels), then health-checked together;
+3. if any of them fails or isn't healthy, every member whose image changed
+   is rolled back, so the stack is never left half updated.
+
+Ticking one container on the Updates page also ticks the rest of its stack
+that has updates (untick any you want to leave out), and the preview names
+the group. Containers in the stack without a new image aren't touched, so
+images pinned by digest (an app's database, for example) stay as they are.
+Updates that need compose changes, as some major versions do, are still
+made in your deploy backend first.
+
+If a stack's containers are unrelated, choose **Update this stack one at a
+time from now on** in the preview; the choice is saved on the hub (and
+copied to a standby), and the link there switches it back.
+
+With automatic policies, a stack that updates together waits until every
+member with an update is allowed to update automatically; set them all to
+the same policy if you want the stack to update by itself.
 
 ### Start, stop and restart from the dashboard (optional)
 

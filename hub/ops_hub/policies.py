@@ -33,6 +33,8 @@ from typing import Any
 from .commands import is_self_image
 from .dashboard import build_nodes
 from .registry import is_version, parse_ref
+from .stacks import modes as stack_modes
+from .stacks import project_of, together
 from .updates import SETTING as RESULTS_SETTING
 from .updates import image_key, node_arch
 
@@ -129,7 +131,29 @@ def candidates(state: Any) -> list[tuple[str, str]]:
             if state.commands.why_not(n["name"], c):
                 continue  # offline or no executor: try again after the next check
             out.append((c["key"], goal))
-    return out
+    return _whole_stacks(state, out)
+
+
+def _whole_stacks(state: Any, found: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Drop containers whose stack updates together but has another member
+    with an update that its policy doesn't allow yet: the stack waits until
+    all of them can go, so it is never left half updated."""
+    keys = {k for k, _ in found}
+    modes = stack_modes(state.db)
+    held: set[tuple[str, str]] = set()
+    stack_of: dict[str, tuple[str, str]] = {}
+    for n in build_nodes(state, with_widgets=False):
+        for c in n["containers"]:
+            project = project_of(c)
+            if not project or not together(modes, n["name"], project) or is_self_image(c.get("image")):
+                continue
+            stack_of[c["key"]] = (n["name"], project)
+            pending = (c.get("update") or {}).get("status") == "update" and not state.commands.cannot_update(c)
+            if pending and c["key"] not in keys:
+                held.add((n["name"], project))
+    if held:
+        log.info("automatic updates wait for %d stack(s) with members set to manual", len(held))
+    return [(k, goal) for k, goal in found if stack_of.get(k) not in held]
 
 
 def _attempts(db: Any) -> dict[str, str]:

@@ -183,6 +183,7 @@ export function JobList({
                   <div>
                     <strong>{item.container}</strong>
                     <span className="muted small"> on {item.node}</span>
+                    {item.group && <span className="muted small"> · stack {item.group}</span>}
                     {": "}
                     {itemText(item, job.kind)}
                     {canUpdate && canRollback(job, item) && (

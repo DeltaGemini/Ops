@@ -153,6 +153,10 @@ export interface UpdateItem extends ContainerUpdate {
   /** Ops's own agent and hub stay manual. */
   /** Why it must stay manual (Ops itself); null when it can change. */
   policy_fixed?: string | null;
+  /** The compose stack it belongs to, if any. */
+  stack?: string | null;
+  /** Whether that stack's containers update together (the default). */
+  stack_together?: boolean;
 }
 
 export interface PreviewItem {
@@ -202,7 +206,9 @@ export type JobItemStatus =
   | "failed"
   | "refused"
   | "interrupted"
-  | "skipped";
+  | "skipped"
+  /** Put back on its previous image because another member of its stack failed. */
+  | "rolled_back";
 
 export interface JobItem {
   key: string;
@@ -210,8 +216,10 @@ export interface JobItem {
   container: string;
   status: JobItemStatus;
   steps: JobStep[];
-  /** Why an automatic update left it alone. */
+  /** Why an automatic update left it alone, or what happened to its stack. */
   note?: string | null;
+  /** The compose stack it was updated with, as one group. */
+  group?: string | null;
 }
 
 /** Container actions from a tile. */
