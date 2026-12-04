@@ -501,6 +501,11 @@ class ScanResult(BaseModel):
     os: Annotated[str, StringConstraints(max_length=80)] = ""
     counts: SeverityCounts = Field(default_factory=SeverityCounts)
     fixable: SeverityCounts = Field(default_factory=SeverityCounts)
+    # Vulnerabilities found only in kernel packages (not counted above).
+    kernel: SeverityCounts = Field(default_factory=SeverityCounts)
+    # What the scanner found to check ("os-pkgs (debian)"); None from a
+    # worker older than 0.21, which didn't say.
+    checked: list[Annotated[str, StringConstraints(max_length=70)]] | None = Field(default=None, max_length=20)
     vulns: list[Vulnerability] = Field(default_factory=list, max_length=500)
 
     @field_validator("vulns", mode="before")
