@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { findingPlace, portScanText, scannerText } from "./security";
+import { findingPlace, hostReportText, portScanText, scannerText } from "./security";
 import type { ScannerStatus } from "./types";
 
 const base: ScannerStatus = {
@@ -86,5 +86,21 @@ describe("findingPlace and portScanText", () => {
     expect(text).toContain("node-a: 3 open");
     expect(text).toContain("out of date");
     expect(text).toContain("node-b: failed");
+  });
+});
+
+describe("hostReportText", () => {
+  it("says when there are none, and summarises each node", () => {
+    expect(hostReportText([])).toMatch(/No host reports yet/);
+    const text = hostReportText(
+      [
+        { node: "node-a", collected_at: 1000, source: "executor", problems: [] },
+        { node: "node-b", collected_at: 1000, source: "agent", problems: ["failed logins: no journal"] },
+      ],
+      1000 + 2 * 86400,
+    );
+    expect(text).toContain("node-a");
+    expect(text).toContain("(executor, out of date)");
+    expect(text).toContain("1 part unreadable");
   });
 });

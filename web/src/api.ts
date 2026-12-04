@@ -5,6 +5,7 @@ import type {
   ControlStatus,
   Dashboard,
   Finding,
+  HostReportStatus,
   HubInfo,
   Layout,
   NodePrefs,
@@ -67,7 +68,7 @@ export const api = {
       policy,
     }),
   findings: () =>
-    request<{ summary: SecuritySummary; items: Finding[]; scanner: ScannerStatus | null }>(
+    request<{ summary: SecuritySummary; items: Finding[]; scanner: ScannerStatus | null; hosts?: HostReportStatus[] }>(
       "GET",
       "/security/findings",
     ),

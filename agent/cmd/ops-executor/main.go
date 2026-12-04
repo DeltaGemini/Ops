@@ -6,12 +6,13 @@
 // It opens no network port: the local agent hands it commands over a Unix
 // socket that only root and the agent's group can open. It accepts only
 // preview, pull_image, redeploy_stack and rollback, each for one container,
-// each signed by a hub whose public key is in its config, and it writes
-// every command and result to a local audit log.
+// and the read-only host_report, each signed by a hub whose public key is in
+// its config, and it writes every command and result to a local audit log.
 //
 //	ops-executor                  run (as the systemd service does)
 //	ops-executor check            check the config and the tools, change nothing
 //	ops-executor preview NAME     show what an update of container NAME would run
+//	ops-executor host-report      print the host report the hub would get, change nothing
 //	ops-executor version
 package main
 
@@ -27,6 +28,7 @@ import (
 	"time"
 
 	"ops/agent/internal/executor"
+	"ops/agent/internal/hostreport"
 )
 
 // version is set at build time with -ldflags "-X main.version=…".
@@ -35,7 +37,7 @@ var version = "dev"
 func main() {
 	configPath := flag.String("config", executor.DefaultConfig, "config file")
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "usage: ops-executor [-config FILE] [check | preview CONTAINER | version]\n")
+		fmt.Fprintf(os.Stderr, "usage: ops-executor [-config FILE] [check | preview CONTAINER | host-report | version]\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -58,6 +60,11 @@ func main() {
 			os.Exit(2)
 		}
 		os.Exit(preview(*configPath, args[1]))
+	case "host-report":
+		r := &hostreport.Reader{Run: hostreport.ExecRunner{}, Root: "/", Source: "executor", AsRoot: os.Geteuid() == 0}
+		out, _ := json.MarshalIndent(r.Read(context.Background()), "", "  ")
+		fmt.Println(string(out))
+		return
 	case "":
 	default:
 		flag.Usage()
@@ -82,6 +89,7 @@ func main() {
 		Node: cfg.Node, Keys: keys, Window: time.Duration(cfg.MaxSkew) * time.Second,
 		State: state, Audit: executor.NewAudit(cfg.AuditLog),
 		Backend: &executor.OMV{Run: executor.ExecRunner{}},
+		Host:    &hostreport.Reader{Run: hostreport.ExecRunner{}, Root: "/", Source: "executor", AsRoot: true},
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

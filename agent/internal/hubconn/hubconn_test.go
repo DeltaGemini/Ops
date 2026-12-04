@@ -19,6 +19,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 
 	"ops/agent/internal/config"
+	"ops/agent/internal/hostreport"
 	"ops/agent/internal/metrics"
 	"ops/agent/internal/snapshot"
 )
@@ -265,5 +266,44 @@ func TestShortBlipsAreNotReported(t *testing.T) {
 	l.markOnline(now.Add(30 * time.Second))
 	if len(l.pending) != 1 || l.pending[0].LocalNetwork != "unknown" {
 		t.Fatalf("pending %v", l.pending)
+	}
+}
+
+func TestSendsTheHostReport(t *testing.T) {
+	hub := &fakeHub{got: make(chan struct{})}
+	srv := httptest.NewTLSServer(hub.handler(t))
+	defer srv.Close()
+	cfg := &config.Config{
+		Key: "opsn_example", Interval: 200 * time.Millisecond,
+		Hubs: []config.Hub{{URL: "wss://" + strings.TrimPrefix(srv.URL, "https://"), Fingerprint: fingerprintOf(srv)}},
+	}
+	a := &Agent{Config: cfg, Source: staticSource{}, Log: quietLog(),
+		HostReport: func(context.Context) hostreport.Report {
+			return hostreport.Report{CollectedAt: 42, Source: "agent", Problems: []string{}}
+		}}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	go a.Run(ctx)
+	deadline := time.After(4 * time.Second)
+	for {
+		hub.mu.Lock()
+		var got map[string]any
+		for _, m := range hub.messages {
+			if m["type"] == "host_report" {
+				got = m
+			}
+		}
+		hub.mu.Unlock()
+		if got != nil {
+			if got["report"].(map[string]any)["collected_at"] != float64(42) {
+				t.Fatalf("%v", got)
+			}
+			return
+		}
+		select {
+		case <-deadline:
+			t.Fatal("no host report sent")
+		case <-time.After(20 * time.Millisecond):
+		}
 	}
 }

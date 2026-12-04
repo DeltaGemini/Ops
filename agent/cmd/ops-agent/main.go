@@ -18,6 +18,7 @@ import (
 
 	"ops/agent/internal/config"
 	"ops/agent/internal/docker"
+	"ops/agent/internal/hostreport"
 	"ops/agent/internal/hubconn"
 	"ops/agent/internal/listen"
 	"ops/agent/internal/metrics"
@@ -67,6 +68,11 @@ func main() {
 	agent := &hubconn.Agent{
 		Config: cfg, Source: collector, Metrics: mc, Version: version, Log: logger,
 		NetCheck: func() string { return netstate.Check("/proc", "/sys") },
+	}
+	if cfg.HostReport == "on" || (cfg.HostReport == "auto" && !inContainer()) {
+		reader := &hostreport.Reader{Run: hostreport.ExecRunner{}, Root: "/", Source: "agent"}
+		agent.HostReport = reader.Read
+		logger.Info("host report on: failed logins, updates and firewall state every 6 hours")
 	}
 	agent.Run(ctx)
 	logger.Info("ops-agent stopped")
@@ -140,4 +146,15 @@ func runOnce(logger *slog.Logger) int {
 		return 1
 	}
 	return 0
+}
+
+// inContainer reports whether the agent runs in a container: there, the
+// executor reads the host report instead.
+func inContainer() bool {
+	for _, f := range []string{"/.dockerenv", "/run/.containerenv"} {
+		if _, err := os.Stat(f); err == nil {
+			return true
+		}
+	}
+	return false
 }

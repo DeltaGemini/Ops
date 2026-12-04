@@ -39,6 +39,11 @@ type Config struct {
 	// ExecutorSocket is the local executor's Unix socket; "" when this node
 	// has no executor. The agent only carries signed commands to it.
 	ExecutorSocket string
+
+	// HostReport: "on" reads failed logins, updates and the firewall
+	// natively (an agent running directly on the host), "off" doesn't,
+	// "auto" (the default) means on unless the agent runs in a container.
+	HostReport string
 }
 
 var fingerprintRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
@@ -80,6 +85,13 @@ func Load(getenv func(string) string) (*Config, error) {
 			return nil, fmt.Errorf("OPS_METRICS_INTERVAL must be whole seconds between 10 and 60, got %q", v)
 		}
 		c.MetricsInterval = time.Duration(secs) * time.Second
+	}
+	c.HostReport = strings.ToLower(strings.TrimSpace(getenv("OPS_HOST_REPORT")))
+	if c.HostReport == "" {
+		c.HostReport = "auto"
+	}
+	if c.HostReport != "auto" && c.HostReport != "on" && c.HostReport != "off" {
+		return nil, fmt.Errorf("OPS_HOST_REPORT must be auto, on or off; got %q", c.HostReport)
 	}
 	c.ExecutorSocket = strings.TrimSpace(getenv("OPS_EXECUTOR_SOCKET"))
 	if strings.EqualFold(c.ExecutorSocket, "off") {

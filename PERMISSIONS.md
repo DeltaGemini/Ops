@@ -63,7 +63,21 @@ Runs on every node. **Read-only**: it never changes anything on the node.
 - **Host networking:** used in the container deployment so the agent sees
   the host's name and listening sockets, and can reach a socket proxy bound
   to `127.0.0.1`.
-- **Host commands run:** none.
+- **Host report** (only when the agent runs directly on the host, not in a
+  container; `OPS_HOST_REPORT=auto`, the default, or `on`/`off`): every 6
+  hours, the same fixed commands as the executor's `host_report` that an
+  unprivileged user can run: `journalctl` for the SSH units (only with the
+  `systemd-journal` supplementary group; otherwise the report says it
+  couldn't read them), `apt-get --simulate dist-upgrade` or `checkupdates`
+  (which downloads the package databases from your mirrors into a private
+  temporary copy and leaves the system's alone), and `systemctl is-active`
+  for ufw, firewalld and nftables. It reads `/etc/ufw/ufw.conf`,
+  `/etc/default/ufw` (enabled, default incoming policy),
+  `/var/log/pacman.log` and `/run/reboot-required`. It doesn't run
+  `iptables` (that needs root). The report goes to every hub as a
+  `host_report` message.
+- **Host commands run:** none in a container. Directly on the host, only
+  the host report's commands above.
 - **Runs as:** a non-root user (uid 65532 in the image).
 - **Executor relay (optional):** with `OPS_EXECUTOR_SOCKET` set and
   `/run/ops-executor` mounted, the agent passes signed `exec` messages from
@@ -89,8 +103,22 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   `NoNewPrivileges`, `ProtectSystem=full`, `ProtectHome`, `PrivateTmp`.
 - **Command allowlist:** `preview` (read-only: the backend's dry run of the
   exact compose command), `pull_image`, `redeploy_stack` and `rollback`,
-  each for one container, resolved to one stack and service. Anything else
-  is refused. There is no shell passthrough and no general Docker API.
+  each for one container, resolved to one stack and service, and
+  `host_report` (read-only, names no container). Anything else is refused.
+  There is no shell passthrough and no general Docker API.
+- **`host_report`** (the hub in control asks every 6 hours; same signature
+  checks as every command; audited) runs only these, with fixed arguments:
+  `journalctl --no-pager --quiet --output=short-unix --since=-7d
+  --unit=ssh.service --unit=sshd.service` (failed logins: counts, and the 5
+  busiest source addresses), `apt-get --simulate -o Debug::NoLocking=1
+  dist-upgrade` (pending and security updates, at most 30 package names; it
+  installs nothing), or `checkupdates` on pacman systems, `iptables -S
+  INPUT`, `iptables -S DOCKER-USER`, `ip6tables -S INPUT` (policies and rule
+  counts only: no rules are sent) and `systemctl is-active` for ufw and
+  firewalld. It reads the modification times of
+  `/var/lib/apt/lists/*Release`, `/var/log/pacman.log` and whether
+  `/run/reboot-required` exists. `ops-executor host-report` prints the same
+  report locally. The unit allows `AF_NETLINK` for `iptables`.
 - **Checks on every command:** an Ed25519 signature by a hub whose public
   key is in `/etc/ops-executor/config.json` (`hub_keys`); the payload names
   that same hub and this node; issued within `max_skew_seconds` (120 s) of
@@ -381,6 +409,7 @@ program into a volume the worker mounts read-only at `/scanner`.
 | Agent | the Docker socket proxy (`OPS_DOCKER_HOST`, normally `127.0.0.1`) | read containers |
 | Agent | Glances (`OPS_GLANCES_URL`, normally `127.0.0.1`) | read host metrics |
 | Agent | each URL in `OPS_METRIC_SOURCES` | read one sensor value each |
+| Agent running directly on a pacman host | the mirrors in `/etc/pacman.d/mirrorlist` | `checkupdates`, every 6 hours, for the host report |
 | Scanner worker | the hubs listed in `OPS_HUB_URLS` (HTTPS, pinned) | ask for images to scan and report results |
 | Scanner worker | each node's LAN address as its agent reports it (private IPv4 only), every TCP port | the daily port scan: a TCP handshake per port, closed at once, nothing sent (`OPS_PORT_SCAN=off` to stop) |
 | Scanner worker | the registry of each image it scans (for example `registry-1.docker.io` and `auth.docker.io`, `ghcr.io`, `lscr.io`) and the CDN hosts they redirect to | read the image's manifests and layers: anonymous, read-only |

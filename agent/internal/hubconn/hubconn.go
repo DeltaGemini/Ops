@@ -28,6 +28,7 @@ import (
 
 	"ops/agent/internal/config"
 	"ops/agent/internal/executor"
+	"ops/agent/internal/hostreport"
 	"ops/agent/internal/metrics"
 	"ops/agent/internal/snapshot"
 )
@@ -74,6 +75,11 @@ type Agent struct {
 	// NetCheck reports the node's own network state ("up", "down" or
 	// "unknown") while a hub is unreachable. Optional.
 	NetCheck func() string
+	// HostReport reads the host report (failed logins, updates, firewall)
+	// when the agent runs directly on the host. Optional; it runs every
+	// HostReportEvery (6 hours by default) and is sent to every hub.
+	HostReport      func(ctx context.Context) hostreport.Report
+	HostReportEvery time.Duration
 
 	// Backoff limits; zero values use sensible defaults.
 	MinBackoff, MaxBackoff time.Duration
@@ -144,6 +150,20 @@ type shared struct {
 	snapAt    time.Time
 	reading   metrics.Metrics
 	readingAt time.Time
+
+	report *hostreport.Report // latest host report, nil until read
+}
+
+func (s *shared) hostReport() *hostreport.Report {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.report
+}
+
+func (s *shared) setHostReport(r hostreport.Report) {
+	s.mu.Lock()
+	s.report = &r
+	s.mu.Unlock()
 }
 
 func (s *shared) snapshot(ctx context.Context) snapshot.Snapshot {
@@ -220,6 +240,25 @@ func httpClient(h config.Hub) *http.Client {
 // Run keeps a connection to every hub until ctx is cancelled.
 func (a *Agent) Run(ctx context.Context) {
 	var wg sync.WaitGroup
+	if a.HostReport != nil {
+		every := a.HostReportEvery
+		if every <= 0 {
+			every = 6 * time.Hour
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			data := a.shared()
+			for {
+				data.setHostReport(a.HostReport(ctx))
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(every):
+				}
+			}
+		}()
+	}
 	for _, h := range a.Config.Hubs {
 		wg.Add(1)
 		go func(h config.Hub) {
@@ -361,6 +400,7 @@ func (a *Agent) session(ctx context.Context, h config.Hub, l *link) error {
 
 	var lastFP string
 	var lastFull, lastSent time.Time
+	var lastReport float64
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
 	for {
@@ -378,6 +418,12 @@ func (a *Agent) session(ctx context.Context, h config.Hub, l *link) error {
 				return fmt.Errorf("heartbeat: %w", err)
 			}
 			lastSent = now
+		}
+		if r := data.hostReport(); r != nil && r.CollectedAt != lastReport {
+			if err := send(map[string]any{"type": "host_report", "report": r}); err != nil {
+				return fmt.Errorf("host report: %w", err)
+			}
+			lastReport = r.CollectedAt
 		}
 		if err := a.wait(ctx, conn, readErr, metricsTick, tick.C, sendMetrics); err != nil {
 			return err

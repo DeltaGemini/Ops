@@ -75,6 +75,8 @@ class Monitor:
         await self.check_outages(now)
         await self.check_temperatures()
         if self.state.writable:
+            if self.state.hostchecks is not None:
+                self.state.hostchecks.tick(now)
             await self.check_findings(now)
         if now - self.last_maintained >= MAINTAIN_EVERY:
             await asyncio.to_thread(maintain, self.state.db, now)
@@ -86,7 +88,7 @@ class Monitor:
         if not fresh:
             return
         worst = fresh[0]["severity"]
-        lines = [f"{f['title']}: {f['container']} on {f['node']}" for f in fresh[:5]]
+        lines = [f"{f['title']}: {f['container'] + ' on ' if f['container'] else ''}{f['node']}" for f in fresh[:5]]
         if len(fresh) > 5:
             lines.append(f"and {len(fresh) - 5} more")
         await self.alert(

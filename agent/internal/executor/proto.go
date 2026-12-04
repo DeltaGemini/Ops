@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Package executor runs a short allowlist of signed commands from a hub:
-// preview, pull_image, redeploy_stack and rollback, each for one container.
+// preview, pull_image, redeploy_stack and rollback, each for one container,
+// and host_report, which only reads the host's security facts.
 //
 // Every command arrives as an envelope: the raw JSON payload, the hub's
 // Ed25519 signature over exactly those bytes, and the hub's name. The
@@ -20,6 +21,8 @@ import (
 	"fmt"
 	"regexp"
 	"time"
+
+	"ops/agent/internal/hostreport"
 )
 
 // Command names. Anything else is refused.
@@ -28,6 +31,10 @@ const (
 	CmdPull     = "pull_image"
 	CmdRedeploy = "redeploy_stack"
 	CmdRollback = "rollback"
+	// CmdHostReport reads failed SSH logins, pending updates and the
+	// firewall's state, with fixed commands. It names no container and
+	// changes nothing.
+	CmdHostReport = "host_report"
 )
 
 // ProtocolVersion is the payload format this executor understands.
@@ -73,6 +80,8 @@ type Result struct {
 	// because Docker no longer has it; Note says so in words.
 	NoRollback bool   `json:"no_rollback,omitempty"`
 	Note       string `json:"note,omitempty"`
+	// Report is host_report's answer.
+	Report *hostreport.Report `json:"report,omitempty"`
 }
 
 const MaxOutput = 64 * 1024
@@ -130,7 +139,14 @@ func (p *Payload) validate() error {
 		return refuse("bad nonce")
 	case p.Term < 1:
 		return refuse("bad term %d", p.Term)
-	case !reContainer.MatchString(p.Container):
+	}
+	if p.Command == CmdHostReport {
+		if p.Container != "" || p.Action != "" {
+			return refuse("host_report takes no container and no action")
+		}
+		return nil
+	}
+	if !reContainer.MatchString(p.Container) {
 		return refuse("bad container name")
 	}
 	switch p.Command {

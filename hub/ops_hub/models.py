@@ -441,3 +441,66 @@ class PortScanResult(BaseModel):
     @classmethod
     def _null_open(cls, v: object) -> object:
         return [] if v is None else v
+
+
+# --- host reports (failed logins, updates, firewall) ---------------------------
+
+Text64 = Annotated[str, StringConstraints(max_length=64)]
+
+
+class SSHSource(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    address: Text64
+    count: int = Field(ge=0)
+
+
+class SSHReport(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    failed_24h: int = Field(default=0, ge=0)
+    failed_7d: int = Field(default=0, ge=0)
+    invalid_users_7d: int = Field(default=0, ge=0)
+    sources: list[SSHSource] = Field(default_factory=list, max_length=5)
+
+
+class UpdatesReport(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    manager: Literal["apt", "pacman"]
+    pending: int = Field(default=0, ge=0)
+    security: int = Field(default=0, ge=0)
+    packages: list[Annotated[str, StringConstraints(max_length=80)]] = Field(default_factory=list, max_length=30)
+    lists_at: float = 0
+    upgraded_at: float = 0
+
+
+class FirewallReport(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    tool: Text64 = ""
+    active: bool = False
+    input_policy: Text64 = ""
+    input_rules: int = 0
+    docker_user: int = -1
+    v6_input_policy: Text64 = ""
+
+
+class HostReport(BaseModel):
+    """A node's host report, from its executor (as root) or its agent
+    (running directly on the host)."""
+
+    model_config = ConfigDict(extra="ignore")
+    collected_at: float = 0
+    source: Text64 = ""
+    ssh: SSHReport | None = None
+    updates: UpdatesReport | None = None
+    firewall: FirewallReport | None = None
+    reboot_required: bool = False
+    problems: list[Annotated[str, StringConstraints(max_length=300)]] = Field(default_factory=list, max_length=10)
+
+    @field_validator("problems", mode="before")
+    @classmethod
+    def _null_problems(cls, v: object) -> object:
+        return [] if v is None else v
+
+
+class HostReportMessage(Strict):
+    type: Literal["host_report"]
+    report: HostReport

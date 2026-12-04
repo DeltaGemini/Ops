@@ -37,6 +37,8 @@ class HubState:
     jobs: Any = None
     # Image scans by the scanner worker.
     scans: Any = None
+    # Host reports from the executors.
+    hostchecks: Any = None
 
     @classmethod
     def create(cls, settings: Settings, db: Database | None = None) -> "HubState":
@@ -71,6 +73,9 @@ class HubState:
         from .scans import Scans
 
         state.scans = Scans(state)
+        from .hostcheck import HostChecks
+
+        state.hostchecks = HostChecks(state)
         return state
 
     @property

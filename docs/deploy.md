@@ -156,6 +156,8 @@ LoadCredential=agent_key:/etc/ops/agent_key
 Environment=OPS_AGENT_KEY_FILE=%d/agent_key
 ExecStart=/usr/local/bin/ops-agent
 DynamicUser=yes
+# Lets the host report read failed SSH logins from the system journal.
+SupplementaryGroups=systemd-journal
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
@@ -438,10 +440,13 @@ On each node whose containers Ops should update:
    ```sh
    ops-executor check
    ops-executor preview <container name>
+   ops-executor host-report
    ```
 
    `preview` prints the stack, service and the two commands an update would
-   run.
+   run. `host-report` prints what the hub will be sent every 6 hours:
+   failed SSH logins, pending updates, whether a restart is needed, and the
+   firewall's policy.
 
 5. **Start it:** `systemctl daemon-reload && systemctl enable --now
    ops-executor`, then `journalctl -u ops-executor` should say "waiting for
@@ -628,6 +633,35 @@ Show vulnerabilities lists them, fixable ones first, with the version that
 fixes each. A fix usually arrives as a newer image from the maintainer, so
 the remedy is an update. When a container runs an older image than its tag
 points to, the finding says so: update it first.
+
+### Host checks (failed logins, updates, firewall)
+
+Every 6 hours each node sends a **host report**: failed SSH logins over the
+last 7 days and where they came from, pending package updates and which are
+security updates, whether a restart is needed, and whether a firewall
+filters incoming traffic.
+
+- On nodes with an **executor** (0.7 or later), the hub in control asks it
+  with the signed, read-only `host_report` command; it reads everything as
+  root. Executors installed before 0.7 need the new unit file: it allows
+  `AF_NETLINK`, which `iptables -S` needs. Until then the report says the
+  firewall couldn't be read.
+- An **agent running directly on the host** (the systemd unit above) reads
+  the report itself. Give it `SupplementaryGroups=systemd-journal` to read
+  failed logins; it reads ufw's settings files instead of the firewall
+  rules. On Arch-based systems it needs `checkupdates` (pacman-contrib).
+- Agents in containers don't read host reports (`OPS_HOST_REPORT=auto`).
+
+| Finding | When |
+|---|---|
+| SSH logins tried from the internet | failed logins from internet addresses (high): SSH is reachable from outside |
+| Many failed SSH logins | 20 or more in a day from your own network (medium); fewer is low |
+| N security updates waiting | apt: updates from the security archive (high); other updates are low |
+| Package lists not refreshed | apt hasn't refreshed its lists for 7 days (medium) |
+| N package updates waiting | pacman: medium when the last full upgrade is over 30 days old, else low |
+| Restart needed | `/run/reboot-required` exists (medium) |
+| No host firewall | incoming traffic is accepted (low) |
+| Part of the host report couldn't be read | says what, and how to fix it (low) |
 
 ### What each node exposes (port scans)
 
