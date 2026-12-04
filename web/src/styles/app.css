@@ -436,6 +436,17 @@ a {
 [data-section="7"] { --ops-section-colour: var(--ops-color-section-7); }
 [data-section="8"] { --ops-section-colour: var(--ops-color-section-8); }
 
+/* Pages other than the dashboard (Updates, History, Alerts) give their
+   sections the palette in turn, so neighbours differ. */
+:where(.page > .group:nth-of-type(8n + 1)) { --ops-section-colour: var(--ops-color-section-1); }
+:where(.page > .group:nth-of-type(8n + 2)) { --ops-section-colour: var(--ops-color-section-2); }
+:where(.page > .group:nth-of-type(8n + 3)) { --ops-section-colour: var(--ops-color-section-3); }
+:where(.page > .group:nth-of-type(8n + 4)) { --ops-section-colour: var(--ops-color-section-4); }
+:where(.page > .group:nth-of-type(8n + 5)) { --ops-section-colour: var(--ops-color-section-5); }
+:where(.page > .group:nth-of-type(8n + 6)) { --ops-section-colour: var(--ops-color-section-6); }
+:where(.page > .group:nth-of-type(8n + 7)) { --ops-section-colour: var(--ops-color-section-7); }
+:where(.page > .group:nth-of-type(8n + 8)) { --ops-section-colour: var(--ops-color-section-8); }
+
 .group {
   margin-bottom: var(--ops-space-5);
   padding: var(--ops-group-padding);
@@ -2104,3 +2115,11 @@ select {
 }
 
 .updates-section-note { margin: 0 0 var(--ops-space-2); }
+
+/* Links in a section's head take the head's text colour, so they stay
+   readable on a filled head. */
+.group-head > a.link-button {
+  margin-left: auto;
+  color: inherit;
+  font-weight: 600;
+}
