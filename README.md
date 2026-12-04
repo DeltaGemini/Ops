@@ -31,7 +31,8 @@ A self-hosted homelab dashboard, update manager and security audit in one tool.
   of your own, and a search box that filters tiles by name (press `/`). Drag
   tiles and whole sections into place; no YAML editing. Containers can be
   started, stopped and restarted from their tile, once you turn that on.
-- **Themes:** Light, Dark and an original sci-fi Console theme, plus your own
+- **Themes:** Light, Dark, an original sci-fi Console theme and the industrial
+  Jefferies theme, plus your own
   ([custom themes](docs/themes.md)): colours, section colours, a section
   sidebar, title bars and corner shapes are all design tokens.
 - **Updates:** shows which images have newer versions and the release notes in

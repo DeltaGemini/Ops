@@ -509,7 +509,7 @@ program into a volume the worker mounts read-only at `/scanner`.
 | Either hub | `api.github.com` | release notes, only when you open them on the Updates page; anonymous, cached for an hour |
 | Standby hub | the primary's agent endpoint (`OPS_PRIMARY_URL`) | copy the setup (TLS, pinned); while in control after a takeover, send its setup and update history there instead |
 | Web UI | the hub it was loaded from | API calls |
-| Web UI (your browser) | the icon CDN, `https://cdn.jsdelivr.net` by default (`OPS_ICON_CDN`; `off` switches it off) | tile icons, and the icon lists the icon picker searches. Requests carry no cookies and no referrer, but the CDN can see your browser's IP address and which icons it asks for. Nothing else is loaded from outside: no third-party scripts or fonts (the console theme's font is bundled), and the page's Content-Security-Policy allows only this one origin for images and fetches |
+| Web UI (your browser) | the icon CDN, `https://cdn.jsdelivr.net` by default (`OPS_ICON_CDN`; `off` switches it off) | tile icons, and the icon lists the icon picker searches. Requests carry no cookies and no referrer, but the CDN can see your browser's IP address and which icons it asks for. Nothing else is loaded from outside: no third-party scripts or fonts (the Console and Jefferies themes' font is bundled), and the page's Content-Security-Policy allows only this one origin for images and fetches |
 
 ## What Ops never does
 
