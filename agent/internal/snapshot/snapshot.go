@@ -11,12 +11,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net"
 	"sort"
 	"strings"
 	"time"
 
 	"ops/agent/internal/docker"
 	"ops/agent/internal/host"
+	"ops/agent/internal/listen"
 )
 
 var allowedLabels = map[string]bool{
@@ -156,6 +158,8 @@ type Snapshot struct {
 	Host        host.Info   `json:"host"`
 	Docker      Docker      `json:"docker"`
 	Containers  []Container `json:"containers"`
+	// Network is what the node listens on and its LAN address.
+	Network listen.Network `json:"network"`
 }
 
 // DockerAPI is the part of the Docker client the collector needs.
@@ -174,7 +178,10 @@ type Collector struct {
 	Docker   DockerAPI // nil when Docker collection is off
 	HostRoot string
 	ProcRoot string
-	Now      func() time.Time
+	SysRoot  string
+	// Addrs returns an interface's addresses; nil skips the LAN address.
+	Addrs func(string) ([]net.IP, error)
+	Now   func() time.Time
 
 	configs map[string]cachedConfig // full container ID → config
 }
@@ -194,6 +201,11 @@ func (c *Collector) Collect(ctx context.Context) Snapshot {
 		Host:        host.Read(c.HostRoot, proc),
 		Containers:  []Container{},
 	}
+	sys := c.SysRoot
+	if sys == "" {
+		sys = "/sys"
+	}
+	s.Network = listen.Read(proc, sys, c.Addrs)
 	if c.Docker == nil {
 		return s
 	}

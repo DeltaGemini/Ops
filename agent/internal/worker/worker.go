@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"ops/agent/internal/hubconn"
+	"ops/agent/internal/portscan"
 	"ops/agent/internal/scanner"
 )
 
@@ -43,6 +44,8 @@ type Config struct {
 	CacheDir string
 	TempDir  string
 	Timeout  time.Duration
+	// PortScan lets the hub hand this worker port scans of the nodes.
+	PortScan bool
 }
 
 var fingerprintRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
@@ -65,6 +68,14 @@ func Load(getenv func(string) string) (*Config, error) {
 		Trivy:    strings.TrimSpace(getenv("OPS_TRIVY")),
 		CacheDir: strings.TrimSpace(getenv("OPS_CACHE_DIR")),
 		Timeout:  15 * time.Minute,
+		PortScan: true,
+	}
+	switch v := strings.ToLower(strings.TrimSpace(getenv("OPS_PORT_SCAN"))); v {
+	case "", "on", "true", "yes":
+	case "off", "false", "no":
+		c.PortScan = false
+	default:
+		return nil, fmt.Errorf("OPS_PORT_SCAN must be on or off, got %q", v)
 	}
 	if c.Trivy == "" {
 		c.Trivy = "/scanner/trivy"
@@ -133,14 +144,22 @@ const MinGap = 3 * time.Second
 var ErrNotInControl = errors.New("this hub isn't in control")
 
 type pollAnswer struct {
-	Jobs    []scanner.Job `json:"jobs"`
-	Wait    int           `json:"wait"`
-	Refused string        `json:"refused"`
+	Jobs      []scanner.Job  `json:"jobs"`
+	PortScans []portscan.Job `json:"port_scans"`
+	Wait      int            `json:"wait"`
+	Refused   string         `json:"refused"`
+}
+
+// PortScanner checks which TCP ports of a node answer.
+type PortScanner interface {
+	Scan(ctx context.Context, job portscan.Job) portscan.Result
 }
 
 type Worker struct {
 	Config  *Config
 	Scanner scanner.Scanner
+	// Ports runs the hub's port scans; nil means this worker doesn't scan ports.
+	Ports   PortScanner
 	Version string
 	Log     *slog.Logger
 	// Client returns the HTTP client for a hub; tests replace it.
@@ -203,7 +222,7 @@ func (w *Worker) Round(ctx context.Context) time.Duration {
 			"scanner", info.Name, "version", info.Version)
 		return w.MaxWait
 	}
-	poll := map[string]any{"version": w.Version, "scanner": info}
+	poll := map[string]any{"version": w.Version, "scanner": info, "port_scan": w.Ports != nil}
 	for _, h := range w.Config.Hubs {
 		var ans pollAnswer
 		err := w.post(ctx, h, "/worker/v1/poll", poll, &ans)
@@ -228,6 +247,20 @@ func (w *Worker) Round(ctx context.Context) time.Duration {
 				"seconds", int(time.Since(start).Seconds()))
 			if err := w.post(ctx, h, "/worker/v1/results", res, nil); err != nil {
 				w.Log.Warn("couldn't report the scan; it will be handed out again", "hub", h.URL, "error", err)
+			}
+		}
+		for _, job := range ans.PortScans {
+			if w.Ports == nil {
+				break
+			}
+			res := w.Ports.Scan(ctx, job)
+			if ctx.Err() != nil {
+				return 0
+			}
+			w.Log.Info("port scan", "node", job.ID, "ok", res.OK, "error", res.Error, "open", len(res.Open),
+				"filtered", res.Filtered, "seconds", res.Seconds)
+			if err := w.post(ctx, h, "/worker/v1/ports", res, nil); err != nil {
+				w.Log.Warn("couldn't report the port scan; it will be handed out again", "hub", h.URL, "error", err)
 			}
 		}
 		wait := time.Duration(ans.Wait) * time.Second

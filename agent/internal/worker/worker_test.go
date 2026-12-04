@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"ops/agent/internal/portscan"
 	"ops/agent/internal/scanner"
 )
 
@@ -143,5 +144,40 @@ func TestNoScannerYetAsksForNothing(t *testing.T) {
 	}
 	if wait := w.Round(context.Background()); wait != time.Minute || hits != 0 {
 		t.Fatalf("wait %v hits %d", wait, hits)
+	}
+}
+
+type fakePorts struct{ jobs []portscan.Job }
+
+func (f *fakePorts) Scan(_ context.Context, job portscan.Job) portscan.Result {
+	f.jobs = append(f.jobs, job)
+	return portscan.Result{ID: job.ID, Address: job.Address, OK: true, Open: []int{22}}
+}
+
+func TestRoundRunsPortScans(t *testing.T) {
+	var got map[string]any
+	var asked map[string]any
+	hub := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/worker/v1/poll":
+			json.NewDecoder(r.Body).Decode(&asked)
+			io.WriteString(w, `{"jobs":[],"port_scans":[{"id":"node-a","address":"10.0.0.5"}],"wait":30}`)
+		case "/worker/v1/ports":
+			json.NewDecoder(r.Body).Decode(&got)
+			io.WriteString(w, `{"ok":true}`)
+		}
+	}))
+	defer hub.Close()
+	ports := &fakePorts{}
+	w := &Worker{
+		Config:  &Config{Key: "k", Hubs: []Hub{{URL: hub.URL, Fingerprint: fp(hub)}}},
+		Scanner: &fakeScanner{version: "0.76.2"}, Ports: ports, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Client: HTTPClient, Retry: time.Minute, MaxWait: 10 * time.Minute,
+	}
+	if wait := w.Round(context.Background()); wait != 30*time.Second {
+		t.Fatalf("wait %v", wait)
+	}
+	if asked["port_scan"] != true || len(ports.jobs) != 1 || got["id"] != "node-a" || got["ok"] != true {
+		t.Fatalf("asked %v jobs %v got %v", asked, ports.jobs, got)
 	}
 }

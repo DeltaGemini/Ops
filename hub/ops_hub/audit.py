@@ -178,7 +178,7 @@ def findings(state: Any, nodes: list[dict[str, Any]] | None = None) -> list[dict
         from .dashboard import build_nodes  # dashboard imports this module
 
         nodes = build_nodes(state, with_widgets=False)
-    from . import scans
+    from . import exposure, scans
     from .updates import SETTING as UPDATES_SETTING
     from .updates import node_arch
 
@@ -187,20 +187,23 @@ def findings(state: Any, nodes: list[dict[str, Any]] | None = None) -> list[dict
     updates = state.db.get_setting(UPDATES_SETTING) or {}
     done = scans.scans(state.db)
     out: list[dict[str, Any]] = []
+    ports = exposure.scans(state.db)
     for n in nodes:
         arch = node_arch({"host": n.get("host")})
+        node_items = exposure.node_findings(n, ports) if ports else []
         for c in n["containers"]:
             items = check_container(n["name"], c)
             cves = scans.container_finding(n["name"], arch, c, updates, done) if done else None
             if cves:
                 items.append(cves)
-            for f in items:
-                a = accepted.get(f["id"])
-                f["accepted"] = a is not None
-                f["accepted_at"] = (a or {}).get("at")
-                f["first_seen"] = seen.get(f["id"])
-                f["node_online"] = n["online"]
-                out.append(f)
+            node_items.extend(items)
+        for f in node_items:
+            a = accepted.get(f["id"])
+            f["accepted"] = a is not None
+            f["accepted_at"] = (a or {}).get("at")
+            f["first_seen"] = seen.get(f["id"])
+            f["node_online"] = n["online"]
+            out.append(f)
     order = {s: i for i, s in enumerate(SEVERITIES)}
     out.sort(key=lambda f: (f["accepted"], order[f["severity"]], f["node"], f["container"], f["id"]))
     return out

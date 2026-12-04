@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { scannerText } from "./security";
+import { findingPlace, portScanText, scannerText } from "./security";
 import type { ScannerStatus } from "./types";
 
 const base: ScannerStatus = {
@@ -59,5 +59,32 @@ describe("scannerText", () => {
     expect(
       scannerText({ ...base, workers: [{ name: "scanner", last_seen: null }] }),
     ).toMatch(/since it started/);
+  });
+});
+
+describe("findingPlace and portScanText", () => {
+  it("names the node alone for node findings", () => {
+    expect(findingPlace({ container: "web", node: "node-a" })).toBe("web on node-a");
+    expect(findingPlace({ container: "", node: "node-a" }, " · ")).toBe("node-a");
+  });
+
+  it("summarises port scans", () => {
+    const w = { ...base, workers: [{ name: "scanner", last_seen: 1000 }] };
+    expect(portScanText(null)).toBe("");
+    expect(portScanText({ ...w, port_scan: false })).toMatch(/switched off/);
+    expect(portScanText({ ...w, port_scans: [] })).toMatch(/No node has been port-scanned/);
+    const text = portScanText(
+      {
+        ...w,
+        port_scans: [
+          { node: "node-a", address: "10.0.0.5", scanned_at: 1000, ok: true, error: null, open: 3, filtered: 0 },
+          { node: "node-b", address: "10.0.0.6", scanned_at: 1000, ok: false, error: "no answer", open: 0, filtered: 0 },
+        ],
+      },
+      1000 + 4 * 86400,
+    );
+    expect(text).toContain("node-a: 3 open");
+    expect(text).toContain("out of date");
+    expect(text).toContain("node-b: failed");
   });
 });

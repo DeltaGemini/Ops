@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../api";
 import { ago, clock, duration } from "../format";
-import { scannerText } from "../security";
+import { findingPlace, portScanText, scannerText } from "../security";
 import type { Alert, Dashboard, Finding, Outage, ScannerStatus, SecuritySummary } from "../types";
 
 interface Props {
@@ -185,7 +185,7 @@ function FindingRow({ f, canAccept, onAccept }: { f: Finding; canAccept: boolean
         <strong>{f.title}</strong>
         <span className="muted small">
           {" "}
-          {f.container} on {f.node}
+          {findingPlace(f)}
           {!f.node_online && " (offline; last known settings)"}
           {f.first_seen ? ` · since ${ago(f.first_seen)}` : ""}
           {f.accepted && f.accepted_at ? ` · accepted ${ago(f.accepted_at)}` : ""}
@@ -328,11 +328,13 @@ function FindingsSection({ data }: { data: Dashboard }) {
         {result && result.summary.open > 0 && <SeverityBar s={result.summary} />}
         <p className="muted small">
           Ops checks each running container's settings as its agent reports them (privileges, mounts, capabilities,
-          published ports, user, limits), and its image for known vulnerabilities. Accept a finding you've decided
+          published ports, user, limits), its image for known vulnerabilities, and which ports of each node answer
+          from elsewhere on the network. Accept a finding you've decided
           to live with: it stays listed but stops alerting. Low findings don't count towards the Alerts badge.
           {!canAccept && " Accept findings on the hub in control."}
         </p>
         {result && <p className="muted small">{scannerText(result.scanner)}</p>}
+        {result && portScanText(result.scanner) && <p className="muted small">{portScanText(result.scanner)}</p>}
         {error && (
           <p className="banner" data-tone="warning" role="status">
             {error}

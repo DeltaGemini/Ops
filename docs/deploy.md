@@ -531,6 +531,12 @@ sudo sh -c 'umask 077; printf "%s" "opsw_PASTE_THE_KEY" > /srv/ops-secrets/worke
 sudo chown 65532:65532 /srv/ops-secrets/worker_key
 ```
 
+Create the key file **before** you start the stack: if it doesn't exist,
+Docker creates an empty directory in its place, and the worker can't read
+it (remove the directory with `sudo rmdir`, then write the file). Copy the
+key from a line that isn't wrapped: a key is `opsw_` and 43 more
+characters, 48 in all, and `ops-worker check` warns about a shorter one.
+
 ```yaml
 services:
   # Copies the pinned Trivy release into the shared volume, then exits.
@@ -544,7 +550,7 @@ services:
       - ops-scanner:/scanner
 
   ops-worker:
-    image: ghcr.io/OWNER/ops-worker:0.6
+    image: ghcr.io/OWNER/ops-worker:0.7
     container_name: ops-worker
     restart: unless-stopped
     depends_on:
@@ -623,6 +629,32 @@ fixes each. A fix usually arrives as a newer image from the maintainer, so
 the remedy is an update. When a container runs an older image than its tag
 points to, the finding says so: update it first.
 
+### What each node exposes (port scans)
+
+With a scanner worker (0.7 or later), Ops also checks which TCP ports of
+each node answer from elsewhere on your network. Once a day, inside
+`OPS_SCAN_WINDOW`, the worker tries a connection to every port of each
+node's LAN address and closes it straight away, sending nothing. The agent
+(0.7 or later) reports that address, the interface carrying the default
+route, and what the node listens on. Only private IPv4 addresses are ever
+scanned.
+
+Ops compares the two and raises:
+
+| Finding | When |
+|---|---|
+| Port N (*service*) is reachable from the network | a port usually used by something that shouldn't be open to the whole network answers: the Docker API (high, or medium through a socket proxy), databases, Redis, Telnet (high); FTP, VNC, Remote Desktop, Ollama, FlareSolverr, a Dozzle agent (medium); rpcbind (low) |
+| Port N gets past the firewall | the node's firewall blocks most ports, yet a port a container publishes answers: Docker's rules skip the firewall's INPUT chain, so filter it in `DOCKER-USER` or bind it to one address (medium). On a node where Docker runs but the agent can't see it, any reachable port gets this as low: either the firewall allows it, or a container publishes it |
+| N TCP ports reachable from the network | always, low: the list of open ports and who answers on each (a container, the host, or `?`). Accepting it hides it until the list changes |
+
+A node "blocks most ports" when most ports gave no answer at all (a
+firewall drops them), or when something listening on every address didn't
+answer. Switch scans off with `OPS_PORT_SCAN=off` on the hub or the worker.
+
+Some networks watch for port scans; the scan comes from the worker's own
+address, once a day per node. If a node's firewall logs dropped packets, a
+scan adds a burst of those entries.
+
 ## Node management
 
 ```bash
@@ -667,6 +699,7 @@ Hub:
 | `OPS_PEER_INTERVAL` | `60` | standby only: seconds between check-ins with the primary (15 to 3600) |
 | `OPS_UPDATE_INTERVAL` | `21600` | primary only: seconds between image update checks (3600 to 604800), or `0` for Check now only |
 | `OPS_SCAN_WINDOW` | `01-06` | hours (hub local time) when images are rescanned, for example `22-05`; `any` for any time. Images never scanned are scanned at once |
+| `OPS_PORT_SCAN` | `on` | hand the scanner worker a daily port scan of each node's LAN address (inside the scan window); `off` to stop |
 
 Agent:
 
