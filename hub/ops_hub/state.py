@@ -41,6 +41,10 @@ class HubState:
     hostchecks: Any = None
     # Tailscale device checks.
     tailscale: Any = None
+    # Device tokens: last-used bookkeeping.
+    tokens: Any = None
+    # Open event streams.
+    streams: Any = None
 
     @classmethod
     def create(cls, settings: Settings, db: Database | None = None) -> "HubState":
@@ -81,6 +85,11 @@ class HubState:
         from .tailscale import TailscaleCheck
 
         state.tailscale = TailscaleCheck(state)
+        from .companion import Streams
+        from .tokens import TokenCache
+
+        state.tokens = TokenCache()
+        state.streams = Streams()
         return state
 
     @property

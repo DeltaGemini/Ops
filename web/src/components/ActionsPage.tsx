@@ -4,6 +4,7 @@ import { actionStatus, normaliseMac, runText } from "../actions";
 import { api, ApiError } from "../api";
 import { ago } from "../format";
 import type { ActionsResponse, Dashboard, OpsAction } from "../types";
+import { DevicesPanel } from "./DevicesPanel";
 import { PowerIcon } from "./Icons";
 import { Modal } from "./Modal";
 
@@ -119,6 +120,7 @@ export function ActionsPage({ data }: Props) {
           </ul>
         </section>
       )}
+      {res && <DevicesPanel writable={writable} />}
       {editing && (
         <ActionDialog
           action={editing === "new" ? null : editing}

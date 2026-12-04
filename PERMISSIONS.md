@@ -206,8 +206,17 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
     commands.
   - `agent-tls.key` / `agent-tls.crt`: the agent endpoint's key (mode 0600)
     and certificate.
-- **Stored hashed:** node agent keys and standby peer keys (SHA-256). The
-  plain key is shown once when it is issued and never stored.
+- **Stored hashed:** node agent keys, standby peer keys and device tokens
+  (SHA-256). The plain key or token is shown once when it is issued and
+  never stored or logged. Device tokens (with their names and scopes) are
+  part of the setup a standby copies; when each was last used is kept per
+  hub.
+- **Device tokens** let companion apps use part of the API with an
+  `Authorization: Bearer` header, limited by scope: `read` (the status
+  summary, the event stream and the list of actions, without MAC
+  addresses), `actions` (run named actions) and `updates` (the image update
+  list and Check now). A token never reaches the admin pages, the setup or
+  other tokens. At most 20 event streams are open at once.
 - **Stored encrypted:** service widget credentials (API keys; AdGuard Home
   username and password), with Fernet (AES-128-CBC and HMAC-SHA256) using
   the widget secrets key above. The API never returns them, only whether a

@@ -1559,3 +1559,23 @@ select {
 .action-runs span {
   color: var(--ops-color-text-muted);
 }
+
+.device-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: var(--ops-space-2);
+}
+
+.device-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ops-space-1);
+}
+
+.token-value {
+  font-family: var(--ops-font-mono);
+  width: 100%;
+}
