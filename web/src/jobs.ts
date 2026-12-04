@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Wording for update and rollback jobs, kept apart from the UI so it can be tested.
-import type { ControlAction, JobItem, JobStep, UpdateJob, UpdatePolicy } from "./types";
+import type { ControlAction, JobItem, JobStep, UpdateItem, UpdateJob, UpdatePolicy } from "./types";
 
 export const POLICY_NAMES: Record<UpdatePolicy, string> = {
   manual: "Manual",
@@ -73,7 +73,10 @@ export function itemText(item: JobItem, kind: UpdateJob["kind"]): string {
         : "Updated and running.";
     case "unchanged":
       return "Already had the newest image; redeployed and running.";
+    case "rolled_back":
+      return item.note ?? "Put back on its previous image with the rest of its stack.";
     case "unhealthy":
+      if (item.note) return `Redeployed, but not healthy: ${failedStep(item)?.error ?? "check the container"}. ${item.note}`;
       if (isControl(kind)) return `${CONTROL_VERBS[kind].verb === "Start" ? "Started" : "Restarted"}, but not healthy: ${last?.error ?? "check the container"}.`;
       return `Redeployed, but not healthy: ${last?.error ?? "check the container"}.`;
     case "refused":
@@ -82,8 +85,11 @@ export function itemText(item: JobItem, kind: UpdateJob["kind"]): string {
       return "Cut short when the hub restarted; check the container.";
     case "skipped":
       return item.note ?? "Skipped.";
-    default:
+    default: {
+      const failed = failedStep(item);
+      if (item.note) return failed ? `${stepName(failed)} failed: ${failed.error ?? "no reason given"}. ${item.note}` : item.note;
       return `${last ? stepName(last) : "Update"} failed: ${last?.error ?? "no reason given"}.`;
+    }
   }
 }
 
@@ -93,7 +99,7 @@ export interface Progress {
   state: "waiting" | "active" | "done" | "failed" | "skipped";
 }
 
-const FAILED: JobItem["status"][] = ["unhealthy", "failed", "refused", "interrupted"];
+const FAILED: JobItem["status"][] = ["unhealthy", "failed", "refused", "interrupted", "rolled_back"];
 
 /**
  * How far an item has got, from the steps it has finished. An update is
@@ -122,6 +128,11 @@ export function jobProgress(job: UpdateJob): { percent: number; finished: number
   const finished = all.filter((p) => p.state !== "active" && p.state !== "waiting").length;
   const percent = total ? Math.round(all.reduce((sum, p) => sum + p.percent, 0) / total) : 0;
   return { percent, finished, total };
+}
+
+/** The step that failed, for its error (a rollback may come after it). */
+function failedStep(item: JobItem): JobStep | undefined {
+  return [...item.steps].reverse().find((s) => s.status !== "done");
 }
 
 export function jobTitle(job: UpdateJob): string {
@@ -163,4 +174,19 @@ export function canRollback(job: UpdateJob, item: JobItem): boolean {
 export function shortId(id: string | null | undefined): string {
   if (!id) return "";
   return id.replace(/^sha256:/, "").slice(0, 12);
+}
+
+/** Stacks in a preview whose containers update together, with their members. */
+export function stackGroups(ready: { key: string }[], info: UpdateItem[]): { node: string; stack: string; names: string[] }[] {
+  const byKey = new Map(info.map((u) => [u.key, u]));
+  const groups = new Map<string, { node: string; stack: string; names: string[] }>();
+  for (const r of ready) {
+    const u = byKey.get(r.key);
+    if (!u?.stack || !u.stack_together) continue;
+    const id = `${u.node}/${u.stack}`;
+    const g = groups.get(id) ?? { node: u.node, stack: u.stack, names: [] };
+    g.names.push(u.container);
+    groups.set(id, g);
+  }
+  return [...groups.values()].filter((g) => g.names.length > 1);
 }

@@ -81,6 +81,8 @@ export const api = {
   updateJobs: (limit = 20) => request<{ jobs: UpdateJob[] }>("GET", `/updates/jobs?limit=${limit}`),
   controlContainer: (key: string, action: ControlAction) =>
     request<UpdateJob>("POST", "/containers/control", { key, action, confirm: true }),
+  setStackMode: (node: string, project: string, together: boolean) =>
+    request<{ together: boolean }>("PUT", "/updates/stack", { node, project, together }),
   setPolicy: (key: string, policy: UpdatePolicy) =>
     request<{ key: string; policy: UpdatePolicy; policy_note: string | null; policy_warning?: string | null }>("PUT", "/updates/policy", {
       key,

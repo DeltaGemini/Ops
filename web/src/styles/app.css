@@ -1879,7 +1879,8 @@ select {
   height: 1rem;
 }
 
-.updates-blocked {
+.updates-blocked,
+.updates-stack {
   display: block;
   color: var(--ops-color-text-muted);
 }

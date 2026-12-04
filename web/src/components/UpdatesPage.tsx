@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import { ago, clock, duration } from "../format";
-import { POLICY_HELP, POLICY_NAMES } from "../jobs";
+import { POLICY_HELP, POLICY_NAMES, stackGroups } from "../jobs";
 import { Markdown } from "../markdown";
 import type {
   Dashboard,
@@ -59,7 +59,10 @@ function scheduleText(r: UpdatesResponse, standby: boolean): string {
 
 interface Selection {
   selected: Set<string>;
+  /** Ticking a container also ticks the rest of its stack that has updates. */
   toggle: (key: string) => void;
+  /** Other containers in its stack that tick with it. */
+  mates: (key: string) => UpdateItem[];
   setMany: (keys: string[], on: boolean) => void;
 }
 
@@ -139,6 +142,16 @@ function Row({
             <strong>{u.container}</strong>
             <span className="muted small"> on {u.node}</span>
             {selection && u.blocked && <span className="updates-blocked small">{u.blocked}</span>}
+            {selection && !u.blocked && selection.mates(u.key).length > 0 && (
+              <span className="muted small updates-stack">
+                Updates together with{" "}
+                {selection
+                  .mates(u.key)
+                  .map((m) => m.container)
+                  .join(", ")}{" "}
+                (stack {u.stack})
+              </span>
+            )}
           </span>
         </span>
       </td>
@@ -316,14 +329,31 @@ export function UpdatesPage({ data }: Props) {
     return () => window.clearInterval(t);
   }, [jobRunning, loadJobs]);
 
+  const mates = (key: string): UpdateItem[] => {
+    const u = result?.items.find((i) => i.key === key);
+    if (!u?.stack || !u.stack_together) return [];
+    return (result?.items ?? []).filter(
+      (i) =>
+        i.key !== key &&
+        i.node === u.node &&
+        i.stack === u.stack &&
+        !i.blocked &&
+        (i.status === "update" || i.status === "major"),
+    );
+  };
+
   const selection: Selection | undefined = canUpdate
     ? {
         selected,
+        mates,
         toggle: (key) =>
           setSelected((s) => {
             const next = new Set(s);
             if (next.has(key)) next.delete(key);
-            else next.add(key);
+            else {
+              next.add(key);
+              for (const m of mates(key)) next.add(m.key);
+            }
             return next;
           }),
         setMany: (keys, on) =>
@@ -350,7 +380,12 @@ export function UpdatesPage({ data }: Props) {
                     ...res,
                     items: res.items.map((i) =>
                       i.key === u.key
-                        ? { ...i, policy: r.policy, policy_note: r.policy_note, policy_warning: r.policy_warning }
+                        ? {
+                            ...i,
+                            policy: r.policy,
+                            policy_note: r.policy_note,
+                            policy_warning: r.policy_warning,
+                          }
                         : i,
                     ),
                   }
@@ -391,7 +426,8 @@ export function UpdatesPage({ data }: Props) {
       setResult((r) => (r ? { ...r, summary: { ...r.summary, running: true } } : r));
       window.setTimeout(load, 1000);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 429) setMessage("Checked less than a minute ago. Try again shortly.");
+      if (err instanceof ApiError && err.status === 429)
+        setMessage("Checked less than a minute ago. Try again shortly.");
       else setMessage(err instanceof ApiError ? err.message : "Could not start a check.");
     }
   }
@@ -500,7 +536,14 @@ export function UpdatesPage({ data }: Props) {
         </>
       )}
       {notesFor && <NotesDialog item={notesFor} onClose={() => setNotesFor(null)} />}
-      {previewing && <PreviewDialog keys={previewing} onClose={() => setPreviewing(null)} onStarted={started} />}
+      {previewing && (
+        <PreviewDialog
+          keys={previewing}
+          info={result?.items ?? []}
+          onClose={() => setPreviewing(null)}
+          onStarted={started}
+        />
+      )}
       {rollbackFor && <RollbackDialog item={rollbackFor} onClose={() => setRollbackFor(null)} onStarted={started} />}
     </main>
   );
@@ -568,12 +611,50 @@ function NotesDialog({ item, onClose }: { item: UpdateItem; onClose: () => void 
   );
 }
 
+function StackNote({ node, stack, names }: { node: string; stack: string; names: string[] }) {
+  const [separate, setSeparate] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  function change(together: boolean) {
+    setError(null);
+    api
+      .setStackMode(node, stack, together)
+      .then(() => setSeparate(!together))
+      .catch((err) => setError(err instanceof ApiError ? err.message : "Could not save that."));
+  }
+  return (
+    <p className="banner small" role="note">
+      <span>
+        {separate ? (
+          <>
+            Stack <strong>{stack}</strong> on {node} now updates one container at a time.{" "}
+            <button className="link-button" onClick={() => change(true)}>
+              Update it together again
+            </button>
+          </>
+        ) : (
+          <>
+            Stack <strong>{stack}</strong> on {node} updates together: {names.join(", ")}. Every image is pulled first;
+            then they're redeployed in the stack's start order and checked together, and if one fails, all of them go
+            back to their previous images.{" "}
+            <button className="link-button" onClick={() => change(false)}>
+              Update this stack one at a time from now on
+            </button>
+          </>
+        )}
+        {error && <span> {error}</span>}
+      </span>
+    </p>
+  );
+}
+
 function PreviewDialog({
   keys,
+  info,
   onClose,
   onStarted,
 }: {
   keys: string[];
+  info: UpdateItem[];
   onClose: () => void;
   onStarted: (job: UpdateJob) => void;
 }) {
@@ -608,10 +689,11 @@ function PreviewDialog({
         {items && (
           <p className="muted small">
             Nothing has run yet. For each container, OpenMediaVault will pull the new image, then recreate just that
-            service. Ops then waits up to 2 minutes for it to be running and healthy. If the image changed, the old
-            one is kept so you can roll back.
+            service. Ops then waits up to 2 minutes for it to be running and healthy. If the image changed, the old one
+            is kept so you can roll back.
           </p>
         )}
+        {items && stackGroups(ready, info).map((g) => <StackNote key={`${g.node}/${g.stack}`} {...g} />)}
         {items?.map((i) => (
           <section key={i.key} className="preview-item" data-ok={i.ok}>
             <h3>
@@ -686,7 +768,9 @@ function RunningJobs({
         <JobList jobs={running} canUpdate={canUpdate} onRollback={onRollback} />
       ) : (
         <p className="muted small">
-          {last ? "Nothing running. Past updates, rollbacks and container actions are on the History page." : "Nothing has run yet."}
+          {last
+            ? "Nothing running. Past updates, rollbacks and container actions are on the History page."
+            : "Nothing has run yet."}
         </p>
       )}
     </section>

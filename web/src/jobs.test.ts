@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { canRollback, itemProgress, itemText, jobProgress, jobStatusText, jobTitle, shortId } from "./jobs";
-import type { JobItem, UpdateJob } from "./types";
+import { canRollback, itemProgress, itemText, jobProgress, jobStatusText, jobTitle, shortId, stackGroups } from "./jobs";
+import type { JobItem, UpdateItem, UpdateJob } from "./types";
 
 const pull = (before: string, after: string) => ({
   command: "pull_image" as const,
@@ -86,5 +86,22 @@ describe("jobs", () => {
     expect(itemProgress(item({ status: "failed", steps: [] }), "update").state).toBe("failed");
     const j = job([item(), item({ status: "waiting", steps: [] }), item({ status: "running" })], { status: "running" });
     expect(jobProgress(j)).toEqual({ percent: 50, finished: 1, total: 3 });
+  });
+
+  it("explains stack updates", () => {
+    const health = { command: "health" as const, status: "failed" as const, error: "app is exited", at: 3 };
+    const back = { command: "rollback" as const, status: "done" as const, at: 4 };
+    const bad = item({ status: "unhealthy", steps: [pull("a", "b"), health, back], note: "Stack photos was put back on its previous images." });
+    expect(itemText(bad, "update")).toBe("Redeployed, but not healthy: app is exited. Stack photos was put back on its previous images.");
+    const mate = item({ status: "rolled_back", note: "Put back on its previous image with the rest of stack photos, because app failed." });
+    expect(itemText(mate, "update")).toContain("because app failed");
+    expect(itemProgress(mate, "update").state).toBe("failed");
+  });
+  it("groups a preview by stacks that update together", () => {
+    const u = (container: string, stack: string | null, together = true) =>
+      ({ key: `container:node-a/${container}`, node: "node-a", container, stack, stack_together: together }) as UpdateItem;
+    const info = [u("server", "photos"), u("ml", "photos"), u("solo", "other"), u("x", null), u("p", "sep", false), u("q", "sep", false)];
+    const ready = info.map((i) => ({ key: i.key }));
+    expect(stackGroups(ready, info)).toEqual([{ node: "node-a", stack: "photos", names: ["server", "ml"] }]);
   });
 });

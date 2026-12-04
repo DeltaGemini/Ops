@@ -273,7 +273,7 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
     sample for 48 hours, 5-minute averages for 30 days), outage history
     (one year), widget settings, registered standby hubs, term number,
     each container's update policy and which image an automatic update
-    last tried, which role the hub acts in and any takeover (who, when,
+    last tried, which compose stacks update one container at a time, which role the hub acts in and any takeover (who, when,
     term, when the last takeover copy arrived), the last 200 update and rollback jobs (steps, results, image IDs and
     up to 8 KB of output per step), named actions (for Wake-on-LAN: the
     machine's MAC address, the broadcast address and which nodes send it)
