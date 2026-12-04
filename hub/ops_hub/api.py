@@ -264,6 +264,9 @@ def updates(state: HubState = Depends(get_state)) -> dict[str, Any]:
                     "state": c.get("state"),
                     # Why Ops can't update this container now, or None.
                     "blocked": state.commands.why_not(n["name"], c) if state.commands else "not available",
+                    # Whether that is for good (pinned by digest, not managed by
+                    # the deploy backend) rather than for now (offline, standby).
+                    "cannot_update": bool(state.commands and state.commands.cannot_update(c)),
                     "policy": policy,
                     # Why it must stay manual (Ops itself, a scanner), or None.
                     "policy_fixed": policy_fixed(c.get("image")),
@@ -523,6 +526,8 @@ def check_updates(state: HubState = Depends(get_state)) -> dict[str, Any]:
     outcome = state.updates.request_check()
     if outcome == "too_soon":
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "A check was started less than a minute ago.")
+    if state.commands is not None:
+        state.commands.forget_unmanaged()
     return {"started": outcome == "started", "running": True}
 
 

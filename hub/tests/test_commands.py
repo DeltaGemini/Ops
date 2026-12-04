@@ -520,5 +520,26 @@ def test_unmanaged_containers_are_not_offered(state, admin):
     state.commands.remember_unmanaged("node-a", "app", {"status": "refused",
                                                          "error": "app is not managed by OpenMediaVault (x)"})
     assert CONTAINER in state.db.get_setting(commands.UNMANAGED_SETTING)
+    state.commands.forget_unmanaged()
+    assert state.db.get_setting(commands.UNMANAGED_SETTING) == {}
     assert commands.DIGEST_REASON == state.commands.why_not(
         "node-a", {"key": CONTAINER, "id": "2", "image": "example/app@sha256:" + "a" * 64})
+
+
+def test_cannot_update_is_listed_apart_and_not_counted(state, admin):
+    from ops_hub.updates import SETTING, image_key
+    from ops_hub.registry import parse_ref
+
+    _node(state)
+    snap = state.db.get_node("node-a").snapshot
+    pinned = "example/db:9@sha256:" + "a" * 64
+    snap["containers"].append({"id": "5", "name": "db", "image": pinned, "image_id": "sha256:" + "c" * 64,
+                               "labels": {}, "state": "running", "status": "Up"})
+    state.db.set_snapshot("node-a", snap)
+    new = "sha256:" + "b" * 64
+    state.db.set_setting(SETTING, {"images": {image_key(parse_ref(pinned), "amd64"): {
+        "ids": {"index": new}, "digest": new, "checked_at": 1, "error": None}}})
+    items = {i["key"]: i for i in admin.get("/api/v1/updates").json()["items"]}
+    db = items["container:node-a/db"]
+    assert db["status"] == "update" and db["cannot_update"] and db["pin"] == "example/db:9@" + new
+    assert admin.get("/api/v1/updates").json()["summary"]["waiting"] == 0

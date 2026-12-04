@@ -84,6 +84,9 @@ def check_image(client: Client, ref: ImageRef, arch: str, cache: dict[str, Any],
             ids = client.resolve(ref, top, arch)
             cache[ckey] = ids
         entry["ids"] = ids
+        # What the tag points to now (for a multi-platform image, its index):
+        # the digest to pin to, for containers pinned by digest.
+        entry["digest"] = top
         repo = f"{ref.registry}/{ref.repository}"
         if is_version(ref.tag):
             if repo not in tags:
@@ -126,7 +129,7 @@ def container_update(container: dict[str, Any], arch: str, results: dict[str, An
     elif status == "current" and major:
         # Shown, but not counted as waiting: a major upgrade is a decision.
         status = "major"
-    return {
+    out = {
         **base,
         "status": status,
         "newer": newer,
@@ -134,6 +137,11 @@ def container_update(container: dict[str, Any], arch: str, results: dict[str, An
         "checked_at": entry.get("checked_at"),
         "error": None,
     }
+    if ref.digest and status == "update" and entry.get("digest"):
+        # Pinned by digest: updating means changing the digest in the deploy
+        # backend, so say which one the tag points to now.
+        out["pin"] = image.split("@", 1)[0] + "@" + entry["digest"]
+    return out
 
 
 WAITING = ("update", "newer", "untagged")

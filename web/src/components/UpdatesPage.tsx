@@ -16,6 +16,7 @@ import type {
 } from "../types";
 import { AppIcon } from "./AppIcon";
 import { JobList, RollbackDialog } from "./History";
+import { ChevronIcon } from "./Icons";
 import { Modal } from "./Modal";
 import { updateBadge, updateText } from "./Tiles";
 
@@ -151,6 +152,7 @@ function Row({
           </span>
         )}{" "}
         {detail(u)}
+        {u.pin && <PinLine pin={u.pin} />}
         {notes && (
           <>
             {" · "}
@@ -170,6 +172,28 @@ function Row({
         <PolicyCell u={u} onPolicy={onPolicy} />
       </td>
     </tr>
+  );
+}
+
+/** The digest-pinned reference to paste into the deploy backend. */
+function PinLine({ pin }: { pin: string }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(pin);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  }
+  return (
+    <span className="updates-pin small">
+      To update, change the image in your deploy backend to <code>{pin}</code>{" "}
+      <button className="link-button" onClick={copy}>
+        {copied ? "Copied" : "Copy"}
+      </button>
+    </span>
   );
 }
 
@@ -203,23 +227,41 @@ function Section({
   onNotes,
   selection,
   onPolicy,
+  folded,
+  note,
 }: {
   title: string;
   items: UpdateItem[];
   empty?: string;
+  /** Starts folded; the head opens it. */
+  folded?: boolean;
+  note?: string;
   onNotes: (u: UpdateItem) => void;
   selection?: Selection;
   onPolicy?: PolicyChange;
 }) {
+  const [closed, setClosed] = useState(!!folded);
   if (!items.length && !empty) return null;
   return (
     <section className="group">
       <div className="group-head">
-        <h2 className="group-title">
-          {title} <span className="muted">({items.length})</span>
-        </h2>
+        {folded ? (
+          <h2 className="group-title">
+            <button className="group-toggle" aria-expanded={!closed} onClick={() => setClosed((c) => !c)}>
+              <span className="group-chevron">
+                <ChevronIcon />
+              </span>
+              <span className="group-title-text">{title}</span> <span className="muted">({items.length})</span>
+            </button>
+          </h2>
+        ) : (
+          <h2 className="group-title">
+            {title} <span className="muted">({items.length})</span>
+          </h2>
+        )}
       </div>
-      {items.length === 0 ? (
+      {closed ? null : note && <p className="muted small updates-section-note">{note}</p>}
+      {closed ? null : items.length === 0 ? (
         <p className="panel muted">{empty}</p>
       ) : (
         <div className="table-wrap">
@@ -355,9 +397,11 @@ export function UpdatesPage({ data }: Props) {
   }
 
   const items = result?.items ?? [];
-  const waiting = items.filter((u) => u.status === "update" || u.status === "untagged" || u.status === "newer");
-  const major = items.filter((u) => u.status === "major");
-  const failed = items.filter((u) => u.status === "unknown" || u.status === "unchecked");
+  const fixed = items.filter((u) => u.cannot_update && u.status !== "current");
+  const open = items.filter((u) => !(u.cannot_update && u.status !== "current"));
+  const waiting = open.filter((u) => u.status === "update" || u.status === "untagged" || u.status === "newer");
+  const major = open.filter((u) => u.status === "major");
+  const failed = open.filter((u) => u.status === "unknown" || u.status === "unchecked");
   const current = items.filter((u) => u.status === "current");
 
   return (
@@ -441,6 +485,14 @@ export function UpdatesPage({ data }: Props) {
             items={major}
             onNotes={setNotesFor}
             selection={selection}
+            onPolicy={onPolicy}
+          />
+          <Section
+            title="Can't update from Ops"
+            items={fixed}
+            folded
+            note="Pinned by digest, or not managed by your deploy backend. Update these in the deploy backend; for pinned images, the line to paste is shown."
+            onNotes={setNotesFor}
             onPolicy={onPolicy}
           />
           <Section title="Couldn't check" items={failed} onNotes={setNotesFor} onPolicy={onPolicy} />
