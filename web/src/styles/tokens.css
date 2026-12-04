@@ -101,6 +101,23 @@
   --ops-tile-clip: none;
   --ops-stat-clip: none;
   --ops-section-clip: none;
+  /* Tile background (a colour or a gradient), and an optional band along
+     each tile's top edge, for colour-blocked themes. */
+  --ops-tile-bg: var(--ops-color-surface);
+  --ops-tile-band: none;
+  --ops-tile-band-height: 0px;
+  /* Meter bars: height, corners, and an optional CSS mask that cuts them
+     into segments (track and fill alike). */
+  --ops-bar-height: 0.45rem;
+  --ops-bar-radius: var(--ops-radius-pill);
+  --ops-bar-mask: none;
+  /* A pattern in the section colour behind the section head (it shows
+     beside the title), drawn through a CSS mask; invisible by default. */
+  --ops-group-head-mask: linear-gradient(transparent, transparent);
+  --ops-group-head-pattern-opacity: 1;
+  /* An optional band along the bottom of the header. */
+  --ops-header-band: none;
+  --ops-header-band-height: 0px;
   /* Stat boxes on service tiles. */
   --ops-stat-bg: var(--ops-color-surface-2);
   --ops-stat-radius: var(--ops-radius-sm);
@@ -343,10 +360,12 @@
 }
 
 /*
- * Occupation: an original industrial theme. Dark bronze background, amber,
- * rust and gold section bars, a column of section buttons, and cut
- * (chamfered) corners on tiles and stat boxes. Font: Antonio (SIL Open
- * Font License 1.1), bundled in /fonts, as for Jefferies.
+ * Occupation: an original theme of colour-blocked panels. Black ground,
+ * aqua and dusty-rose blocks separated by black seams like leaded glass,
+ * slanted segmented meters, chevron section bars and buttons, angular cut
+ * tiles with a segmented band along the top, and small yellow and red
+ * accents. Font: Antonio (SIL Open Font License 1.1), bundled in /fonts,
+ * as for Jefferies.
  */
 :root[data-theme="occupation"] {
   color-scheme: dark;
@@ -356,76 +375,96 @@
   --ops-display-weight: 600;
   --ops-display-spacing: 0.06em;
   --ops-text-md: 1.0625rem;
-  --ops-radius-sm: 0;
-  --ops-color-cat-media: #e6bd7a;
-  --ops-color-cat-arr: #e8a33d;
-  --ops-color-cat-downloads: #9fa070;
-  --ops-color-cat-network: #d98a4e;
-  --ops-color-cat-monitoring: #c8642a;
-  --ops-color-cat-admin: #bfa585;
-  --ops-color-cat-apps: #f0c75a;
-  --ops-color-cat-home: #c0503c;
-  --ops-color-cat-other: #bfa585;
+
+  --ops-color-bg: #000000;
+  --ops-color-surface: #0a1514;
+  --ops-color-surface-2: #1f0f13;
+  --ops-color-header: #000000;
+  --ops-color-text: #d8fffa;
+  --ops-color-text-muted: #dfa0ab;
+  --ops-color-border: #1d4a46;
+  --ops-color-accent: #3ef2df;
+  --ops-color-accent-contrast: #001513;
+  --ops-color-focus: rgba(62, 242, 223, 0.5);
+  --ops-color-healthy: #3ef2df;
+  --ops-color-healthy-bg: rgba(62, 242, 223, 0.14);
+  --ops-color-warning: #f2e23c;
+  --ops-color-warning-bg: rgba(242, 226, 60, 0.15);
+  --ops-color-critical: #ff5a3c;
+  --ops-color-critical-bg: rgba(255, 90, 60, 0.2);
+  --ops-color-stopped: #c48a95;
+  --ops-color-stopped-bg: rgba(196, 138, 149, 0.14);
+  --ops-color-offline: #7f8f8d;
+  --ops-color-group-frame: #3ef2df;
+  --ops-color-section-1: #3ef2df;
+  --ops-color-section-2: #c06a7b;
+  --ops-color-section-3: #2bb5a8;
+  --ops-color-section-4: #d98f9b;
+  --ops-color-section-5: #8ff0e4;
+  --ops-color-section-6: #b8606f;
+  --ops-color-section-7: #f2e23c;
+  --ops-color-section-8: #e5826a;
+  --ops-color-cat-media: #d98f9b;
+  --ops-color-cat-arr: #e5826a;
+  --ops-color-cat-downloads: #3ef2df;
+  --ops-color-cat-network: #2bb5a8;
+  --ops-color-cat-monitoring: #c06a7b;
+  --ops-color-cat-admin: #a8c9c5;
+  --ops-color-cat-apps: #f2e23c;
+  --ops-color-cat-home: #ff7a5c;
+  --ops-color-cat-other: #a8c9c5;
   --ops-shadow: none;
-  --ops-color-bg: #0c0905;
-  --ops-color-surface: #1b130a;
-  --ops-color-surface-2: #2b1e10;
-  --ops-color-header: #0c0905;
-  --ops-color-text: #f4dcae;
-  --ops-color-text-muted: #c9a56f;
-  --ops-color-border: #4a3420;
-  --ops-color-accent: #e8a33d;
-  --ops-color-accent-contrast: #120c05;
-  --ops-color-focus: rgba(232, 163, 61, 0.55);
-  --ops-color-healthy: #a6d86e;
-  --ops-color-healthy-bg: rgba(166, 216, 110, 0.14);
-  --ops-color-warning: #f0c75a;
-  --ops-color-warning-bg: rgba(240, 199, 90, 0.16);
-  --ops-color-critical: #ff6a4d;
-  --ops-color-critical-bg: rgba(255, 106, 77, 0.2);
-  --ops-color-stopped: #bfa585;
-  --ops-color-stopped-bg: rgba(191, 165, 133, 0.14);
-  --ops-color-offline: #8f7a60;
-  --ops-color-group-frame: #e8a33d;
-  --ops-color-section-1: #e8a33d;
-  --ops-color-section-2: #c8642a;
-  --ops-color-section-3: #f0c75a;
-  --ops-color-section-4: #b07a45;
-  --ops-color-section-5: #d98a4e;
-  --ops-color-section-6: #9fa070;
-  --ops-color-section-7: #c0503c;
-  --ops-color-section-8: #e6bd7a;
-  --ops-color-chart-temp: #e8a33d;
-  --ops-color-chart-fan-1: #f0c75a;
-  --ops-color-chart-fan-2: #c8642a;
-  --ops-color-chart-fan-3: #9fa070;
-  --ops-color-chart-fan-4: #e6bd7a;
-  --ops-color-chart-grid: #2b1e10;
-  --ops-color-bar-track: #2b1e10;
+  --ops-color-chart-temp: #3ef2df;
+  --ops-color-chart-fan-1: #d98f9b;
+  --ops-color-chart-fan-2: #f2e23c;
+  --ops-color-chart-fan-3: #2bb5a8;
+  --ops-color-chart-fan-4: #e5826a;
+  --ops-color-chart-grid: #14302d;
+  --ops-color-bar-track: #3a1a21;
+
+  --ops-radius-sm: 0;
   --ops-radius-md: 0;
   --ops-radius-lg: 0;
+  --ops-radius-pill: 0;
   --ops-tile-radius: 0;
   --ops-chart-radius: 0;
   --ops-control-radius: 0;
   --ops-group-radius: 0;
   --ops-border-width: 1px;
-  --ops-tile-clip: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
-  --ops-stat-clip: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+
+  /* Angular tiles: a cut top-left corner, a deep cut bottom-right, and a
+     step along the bottom edge. */
+  --ops-tile-clip: polygon(14px 0, 100% 0, 100% calc(100% - 22px), calc(100% - 22px) 100%, 34% 100%, calc(34% - 8px) calc(100% - 6px), 0 calc(100% - 6px), 0 14px);
+  /* Dark shards behind the content, split by black seams. */
+  --ops-tile-bg: linear-gradient(118deg, #0f2421 0 34%, #000 34% 35%, #1c0e12 35% 63%, #000 63% 64%, #0a1514 64%);
+  --ops-tile-band: linear-gradient(90deg, #3ef2df 0 22%, #000 22% 24%, #b8606f 24% 52%, #000 52% 54%, #2bb5a8 54% 70%, #000 70% 72%, #6b2b35 72% 93%, #000 93% 95%, #f2e23c 95%);
+  --ops-tile-band-height: 6px;
+  /* Slanted blocks for stats, slanted segments for meters. */
+  --ops-stat-clip: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
   --ops-stat-radius: 0;
-  --ops-stat-bg: #2b1e10;
-  --ops-stat-value-color: #f0c75a;
+  --ops-stat-bg: #2a1218;
+  --ops-stat-value-color: #3ef2df;
+  --ops-bar-height: 0.6rem;
+  --ops-bar-radius: 0;
+  --ops-bar-mask: repeating-linear-gradient(110deg, #000 0 7px, transparent 7px 10px);
+  --ops-header-band: repeating-linear-gradient(90deg, #3ef2df 0 48px, #000 48px 52px, #b8606f 52px 124px, #000 124px 128px, #1d6e68 128px 170px, #000 170px 174px);
+  --ops-header-band-height: 4px;
+
+  /* Sections: a chevron title bar followed by a trail of chevrons. */
   --ops-group-frame-top: 0;
   --ops-group-frame-left: 6px;
   --ops-group-padding: 0 0 0 var(--ops-space-3);
   --ops-group-title-section: 100%;
-  --ops-group-title-grow: 1 1 auto;
-  --ops-group-title-color: #120c05;
-  --ops-group-title-padding: var(--ops-space-1) var(--ops-space-4);
-  --ops-section-clip: polygon(0 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 0 100%);
+  --ops-group-title-grow: 0 1 auto;
+  --ops-group-title-color: #000000;
+  --ops-group-title-padding: var(--ops-space-1) var(--ops-space-6) var(--ops-space-1) var(--ops-space-5);
+  --ops-group-head-mask: repeating-linear-gradient(65deg, #000 0 9px, transparent 9px 18px) top / 100% 50% no-repeat, repeating-linear-gradient(115deg, #000 0 9px, transparent 9px 18px) bottom / 100% 50% no-repeat;
+  --ops-group-head-pattern-opacity: 0.5;
+  --ops-section-clip: polygon(0 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 0 100%, 12px 50%);
   --ops-section-nav: block;
   --ops-section-nav-width: 11rem;
   --ops-section-nav-gap: var(--ops-space-4);
   --ops-section-nav-radius: 0;
   --ops-section-nav-item-height: 2.5rem;
-  --ops-section-nav-text: #120c05;
+  --ops-section-nav-text: #000000;
 }

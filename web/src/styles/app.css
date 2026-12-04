@@ -61,6 +61,15 @@ a {
   border-bottom: var(--ops-border-width) solid var(--ops-color-border);
 }
 
+.header::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: var(--ops-header-band-height);
+  background: var(--ops-header-band);
+  pointer-events: none;
+}
+
 .logo {
   font-family: var(--ops-font-display);
   font-weight: 800;
@@ -469,9 +478,22 @@ a {
   padding: var(--ops-group-head-padding);
   border-radius: var(--ops-group-head-radius);
   color: var(--ops-group-head-color);
+  isolation: isolate;
   /* --ops-group-head-section (0% to 100%) fills the whole head with the
      section colour, so the title becomes part of the section's frame. */
   background: color-mix(in srgb, var(--ops-section-colour, var(--ops-color-group-frame)) var(--ops-group-head-section), transparent);
+}
+
+/* A theme's pattern in the section colour, behind the title and buttons. */
+.group-head::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--ops-section-colour, var(--ops-color-group-frame));
+  mask: var(--ops-group-head-mask);
+  opacity: var(--ops-group-head-pattern-opacity);
+  pointer-events: none;
 }
 
 .group-head .icon-button {
@@ -607,8 +629,8 @@ a {
   flex-direction: column;
   gap: var(--ops-space-2);
   min-width: 0;
-  padding: var(--ops-space-3) var(--ops-space-4);
-  background: var(--ops-color-surface);
+  padding: calc(var(--ops-space-3) + var(--ops-tile-band-height)) var(--ops-space-4) var(--ops-space-3);
+  background: var(--ops-tile-bg);
   border: var(--ops-border-width) solid var(--ops-color-border);
   border-radius: var(--ops-tile-radius);
   box-shadow: var(--ops-shadow);
@@ -628,6 +650,16 @@ a {
 .tile.has-link > .tile-row:has(.menu) {
   position: relative;
   z-index: 3;
+}
+
+/* A theme's band along the tile's top edge. */
+.tile::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: var(--ops-tile-band-height);
+  background: var(--ops-tile-band);
+  pointer-events: none;
 }
 
 .tile.has-link:has(> .tile-link:hover) {
@@ -1111,9 +1143,10 @@ a {
 
 .bar {
   position: relative;
-  height: 0.45rem;
-  border-radius: var(--ops-radius-pill);
+  height: var(--ops-bar-height);
+  border-radius: var(--ops-bar-radius);
   background: var(--ops-color-bar-track);
+  mask: var(--ops-bar-mask);
   overflow: hidden;
 }
 
@@ -2191,8 +2224,11 @@ select {
    readable on a filled head. */
 .group-head > a.link-button {
   margin-left: auto;
+  padding: 0 var(--ops-space-2);
   color: inherit;
   font-weight: 600;
+  /* Stays readable over a theme's head pattern. */
+  background: var(--ops-color-bg);
 }
 
 .icon-picker-uploaded {

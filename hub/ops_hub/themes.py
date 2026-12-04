@@ -28,10 +28,11 @@ BUILTIN = [
     # Original sci-fi theme: colour-blocked frames with rounded elbows (see
     # web/src/styles/tokens.css). Called "console" before 0.12.
     {"id": "jefferies", "label": "Jefferies", "builtin": True, "swatches": ["#000000", "#ff9c3d", "#c99cf0", "#8fa8ff"]},
-    # Original industrial theme: amber section bars and cut corners. Called
-    # "jefferies" in 0.11.1.
+    # Original colour-blocked theme: aqua and dusty-rose blocks with black
+    # seams, segmented meters, chevron section bars. Called "jefferies" in
+    # 0.11.1.
     {"id": "occupation", "label": "Occupation", "builtin": True,
-     "swatches": ["#0c0905", "#e8a33d", "#c8642a", "#f0c75a"]},
+     "swatches": ["#000000", "#3ef2df", "#b8606f", "#f2e23c"]},
 ]
 # Old built-in ids a custom theme may still name as its base.
 _OLD_BASES = {"console": "jefferies"}
