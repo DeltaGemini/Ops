@@ -536,3 +536,20 @@ export interface ActionInput {
   broadcast: string;
   senders: string[];
 }
+
+export type TokenScope = "read" | "actions" | "updates";
+
+export interface DeviceToken {
+  id: string;
+  name: string;
+  scopes: TokenScope[];
+  created_at: number;
+  /** The token's last four characters, to tell them apart. */
+  hint: string | null;
+  last_used_at: number | null;
+}
+
+export interface NewDeviceToken extends DeviceToken {
+  /** Shown once; the hub keeps only its hash. */
+  token: string;
+}

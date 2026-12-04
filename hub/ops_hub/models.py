@@ -389,6 +389,11 @@ class ActionBody(Strict):
         return check_broadcast(v)
 
 
+class TokenBody(Strict):
+    name: Annotated[str, StringConstraints(min_length=1, max_length=60, strip_whitespace=True)]
+    scopes: Annotated[list[Literal["read", "actions", "updates"]], Field(min_length=1, max_length=3)] = ["read", "actions"]
+
+
 # --- scanner worker -----------------------------------------------------------
 
 Digest = Annotated[str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")]

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type {
+  DeviceToken,
+  NewDeviceToken,
+  TokenScope,
   ActionInput,
   ActionRun,
   ActionsResponse,
@@ -64,6 +67,9 @@ export const api = {
   actions: () => request<ActionsResponse>("GET", "/actions"),
   saveAction: (a: ActionInput) => request<OpsAction>("PUT", "/actions", a),
   deleteAction: (id: string) => request<{ ok: boolean }>("DELETE", `/actions/${encodeURIComponent(id)}`),
+  tokens: () => request<{ tokens: DeviceToken[]; scopes: TokenScope[] }>("GET", "/tokens"),
+  createToken: (name: string, scopes: TokenScope[]) => request<NewDeviceToken>("POST", "/tokens", { name, scopes }),
+  deleteToken: (id: string) => request<{ ok: boolean }>("DELETE", `/tokens/${encodeURIComponent(id)}`),
   runAction: (id: string) => request<ActionRun>("POST", `/actions/${encodeURIComponent(id)}/run`),
   updates: () => request<UpdatesResponse>("GET", "/updates"),
   releaseNotes: (key: string) => request<ReleaseNotes>("GET", `/updates/notes?key=${encodeURIComponent(key)}`),
