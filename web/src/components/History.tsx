@@ -1,10 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The history of updates, rollbacks and container actions (start, stop,
 // restart), on a page of its own.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { api, ApiError } from "../api";
 import { clock } from "../format";
-import { canRollback, isControl, itemText, jobStatusText, jobTitle, shortId, stepName } from "../jobs";
+import {
+  canRollback,
+  isControl,
+  itemProgress,
+  itemText,
+  jobProgress,
+  jobStatusText,
+  jobTitle,
+  shortId,
+  stepName,
+  type Progress,
+} from "../jobs";
 import type { Dashboard, JobItem, UpdateJob } from "../types";
 import { Modal } from "./Modal";
 
@@ -114,6 +125,36 @@ export function HistoryPage({ data }: { data: Dashboard }) {
   );
 }
 
+/** A meter for a job or one of its items; themes style it like other bars. */
+function ProgressBar({ progress, label, big }: { progress: Progress; label: string; big?: boolean }) {
+  const level = progress.state === "failed" ? "critical" : progress.state === "skipped" ? "skipped" : "healthy";
+  return (
+    <div
+      className={`bar job-bar${big ? " job-bar-big" : ""}`}
+      data-level={level}
+      data-state={progress.state}
+      role="progressbar"
+      aria-label={`Progress: ${label}`}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={progress.percent}
+      style={{ "--fill": `${progress.percent}%` } as CSSProperties}
+    />
+  );
+}
+
+function JobBar({ job }: { job: UpdateJob }) {
+  const p = jobProgress(job);
+  return (
+    <div className="job-progress">
+      <ProgressBar progress={{ percent: p.percent, state: "active" }} label={jobTitle(job)} big />
+      <span className="muted small">
+        {p.finished} of {p.total} finished · {p.percent} %
+      </span>
+    </div>
+  );
+}
+
 /** A list of jobs with their items and steps. */
 export function JobList({
   jobs,
@@ -135,6 +176,7 @@ export function JobList({
               </span>
               <span className="muted small">{clock(job.created_at)}</span>
             </header>
+            {job.status === "running" && <JobBar job={job} />}
             <ul className="job-items">
               {job.items.map((item) => (
                 <li key={item.key} data-status={item.status}>
@@ -152,6 +194,7 @@ export function JobList({
                       </>
                     )}
                   </div>
+                  {job.status === "running" && <ProgressBar progress={itemProgress(item, job.kind)} label={`${item.container} on ${item.node}`} />}
                   {item.steps.length > 0 && (
                     <details className="job-steps">
                       <summary className="small">Steps</summary>

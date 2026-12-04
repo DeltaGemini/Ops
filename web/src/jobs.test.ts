@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { canRollback, itemText, jobStatusText, jobTitle, shortId } from "./jobs";
+import { canRollback, itemProgress, itemText, jobProgress, jobStatusText, jobTitle, shortId } from "./jobs";
 import type { JobItem, UpdateJob } from "./types";
 
 const pull = (before: string, after: string) => ({
@@ -69,5 +69,22 @@ describe("jobs", () => {
   it("shortens image IDs", () => {
     expect(shortId("sha256:0123456789abcdef")).toBe("0123456789ab");
     expect(shortId(null)).toBe("");
+  });
+
+  it("measures progress from finished steps", () => {
+    const redeploy = { command: "redeploy_stack" as const, status: "done" as const, at: 2 };
+    expect(itemProgress(item({ status: "waiting", steps: [] }), "update")).toEqual({ percent: 0, state: "waiting" });
+    // Pulling: half of the first of three stages.
+    expect(itemProgress(item({ status: "running", steps: [] }), "update")).toEqual({ percent: 17, state: "active" });
+    expect(itemProgress(item({ status: "running" }), "update").percent).toBe(50);
+    expect(itemProgress(item({ status: "checking", steps: [pull("a", "b"), redeploy] }), "update").percent).toBe(83);
+    // Ops's own agent: pull and hand over, then the restart.
+    const self = { command: "self_update" as const, status: "done" as const, at: 1 };
+    expect(itemProgress(item({ status: "checking", steps: [self] }), "update").percent).toBe(75);
+    expect(itemProgress(item(), "update")).toEqual({ percent: 100, state: "done" });
+    expect(itemProgress(item({ status: "unchanged" }), "update").state).toBe("done");
+    expect(itemProgress(item({ status: "failed", steps: [] }), "update").state).toBe("failed");
+    const j = job([item(), item({ status: "waiting", steps: [] }), item({ status: "running" })], { status: "running" });
+    expect(jobProgress(j)).toEqual({ percent: 50, finished: 1, total: 3 });
   });
 });

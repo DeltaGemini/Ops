@@ -87,6 +87,43 @@ export function itemText(item: JobItem, kind: UpdateJob["kind"]): string {
   }
 }
 
+export interface Progress {
+  /** 0 to 100. */
+  percent: number;
+  state: "waiting" | "active" | "done" | "failed" | "skipped";
+}
+
+const FAILED: JobItem["status"][] = ["unhealthy", "failed", "refused", "interrupted"];
+
+/**
+ * How far an item has got, from the steps it has finished. An update is
+ * pull, redeploy, health check (pull and hand over, then the restart, for
+ * Ops's own agent and hub); a rollback or container action is the command,
+ * then its check. A running step shows as half done.
+ */
+export function itemProgress(item: JobItem, kind: UpdateJob["kind"]): Progress {
+  if (item.status === "done" || item.status === "unchanged") return { percent: 100, state: "done" };
+  if (item.status === "skipped") return { percent: 100, state: "skipped" };
+  if (item.status === "waiting") return { percent: 0, state: "waiting" };
+  const self = item.steps.some((s) => s.command === "self_update");
+  const total = kind === "update" ? (self ? 2 : 3) : 2;
+  const done = item.steps.filter((s) => s.status === "done").length;
+  if (FAILED.includes(item.status)) {
+    return { percent: Math.max(10, Math.round((Math.min(done + 1, total) / total) * 100)), state: "failed" };
+  }
+  const reached = Math.min(done + 0.5, total - 0.25);
+  return { percent: Math.round((reached / total) * 100), state: "active" };
+}
+
+/** The whole job: the average of its items, and how many have finished. */
+export function jobProgress(job: UpdateJob): { percent: number; finished: number; total: number } {
+  const all = job.items.map((i) => itemProgress(i, job.kind));
+  const total = all.length;
+  const finished = all.filter((p) => p.state !== "active" && p.state !== "waiting").length;
+  const percent = total ? Math.round(all.reduce((sum, p) => sum + p.percent, 0) / total) : 0;
+  return { percent, finished, total };
+}
+
 export function jobTitle(job: UpdateJob): string {
   const n = job.items.length;
   const what = n === 1 ? job.items[0].container : `${n} containers`;
