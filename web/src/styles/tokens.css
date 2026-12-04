@@ -115,6 +115,8 @@
      beside the title), drawn through a CSS mask; invisible by default. */
   --ops-group-head-mask: linear-gradient(transparent, transparent);
   --ops-group-head-pattern-opacity: 1;
+  /* Background behind links in a section head (over such a pattern). */
+  --ops-group-head-link-bg: transparent;
   /* An optional band along the bottom of the header. */
   --ops-header-band: none;
   --ops-header-band-height: 0px;
@@ -460,6 +462,7 @@
   --ops-group-title-padding: var(--ops-space-1) var(--ops-space-6) var(--ops-space-1) var(--ops-space-5);
   --ops-group-head-mask: repeating-linear-gradient(65deg, #000 0 9px, transparent 9px 18px) top / 100% 50% no-repeat, repeating-linear-gradient(115deg, #000 0 9px, transparent 9px 18px) bottom / 100% 50% no-repeat;
   --ops-group-head-pattern-opacity: 0.5;
+  --ops-group-head-link-bg: var(--ops-color-bg);
   --ops-section-clip: polygon(0 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 0 100%, 12px 50%);
   --ops-section-nav: block;
   --ops-section-nav-width: 11rem;
