@@ -310,8 +310,10 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
 ## Scanner worker
 
 The worker (`ops-worker` image) scans container images for known
-vulnerabilities with the bundled Trivy scanner. Run it on one node with
-memory to spare.
+vulnerabilities with Trivy. Run it on one node with memory to spare. Trivy
+is not in the Ops image: a helper container from the official Trivy image
+(pinned by digest in your compose file, no network) copies the `trivy`
+program into a volume the worker mounts read-only at `/scanner`.
 
 - **Listening ports:** none. The worker only connects out to the hubs.
 - **Docker socket and root:** none. It never talks to Docker or the host:
@@ -334,11 +336,14 @@ memory to spare.
   digest reference only) before it reaches the command line, behind `--`.
   Trivy's update check and telemetry are off
   (`TRIVY_SKIP_VERSION_CHECK`, `TRIVY_DISABLE_TELEMETRY`).
-- **Pinned scanner:** Trivy is copied into the image from a release pinned
-  by digest in `docker/worker.Dockerfile` and is never updated
-  automatically. The worker refuses to run, and the hub refuses results
-  from, the compromised releases 0.69.4, 0.69.5 and 0.69.6
-  (CVE-2026-33634).
+- **Scanner version:** your choice, in your compose file. Pinned by digest
+  (recommended), it changes only when you change it. Following a tag, it
+  can be given an automatic update policy like any container; the Updates
+  page then warns that each release is installed unchecked (scanner images:
+  `aquasec/trivy`, `aquasecurity/trivy`, `anchore/grype`). The worker refuses to run, and the
+  hub refuses results from, the compromised releases 0.69.4, 0.69.5 and
+  0.69.6 (CVE-2026-33634). The worker only executes the program in
+  `/scanner`, which it cannot write.
 - **Storage:** `/cache` (a named volume): Trivy's vulnerability database
   (about 1 GB once unpacked) and its layer cache.
 - **On the hub:** results are kept in the `image_scans` setting, by image

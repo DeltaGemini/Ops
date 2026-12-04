@@ -137,3 +137,20 @@ func TestClipKeepsUTF8Whole(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestAMissingScannerSaysWhere(t *testing.T) {
+	tr := &Trivy{Binary: "/nonexistent/trivy", CacheDir: t.TempDir(), TempDir: t.TempDir(), Timeout: time.Minute, Run: ExecRunner{}}
+	_, err := tr.Info(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "Trivy helper container") {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestProxySettingsArePassedOn(t *testing.T) {
+	t.Setenv("HTTPS_PROXY", "http://192.0.2.1:3128")
+	t.Setenv("OPS_SECRET_THING", "x")
+	env := strings.Join(trivy(&fakeRunner{}).env(), " ")
+	if !strings.Contains(env, "HTTPS_PROXY=http://192.0.2.1:3128") || strings.Contains(env, "OPS_SECRET_THING") {
+		t.Fatalf("%s", env)
+	}
+}

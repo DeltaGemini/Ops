@@ -82,10 +82,14 @@ Ops never sends telemetry or phones home.
 - **Light enough for a Raspberry Pi 4** for the hub and agent. First paint comes
   from cached hub data, never from live agent calls. Heavy jobs (image scanning)
   run on the worker.
-- **Scanner pinned by digest and never auto-updated.** Do not use the
-  compromised Trivy releases v0.69.4, or the Docker Hub images v0.69.5 and
-  v0.69.6 (CVE-2026-33634). Keep the scanner behind an adapter (Grype as an
-  alternative).
+- **The scanner is never bundled; its version is the owner's choice.** Trivy
+  runs from a helper container the owner pins in their deploy backend.
+  Pinned by digest is the recommended default; an automatic update policy
+  is allowed, chosen by the owner, and always shown with a warning; Ops never
+  picks one for the scanner by default. Do not use the compromised Trivy releases
+  v0.69.4, or the Docker Hub images v0.69.5 and v0.69.6 (CVE-2026-33634);
+  the worker and hub refuse them. Keep the scanner behind an adapter (Grype
+  as an alternative).
 - Firewall findings must account for the `DOCKER-USER` chain: published Docker
   ports skip the iptables INPUT chain.
 - **Themes:** every colour, font, spacing value and corner shape comes from

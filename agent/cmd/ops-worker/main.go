@@ -6,8 +6,8 @@
 // It runs as a container next to an agent, on a node with memory to spare.
 // It dials out to the hubs' agent endpoint with its worker key, asks the
 // hub in control for an image, scans it straight from its registry with the
-// bundled scanner, and sends back a compact result. It opens no port and
-// has no access to Docker.
+// scanner the Trivy helper container provides, and sends back a compact
+// result. It opens no port and has no access to Docker.
 //
 //	ops-worker            run
 //	ops-worker check      check the config, the scanner and each hub, scan nothing
@@ -67,12 +67,8 @@ func main() {
 	defer stop()
 	info, err := sc.Info(ctx)
 	if err != nil {
-		log.Error("the scanner doesn't run", "error", err)
-		os.Exit(2)
-	}
-	if scanner.Banned(info.Name, info.Version) {
-		log.Error("this scanner release is compromised and must not be used", "scanner", info.Name, "version", info.Version)
-		os.Exit(2)
+		// Keep running: the worker asks for no work until the scanner runs.
+		log.Warn("the scanner doesn't run yet", "error", err)
 	}
 	log.Info("starting ops-worker", "version", version, "name", cfg.Name, "scanner", info.Name+" "+info.Version,
 		"database", info.DBUpdatedAt, "hubs", len(cfg.Hubs))

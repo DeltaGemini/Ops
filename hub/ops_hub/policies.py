@@ -75,6 +75,10 @@ def auto_note(policy: str, container: dict[str, Any], update: dict[str, Any] | N
         return "Ops never updates its own agent or hub."
     if update is None:
         return "Not checked for updates (label ops.updates=off)."
+    ref = parse_ref(container.get("image", ""))
+    if ref is not None and ref.digest:
+        return ("It's pinned by digest in your deploy backend, so updating can't move it; remove the @sha256:… part "
+                "there to let it follow its tag.")
     status = update.get("status")
     tag = update.get("tag")
     if status == "untagged" and policy == "auto-patch":

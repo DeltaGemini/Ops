@@ -10,7 +10,8 @@ commands; a standby refuses.
 
 An update of a container is three steps: `pull_image`, `redeploy_stack`,
 and a health check (the container is running again and not unhealthy, as
-the agent reports it). Before any update, the web UI asks for a preview:
+the agent reports it; a one-shot container that had finished with exit
+code 0 must finish with exit code 0 again). Before any update, the web UI asks for a preview:
 the exact compose commands OpenMediaVault would run, which you confirm.
 """
 
@@ -70,6 +71,34 @@ def is_self_image(image: str | None) -> bool:
     repo = image.split("@", 1)[0]
     name = repo.rsplit("/", 1)[-1].split(":", 1)[0]
     return name in SELF_IMAGES
+
+
+# Vulnerability scanners. Their update policy is the owner's choice, but an
+# automatic one comes with a warning: compromised scanner releases have been
+# published through official channels before (CVE-2026-33634).
+SCANNER_IMAGES = ("aquasec/trivy", "aquasecurity/trivy", "anchore/grype")
+SCANNER_WARNING = ("This is the vulnerability scanner. Updating it automatically installs each new release without "
+                   "you checking it first; a compromised release (as happened with Trivy 0.69.4 to 0.69.6) would be "
+                   "installed too. Ops still refuses the known compromised releases.")
+
+
+def is_scanner_image(image: str | None) -> bool:
+    if not image or image.startswith("sha256:"):
+        return False
+    repo = image.split("@", 1)[0].lower()
+    if ":" in repo.rsplit("/", 1)[-1]:
+        repo = repo.rsplit(":", 1)[0]
+    return any(repo == s or repo.endswith("/" + s) for s in SCANNER_IMAGES)
+
+
+def policy_fixed(image: str | None) -> str | None:
+    """Why this container must stay on the manual policy, or None."""
+    return SELF_REASON if is_self_image(image) else None
+
+
+def policy_warning(image: str | None, policy: str) -> str | None:
+    """A warning to show with this policy, or None."""
+    return SCANNER_WARNING if policy != "manual" and is_scanner_image(image) else None
 
 
 def split_key(key: str) -> tuple[str, str] | None:
@@ -297,6 +326,7 @@ class Jobs:
         item["status"] = "running"
         self.state.db.save_job(job)
         commands = ["pull_image", "redeploy_stack"] if job["kind"] == "update" else ["rollback"]
+        one_shot = is_one_shot(container_state(self.state, node, name))
         for command in commands:
             try:
                 result = await self.bus.send(node, command, name)
@@ -307,16 +337,19 @@ class Jobs:
             if result.get("status") != "done":
                 item["status"] = result.get("status", "failed") if result.get("status") == "refused" else "failed"
                 return
-        healthy, detail = await self._health(node, name)
+        healthy, detail = await self._health(node, name, one_shot)
         item["steps"].append({"command": "health", "status": "done" if healthy else "failed", "error": detail,
                               "at": time.time()})
         pull = next((s for s in item["steps"] if s["command"] == "pull_image"), None)
         changed = pull is not None and pull.get("image_before") != pull.get("image_after")
         item["status"] = ("done" if changed or job["kind"] == "rollback" else "unchanged") if healthy else "unhealthy"
 
-    async def _health(self, node: str, name: str) -> tuple[bool, str | None]:
+    async def _health(self, node: str, name: str, one_shot: bool = False) -> tuple[bool, str | None]:
         """Wait until the agent reports the container running and not
-        unhealthy. Containers with a health check get the time it needs."""
+        unhealthy. Containers with a health check get the time it needs. A
+        one-shot container (one that had finished with exit code 0 before,
+        such as a helper that copies files and exits) is healthy once it
+        has finished with exit code 0 again."""
         deadline = time.monotonic() + HEALTH_WAIT
         seen = None
         while time.monotonic() < deadline:
@@ -326,10 +359,17 @@ class Jobs:
                 status = str(c.get("status") or "").lower()
                 if c.get("state") == "running" and "unhealthy" not in status and "starting" not in status:
                     return True, None
+                if one_shot and is_one_shot(c):
+                    return True, None
             await asyncio.sleep(HEALTH_POLL)
         if seen is None:
             return False, f"{name} hasn't reappeared on {node}"
         return False, f"{name} is {seen.get('state')} ({seen.get('status')})"
+
+
+def is_one_shot(c: dict[str, Any] | None) -> bool:
+    """A container that has finished successfully (exit code 0)."""
+    return bool(c) and c.get("state") == "exited" and str(c.get("status") or "").lower().startswith("exited (0)")
 
 
 def setup(state: Any) -> None:

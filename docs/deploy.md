@@ -480,7 +480,9 @@ Each container on the Updates page has a policy:
 | Auto: all | Updates it whenever its tag has a new image, including `latest` and `stable`. |
 
 An automatic update is the same pull, redeploy and health check as one you
-confirm, and appears under Recent updates marked automatic, with Roll back.
+confirm (the container must be running again; a one-shot helper such as
+`ops-trivy`, which had finished with exit code 0, must finish with exit
+code 0 again), and appears under Recent updates marked automatic, with Roll back.
 It is skipped (and says so) when no rollback copy could be kept. Each new
 image is tried once, so a failed automatic update waits for you. Automatic
 updates follow the tag in the compose file and never change it: moving to a
@@ -510,13 +512,18 @@ findings on the dashboard.
 ### Image vulnerabilities (scanner worker, optional)
 
 The scanner worker checks the images your containers use for known
-vulnerabilities. It runs the Trivy scanner, pinned by digest in the worker
-image and never updated automatically, and reads images straight from their
-registries: it needs no Docker access and opens no port. Scans take memory
-and a few minutes each, so run it on the node with the most to spare, not on
-a Raspberry Pi hub.
+vulnerabilities with Trivy. It reads images straight from their registries:
+it needs no Docker access and opens no port. Scans take memory and a few
+minutes each, so run it on the node with the most to spare, not on a
+Raspberry Pi hub.
 
-Register it on the hub in control and save its key next to the worker:
+Trivy is not part of the Ops image. A small helper container from the
+official Trivy image, pinned by digest in your compose file, copies the
+`trivy` program into a shared volume and exits; the worker runs it from
+there, read-only. So **you** choose the Trivy version, and change it when
+you decide to, without waiting for an Ops release.
+
+Register the worker on the hub in control and save its key next to the worker:
 
 ```bash
 docker exec ops-hub ops-hub add-worker scanner
@@ -526,10 +533,23 @@ sudo chown 65532:65532 /srv/ops-secrets/worker_key
 
 ```yaml
 services:
+  # Copies the pinned Trivy release into the shared volume, then exits.
+  ops-trivy:
+    image: ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+    container_name: ops-trivy
+    restart: "no"
+    network_mode: none
+    entrypoint: ["/bin/sh", "-c", "cp /usr/local/bin/trivy /scanner/trivy.new && mv -f /scanner/trivy.new /scanner/trivy"]
+    volumes:
+      - ops-scanner:/scanner
+
   ops-worker:
     image: ghcr.io/OWNER/ops-worker:0.6
     container_name: ops-worker
     restart: unless-stopped
+    depends_on:
+      ops-trivy:
+        condition: service_completed_successfully
     environment:
       OPS_WORKER_NAME: scanner
       # The same hub addresses and fingerprints as the agents use.
@@ -538,16 +558,48 @@ services:
       OPS_WORKER_KEY_FILE: /run/secrets/worker_key
     volumes:
       - /srv/ops-secrets/worker_key:/run/secrets/worker_key:ro
+      - ops-scanner:/scanner:ro
       - ops-worker-cache:/cache
     mem_limit: 2g
     cpus: 2
 
 volumes:
+  ops-scanner:
   ops-worker-cache:
 ```
 
+**Pinned or automatic: your choice.** The example pins Trivy by digest, so
+it only changes when you change it. If you'd rather Trivy update itself,
+make `ops-trivy` follow a tag instead (for example
+`ghcr.io/aquasecurity/trivy:latest`, without `@sha256:…`) and give it an
+automatic update policy on the Updates page. Ops then reruns the helper
+with each new release, and the worker uses it from its next scan. The
+Updates page warns you when you do this: a compromised release, as happened
+with Trivy 0.69.4 to 0.69.6, would be installed without anyone checking it.
+Ops still refuses those known compromised releases, but it can't recognise
+a new one.
+
+**Changing a pinned Trivy version.** The Updates page lists `ops-trivy` like
+any other container and shows when a newer Trivy release exists. When you
+decide to move to it:
+
+1. Read its release notes. Never use the compromised releases 0.69.4,
+   0.69.5 or 0.69.6 (CVE-2026-33634); the worker refuses to run them anyway.
+2. Get the new release's digest on the node:
+   `docker pull ghcr.io/aquasecurity/trivy:NEW_VERSION` prints
+   `Digest: sha256:…`.
+3. Change the `image:` line of `ops-trivy` to `NEW_VERSION@sha256:…` in your
+   deploy backend and redeploy the stack. The helper copies the new program
+   in; the worker uses it from its next scan, and the Alerts page shows the
+   new version.
+
+The vulnerability **data** needs none of this: Trivy downloads a fresh
+database (republished about every 6 hours) before a scan whenever its copy
+is due an update, whatever Trivy version you run. The Alerts page warns if
+the worker's database is more than 2 days old.
+
 Check it with `docker exec ops-worker /ops-worker check`: it runs the
-scanner and confirms each hub accepts the key (the hub that isn't in control
+scanner (and says so if the helper hasn't copied it in) and confirms each hub accepts the key (the hub that isn't in control
 says so). The first scan downloads Trivy's vulnerability database (several
 hundred MB) into the `ops-worker-cache` volume.
 
@@ -642,6 +694,7 @@ Scanner worker:
 | `OPS_WORKER_NAME` | – | informational; the hub identifies the worker by key |
 | `OPS_SCAN_TIMEOUT` | `15` | minutes one scan may take (1 to 120) |
 | `OPS_CACHE_DIR` | `/cache` | Trivy's database and cache |
+| `OPS_TRIVY` | `/scanner/trivy` | where the helper container puts the Trivy program |
 
 Container labels Ops reads: `ops.name` (tile title), `ops.url` (link),
 `ops.icon` (icon name), `ops.widget` (service type, for images it does not

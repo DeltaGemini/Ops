@@ -216,6 +216,21 @@ def test_unhealthy_after_update(state, monkeypatch):
     assert "exited" in item["steps"][-1]["error"]
 
 
+def test_a_one_shot_helper_is_healthy_when_it_finishes_again(state, monkeypatch):
+    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    monkeypatch.setattr(commands, "HEALTH_WAIT", 0.05)
+    _node(state, running=False)
+    snap = state.db.get_node("node-a").snapshot
+    snap["containers"][0]["status"] = "Exited (0) 2 hours ago"
+    state.db.set_snapshot("node-a", snap)
+    state.connections["node-a"] = FakeAgent(state)
+    job = asyncio.run(_start_and_wait(state, "update"))
+    assert job["items"][0]["status"] in ("done", "unchanged") and job["status"] != "partial"
+    # A container that had crashed (non-zero exit) is still unhealthy.
+    assert not commands.is_one_shot({"state": "exited", "status": "Exited (1) 2 hours ago"})
+    assert not commands.is_one_shot({"state": "running", "status": "Up"})
+
+
 def test_rollback_job(state, monkeypatch):
     monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
     _node(state)

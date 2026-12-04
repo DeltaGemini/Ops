@@ -27,6 +27,10 @@ export function scannerText(
   if (s.failed) text += `, ${s.failed} failed (retried every 6 hours)`;
   if (s.due) text += `, ${s.due} waiting`;
   text += ".";
+  const db = w?.db_updated_at ? Date.parse(w.db_updated_at) / 1000 : NaN;
+  if (!Number.isNaN(db) && now - db > 2 * 86400) {
+    text += ` Its vulnerability database was last updated ${ago(db)}: check that the worker can reach the database mirrors.`;
+  }
   text += s.window
     ? ` Images are rescanned daily between ${String(s.window[0]).padStart(2, "0")}:00 and ${String(s.window[1] % 24).padStart(2, "0")}:00.`
     : " Images are rescanned daily.";
