@@ -219,7 +219,7 @@ class OutageReport(Strict):
 
 # --- API bodies -----------------------------------------------------------
 
-Size = Literal["s", "m", "l"]
+Size = Literal["s", "m", "l", "strip"]
 
 
 class Group(Strict):

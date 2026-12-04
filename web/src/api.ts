@@ -29,6 +29,7 @@ import type {
   UpdatesResponse,
   WidgetType,
   WidgetView,
+  UploadedIcon,
 } from "./types";
 
 export class ApiError extends Error {
@@ -114,6 +115,27 @@ export const api = {
     return (await res.json()) as { version: string; opacity: number };
   },
   removeBackground: () => request<{ ok: boolean }>("DELETE", "/background"),
+  uploadedIcons: () => request<{ icons: UploadedIcon[]; max_bytes: number }>("GET", "/icons/uploaded"),
+  uploadIcon: async (file: File) => {
+    const res = await fetch(`/api/v1/icons/uploaded?name=${encodeURIComponent(file.name.slice(0, 120))}`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": file.type || "application/octet-stream" },
+      body: file,
+    });
+    if (!res.ok) {
+      let message = res.statusText;
+      try {
+        const data = await res.json();
+        if (typeof data.detail === "string") message = data.detail;
+      } catch {
+        /* not JSON */
+      }
+      throw new ApiError(res.status, message);
+    }
+    return (await res.json()) as UploadedIcon;
+  },
+  removeIcon: (ref: string) => request<{ ok: boolean }>("DELETE", `/icons/uploaded/${encodeURIComponent(ref.replace(/^up-/, ""))}`),
   backgroundOpacity: (opacity: number) => request<{ opacity: number }>("PUT", "/background/opacity", { opacity }),
   takeOver: () => request<ControlStatus>("POST", "/control/take-over", { confirm: true }),
   handBack: () => request<ControlStatus>("POST", "/control/hand-back", { confirm: true }),

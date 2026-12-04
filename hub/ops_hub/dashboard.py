@@ -93,7 +93,7 @@ def build_nodes(state: HubState, now: float | None = None, with_widgets: bool = 
                         if service
                         else None
                     ),
-                    "url": container_url(c, address, service),
+                    "url": container_url(c, address, service, snapshot.get("containers") or []),
                     "icon": container_icon(c, service.icon if service else None, image_repository(c.get("image", ""))),
                     "update": container_update(c, arch, update_results),
                 }

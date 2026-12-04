@@ -768,6 +768,77 @@ a {
   }
 }
 
+/* The compact node tile takes one column at most widths. */
+.size-wrap-strip {
+  grid-column: span 1;
+}
+
+/* Balanced rows: the section sets its own column count (all its tiles are
+   one size), so every tile takes one column, and a tile left alone on the
+   last row spans it. */
+.grid.balanced > .sortable {
+  grid-column: auto;
+}
+
+.grid.balanced.lone > .sortable:last-child {
+  grid-column: 1 / -1;
+}
+
+.grid:has(> .size-wrap-strip) {
+  grid-auto-rows: auto;
+}
+
+.node-strip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ops-space-2);
+  min-width: 0;
+}
+
+.node-strip-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ops-space-2);
+  min-width: 0;
+}
+
+.node-strip-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.node-strip-up {
+  margin-inline-start: auto;
+  font-size: var(--ops-text-xs);
+  white-space: nowrap;
+}
+
+.node-strip-cells {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ops-space-2);
+}
+
+.node-strip-cell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ops-space-1);
+  min-width: 0;
+}
+
+.node-strip-value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.node-strip-label {
+  font-size: var(--ops-text-xs);
+  color: var(--ops-color-text-muted);
+}
+
 @container (min-width: 40.01rem) and (max-width: 62rem) {
   .size-wrap-l {
     grid-column: span 2;
@@ -2122,4 +2193,42 @@ select {
   margin-left: auto;
   color: inherit;
   font-weight: 600;
+}
+
+.icon-picker-uploaded {
+  display: grid;
+  gap: var(--ops-space-2);
+  margin: var(--ops-space-2) 0;
+}
+
+.icon-picker-uploaded-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ops-space-2);
+}
+
+.icon-choice-wrap {
+  position: relative;
+  display: grid;
+}
+
+.icon-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 1.4rem;
+  height: 1.4rem;
+  border: 0;
+  border-radius: var(--ops-radius-pill);
+  background: var(--ops-color-surface-2);
+  color: var(--ops-color-text-muted);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.icon-remove:hover,
+.icon-remove:focus-visible {
+  color: var(--ops-color-critical);
 }

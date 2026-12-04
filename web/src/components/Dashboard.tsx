@@ -24,6 +24,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { api, ApiError } from "../api";
+import { useBalancedColumns } from "../balance";
 import { ago } from "../format";
 import { TakeOverButton, TakeoverBanner } from "./ControlBanners";
 import { ControlProvider } from "./ContainerControls";
@@ -53,7 +54,9 @@ import { LinkDialog, TileSettingsDialog } from "./TileDialog";
 import { SecurityData, Tile, UpdatesData } from "./Tiles";
 import { WidgetDialog } from "./WidgetDialog";
 
-const NEXT_SIZE: Record<Size, Size> = { s: "m", m: "l", l: "s" };
+const NEXT_SIZE: Record<Size, Size> = { s: "m", m: "l", l: "s", strip: "s" };
+/** Node tiles also have the compact strip: s, m, l, strip, then s again. */
+const NEXT_NODE_SIZE: Record<Size, Size> = { s: "m", m: "l", l: "strip", strip: "s" };
 
 /** Sections are dragged by their own handle; their drag ids carry this prefix
  * so they never mix with the tiles' drop targets. */
@@ -402,6 +405,10 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
                       : undefined
                   }
                   onAddLink={() => setTileEdit({ newLinkIn: group.id })}
+                  sizes={visible.flatMap((k) => {
+                    const it = items.get(k);
+                    return it ? [sizeOf(it, layout)] : [];
+                  })}
                 >
                   <SortableContext items={visible} strategy={rectSortingStrategy}>
                     {visible.map((key) => {
@@ -436,7 +443,7 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
                           onResize={() =>
                             update((d) => {
                               const current = sizeOf(item, { ...layout, overrides: d.overrides });
-                              return { ...d, overrides: { ...d.overrides, [key]: { ...d.overrides[key], size: NEXT_SIZE[current] } } };
+                              return { ...d, overrides: { ...d.overrides, [key]: { ...d.overrides[key], size: (item.kind === "node" ? NEXT_NODE_SIZE : NEXT_SIZE)[current] } } };
                             })
                           }
                         />
@@ -610,6 +617,8 @@ interface GroupProps {
   onRename: (title: string) => void;
   onDelete?: () => void;
   onAddLink: () => void;
+  /** Sizes of the tiles shown, for balanced rows. */
+  sizes: Size[];
   children: React.ReactNode;
 }
 
@@ -624,9 +633,14 @@ function GroupSection({
   onRename,
   onDelete,
   onAddLink,
+  sizes,
   children,
 }: GroupProps) {
   const { setNodeRef } = useDroppable({ id: group.id });
+  const [gridEl, setGridEl] = useState<HTMLDivElement | null>(null);
+  const columns = useBalancedColumns(collapsed ? null : gridEl, sizes);
+  // A lone tile left over on the last row spans the whole row.
+  const lone = columns != null && columns > 1 && sizes.length % columns === 1;
   const sortable = useSortable({ id: sectionId(group.id), disabled: !editing });
   return (
     <section
@@ -710,7 +724,16 @@ function GroupSection({
           </h2>
         )}
       </div>
-      <div className="grid" id={`grid-${group.id}`} ref={setNodeRef} hidden={collapsed}>
+      <div
+        className={`grid${columns != null ? " balanced" : ""}${lone ? " lone" : ""}`}
+        id={`grid-${group.id}`}
+        ref={(el) => {
+          setNodeRef(el);
+          setGridEl(el);
+        }}
+        hidden={collapsed}
+        style={columns != null ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}
+      >
         {children}
       </div>
     </section>

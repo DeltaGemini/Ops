@@ -143,9 +143,36 @@ def _loopback(ip: str | None) -> bool:
     return bool(ip) and (ip.startswith("127.") or ip == "::1")
 
 
-def container_url(container: dict[str, Any], node_address: str | None, service: Service | None = None) -> str | None:
+def _network_peer(container: dict[str, Any], peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The container whose network this one shares (`network_mode:
+    container:<id>`, which is what compose's `service:<name>` becomes), as
+    when an app runs behind a VPN container that publishes its ports."""
+    mode = str((container.get("config") or {}).get("network_mode") or "")
+    if not mode.startswith(("container:", "service:")):
+        return None
+    ref = mode.split(":", 1)[1]
+    if not ref:
+        return None
+    for p in peers:
+        pid = str(p.get("id") or "")
+        if p is container:
+            continue
+        if (pid and (pid.startswith(ref) or ref.startswith(pid))) or p.get("name") == ref:
+            return p
+    return None
+
+
+def container_url(
+    container: dict[str, Any],
+    node_address: str | None,
+    service: Service | None = None,
+    peers: list[dict[str, Any]] | None = None,
+) -> str | None:
     """Address to open for a container: an `ops.url` label, otherwise the
-    node address plus the published TCP port most likely to be its web UI."""
+    node address plus the published TCP port most likely to be its web UI.
+    A container on another container's network uses that container's
+    published ports; one on the host's network uses its service's usual
+    web port, since host networking publishes nothing."""
     labels = container.get("labels") or {}
     if labels.get("ops.url"):
         return labels["ops.url"]
@@ -154,6 +181,16 @@ def container_url(container: dict[str, Any], node_address: str | None, service: 
     web = service.web_ports if service else None
     if web == ():
         return None
+    host = f"[{node_address}]" if ":" in node_address and not node_address.startswith("[") else node_address
+    mode = str((container.get("config") or {}).get("network_mode") or "")
+    if mode == "host":
+        if not web:
+            return None
+        scheme = "https" if web[0] in _HTTPS_PORTS else "http"
+        return f"{scheme}://{host}:{web[0]}"
+    peer = _network_peer(container, peers or [])
+    if peer is not None:
+        container = peer
     ports = [
         p
         for p in container.get("ports") or []
@@ -175,5 +212,4 @@ def container_url(container: dict[str, Any], node_address: str | None, service: 
 
     port = min(ports, key=rank)
     scheme = "https" if port.get("private") in _HTTPS_PORTS else "http"
-    host = f"[{node_address}]" if ":" in node_address and not node_address.startswith("[") else node_address
     return f"{scheme}://{host}:{port['public']}"

@@ -220,6 +220,16 @@ and each node appears with its containers. Use **Edit layout** to group,
 reorder, resize and hide tiles; the layout is stored on the hub, so every
 device shows the same one.
 
+The resize button cycles a tile through small, medium and large. Node tiles
+have a fourth size, **strip**: one slim tile per node with CPU, RAM,
+temperature and uptime, for a row of nodes across the top of a dashboard.
+
+Rows stay balanced: when every tile in a section has the same width (small
+and strip count as one), the section picks a column count that fills its
+rows evenly, so three tiles show as a row of three, never two and then one.
+When a row can only hold two, a tile left over on the last row spans it.
+Sections that mix sizes keep the normal flowing grid.
+
 To see what an agent would report without connecting to a hub:
 
 ```bash
@@ -1038,6 +1048,14 @@ tile. **Add link** (or the + beside a group's name) creates a link tile with
 a name, address, optional description and icon. Links are saved with the
 layout, so the standby shows them too.
 
+If none of the sets has an icon you like, **Upload icon…** in the icon
+picker adds your own: PNG or WebP, at most 256 KB each, up to 100 icons and
+3 MB in all. Ops checks the file's contents, not just its name, and refuses
+anything else (SVG is refused because it can carry scripts). Uploaded icons
+are stored in the hub's database, copied to the standby with the setup,
+shown even when `OPS_ICON_CDN` is `off`, and listed under **Your icons**,
+where × removes one. Their names start with `up-`.
+
 Without `ops.url`, the link (and the "Not responding" check) uses the node's
 address and a published port: the service's known web port if Ops recognises
 the image, otherwise container port 80, then a TLS port (443, 8443, 9443),
@@ -1045,3 +1063,10 @@ then the lowest other port. Ports published only on `127.0.0.1` or `::1` are
 skipped, and services without a web UI (Tailscale, Watchtower, the socket
 proxy, MQTT brokers) get no link and no check. If a tile still points at the
 wrong port, set its address with the key button or an `ops.url` label.
+
+A container that shares another container's network (`network_mode:
+service:vpn` or `container:…`, typical for a download client behind a VPN
+container) publishes no ports of its own, so its link uses the ports that
+container publishes. A container on the host's network publishes nothing
+either; its link uses the service's usual web port, so set `ops.url` if
+you changed that port.

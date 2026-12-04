@@ -399,6 +399,53 @@ function WidgetBody({ w, max }: { w: WidgetView; max: number }) {
 
 /** A horizontal usage bar. The fill is set through a CSS variable so no
  * inline style attribute is needed (the page's CSP forbids them). */
+/** The compact node tile: name, uptime and three stat cells (CPU, RAM,
+ * temperature), for a band of nodes across the top of a dashboard. */
+function NodeStrip({ node, title, icon }: { node: NodeView; title: string; icon?: string | null }) {
+  const m = node.metrics;
+  const host = node.host;
+  const cells: { key: string; value: string; label: string; fill: number; title: string }[] = [];
+  if (m?.cpu != null) cells.push({ key: "cpu", value: `${Math.round(m.cpu)} %`, label: "CPU", fill: m.cpu, title: "CPU use" });
+  if (m?.mem_percent != null)
+    cells.push({
+      key: "ram",
+      value: `${Math.round(m.mem_percent)} %`,
+      label: "RAM",
+      fill: m.mem_percent,
+      title: `${bytes(m.mem_used)} of ${bytes(m.mem_total)}`,
+    });
+  if (node.temp)
+    cells.push({
+      key: "temp",
+      value: `${Math.round(node.temp.value)} °C`,
+      label: "Temp",
+      fill: (node.temp.value / node.temp.max) * 100,
+      title: `${sensorName("temp", node.temp.label, node.prefs)}, scale to ${Math.round(node.temp.max)} °C`,
+    });
+  return (
+    <div className="node-strip">
+      <div className="node-strip-head">
+        <AppIcon icon={icon} label={title} small />
+        <span className="node-strip-name">{title}</span>
+        <span className="node-strip-up muted">
+          {node.online ? (host && host.uptime > 0 ? `up ${duration(host.uptime)}` : "online") : `offline · ${ago(node.last_seen)}`}
+        </span>
+      </div>
+      {cells.length > 0 && (
+        <div className="node-strip-cells">
+          {cells.map((c) => (
+            <div key={c.key} className="node-strip-cell" title={c.title}>
+              <span className="node-strip-value">{c.value}</span>
+              <span className="node-strip-label">{c.label}</span>
+              <Bar value={c.fill} label={`${c.label}, ${title}`} />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Bar({ value, label }: { value: number; label: string }) {
   const level = value >= 90 ? "critical" : value >= 75 ? "warning" : "healthy";
   return (
@@ -430,6 +477,7 @@ function NodeBody({
   writable: boolean;
   editing: boolean;
 }) {
+  if (size === "strip") return <NodeStrip node={node} title={title} icon={icon} />;
   const running = node.containers.filter((c) => c.state === "running").length;
   const host = node.host;
   const m = node.metrics;
