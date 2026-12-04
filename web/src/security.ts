@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { ago } from "./format";
-import type { ScannerStatus } from "./types";
+import type { Finding, ScannerStatus } from "./types";
 
 /** One line about the scanner worker, for the Security findings section. */
 export function scannerText(
@@ -35,4 +35,26 @@ export function scannerText(
     ? ` Images are rescanned daily between ${String(s.window[0]).padStart(2, "0")}:00 and ${String(s.window[1] % 24).padStart(2, "0")}:00.`
     : " Images are rescanned daily.";
   return text;
+}
+
+/** Where a finding is: "container on node", or just the node. */
+export function findingPlace(f: Pick<Finding, "container" | "node">, sep = " on "): string {
+  return f.container ? `${f.container}${sep}${f.node}` : f.node;
+}
+
+/** One line about the nightly port scans of the nodes. */
+export function portScanText(s: ScannerStatus | null, now = Date.now() / 1000): string {
+  if (!s || s.workers.length === 0) return "";
+  if (s.port_scan === false) return "Port scans of the nodes are switched off (OPS_PORT_SCAN=off).";
+  const scans = s.port_scans ?? [];
+  if (scans.length === 0) {
+    return "No node has been port-scanned yet: the worker scans each node's LAN address once it has finished the images (worker 0.7 or later).";
+  }
+  const parts = scans.map((p) => {
+    const when = p.scanned_at ? ago(p.scanned_at) : "never";
+    if (!p.ok) return `${p.node}: failed ${when} (${p.error ?? "no answer"})`;
+    const stale = p.scanned_at && now - p.scanned_at > 3 * 86400 ? ", out of date" : "";
+    return `${p.node}: ${p.open} open, ${when}${stale}`;
+  });
+  return `Port scans from the worker: ${parts.join("; ")}.`;
 }

@@ -2,6 +2,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { ago, bytes, duration, number } from "../format";
 import { containerHealth, type Health, type Item } from "../layout";
+import { findingPlace } from "../security";
 import type {
   Container,
   ContainerUpdate,
@@ -64,7 +65,7 @@ function SecurityBody({ title, size, editing }: { title: string; size: Size; edi
             <li key={f.id}>
               <span className="updates-name">{f.title}</span>
               <span className="updates-detail">
-                {f.container} · {f.node}
+                {findingPlace(f, " · ")}
               </span>
             </li>
           ))}

@@ -56,6 +56,8 @@ class Settings:
     # Hours (hub local time, start inclusive, end exclusive) when images are
     # rescanned; images never scanned are scanned at any time. None: any time.
     scan_window: tuple[int, int] | None = (1, 6)
+    # Hand the worker nightly port scans of the nodes' LAN addresses.
+    port_scan: bool = True
 
     @property
     def secret_key_path(self) -> Path:
@@ -125,7 +127,17 @@ class Settings:
             peer_interval=int(interval),
             update_interval=_update_interval(env.get("OPS_UPDATE_INTERVAL", "21600")),
             scan_window=_scan_window(env.get("OPS_SCAN_WINDOW", "01-06")),
+            port_scan=_on_off(env.get("OPS_PORT_SCAN", "on"), "OPS_PORT_SCAN"),
         )
+
+
+def _on_off(value: str, name: str) -> bool:
+    v = value.strip().lower()
+    if v in ("on", "true", "yes", "1", ""):
+        return True
+    if v in ("off", "false", "no", "0"):
+        return False
+    raise ConfigError(f"{name} must be on or off, got {value!r}")
 
 
 def _scan_window(value: str) -> tuple[int, int] | None:

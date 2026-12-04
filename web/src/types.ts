@@ -423,6 +423,7 @@ export interface Finding {
   /** Docker documentation on how to fix it. */
   fix: string | null;
   node: string;
+  /** Empty for findings about the node itself. */
   container: string;
   key: string;
   accepted: boolean;
@@ -458,6 +459,19 @@ export interface ScannerStatus {
   failed: number;
   due: number;
   window: [number, number] | null;
+  /** Whether the hub hands the worker port scans of the nodes. */
+  port_scan?: boolean;
+  port_scans?: PortScanStatus[];
+}
+
+export interface PortScanStatus {
+  node: string;
+  address: string;
+  scanned_at: number | null;
+  ok: boolean;
+  error: string | null;
+  open: number;
+  filtered: number;
 }
 
 export interface SecuritySummary {

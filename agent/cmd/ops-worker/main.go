@@ -22,9 +22,11 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+	"ops/agent/internal/portscan"
 	"ops/agent/internal/scanner"
 	"ops/agent/internal/worker"
 )
@@ -59,6 +61,9 @@ func main() {
 	sc := &scanner.Trivy{Binary: cfg.Trivy, CacheDir: cfg.CacheDir, TempDir: cfg.TempDir, Timeout: cfg.Timeout,
 		Run: scanner.ExecRunner{}}
 	w := &worker.Worker{Config: cfg, Scanner: sc, Version: version, Log: log, Client: worker.HTTPClient}
+	if cfg.PortScan {
+		w.Ports = &portscan.Scanner{}
+	}
 
 	if cmd == "check" {
 		os.Exit(check(w))
@@ -71,7 +76,7 @@ func main() {
 		log.Warn("the scanner doesn't run yet", "error", err)
 	}
 	log.Info("starting ops-worker", "version", version, "name", cfg.Name, "scanner", info.Name+" "+info.Version,
-		"database", info.DBUpdatedAt, "hubs", len(cfg.Hubs))
+		"database", info.DBUpdatedAt, "hubs", len(cfg.Hubs), "port_scans", cfg.PortScan)
 	w.Run(ctx)
 }
 
@@ -81,6 +86,11 @@ func check(w *worker.Worker) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	ok := true
+	// Keys from add-worker are "opsw_" and 43 more characters; a shorter
+	// one was usually cut off when copied from a wrapped line.
+	if k := w.Config.Key; strings.HasPrefix(k, "opsw_") && len(k) != 48 {
+		fmt.Printf("key: WARNING: the key is %d characters long, not 48: it may have been cut off when copied\n", len(k))
+	}
 	info, err := w.Scanner.Info(ctx)
 	switch {
 	case err != nil:

@@ -26,7 +26,8 @@ import secrets
 import time
 from typing import Any
 
-from .models import ScanResult, WorkerPoll
+from . import exposure
+from .models import PortScanResult, ScanResult, WorkerPoll
 from .registry import parse_ref
 from .updates import SETTING as UPDATES_SETTING
 from .updates import image_key
@@ -174,10 +175,16 @@ class Scans:
         self.leases = {d: lease for d, lease in self.leases.items() if lease[1] > now}
         due = [t for t in self._due(now) if t["digest"] not in self.leases]
         if not due:
+            ports = exposure.next_job(self.state, self.leases, worker, now) if info.port_scan else None
+            if ports:
+                return {"jobs": [], "port_scans": [ports], "wait": 0}
             return {"jobs": [], "wait": IDLE_WAIT}
         job = due[0]
         self.leases[job["digest"]] = (worker, now + LEASE)
         return {"jobs": [{k: job[k] for k in ("digest", "ref", "platform", "image")}], "wait": 0}
+
+    def record_ports(self, worker: str, result: PortScanResult, now: float | None = None) -> bool:
+        return exposure.record(self.state, self.leases, worker, result, now)
 
     def record(self, worker: str, result: ScanResult, now: float | None = None) -> bool:
         """Store one result. Only results for an image handed to this
@@ -233,6 +240,8 @@ class Scans:
             "failed": sum(1 for d in wanted if d in done and not done[d].get("ok")),
             "due": len(self._due(now)),
             "window": list(self.state.settings.scan_window) if self.state.settings.scan_window else None,
+            "port_scan": self.state.settings.port_scan,
+            "port_scans": exposure.status(self.state),
         }
 
 

@@ -117,6 +117,7 @@ def build_nodes(state: HubState, now: float | None = None, with_widgets: bool = 
                 "host": snapshot.get("host"),
                 "icon": node_icon((snapshot.get("host") or {}).get("os")),
                 "docker": snapshot.get("docker"),
+                "network": snapshot.get("network"),
                 "containers": containers,
                 "metrics": row.metrics,
                 "metrics_at": row.metrics_at,

@@ -20,7 +20,7 @@ from . import __version__
 from . import control
 from . import metrics as history
 from . import scans as scanning
-from .models import ExecResult, Heartbeat, Hello, Metrics, OutageReport, ScanResult, Snapshot, WorkerPoll
+from .models import ExecResult, Heartbeat, Hello, Metrics, OutageReport, PortScanResult, ScanResult, Snapshot, WorkerPoll
 from .replication import CHECKIN_PATH, COPY_PATH, MAX_SETUP, MIN_REQUEST_GAP, SETUP_PATH
 from .state import HubState
 
@@ -302,6 +302,22 @@ def create_agent_app(state: HubState) -> FastAPI:
             return Response("That image wasn't asked for and isn't in use", status_code=409)
         log.info("worker %s scanned %s: %s", worker, result.digest[:19],
                  "ok" if result.ok else (result.error or "failed")[:200])
+        return answer({"ok": True})
+
+    @app.post("/worker/v1/ports", include_in_schema=False)
+    async def worker_ports(request: Request) -> Response:
+        """The worker reports one port scan."""
+        worker = worker_of(request, "ports", gap=0)
+        if isinstance(worker, Response):
+            return worker
+        result = await body_of(request, PortScanResult, 64 * 1024)
+        if isinstance(result, Response):
+            return result
+        kept = await asyncio.to_thread(state.scans.record_ports, worker, result)
+        if not kept:
+            return Response("That node wasn't asked for", status_code=409)
+        log.info("worker %s scanned the ports of %s: %s", worker, result.id,
+                 f"{len(result.open)} open" if result.ok else (result.error or "failed")[:200])
         return answer({"ok": True})
 
     return app

@@ -126,12 +126,27 @@ class ExecResult(Strict):
     result: dict[str, Any] = Field(default_factory=dict)
 
 
+class Socket(Strict):
+    proto: Literal["tcp", "udp"]
+    addr: Annotated[str, StringConstraints(max_length=64)]
+    port: int = Field(ge=1, le=65535)
+
+
+class NetworkInfo(Strict):
+    """What the node listens on and its LAN address (agent 0.7 and later)."""
+
+    lan: list[Annotated[str, StringConstraints(max_length=64)]] = Field(default_factory=list, max_length=8)
+    listening: list[Socket] = Field(default_factory=list, max_length=512)
+    docker: bool = False
+
+
 class Snapshot(Strict):
     type: Literal["snapshot"]
     collected_at: float = 0
     host: HostInfo = Field(default_factory=HostInfo)
     docker: DockerInfo = Field(default_factory=DockerInfo)
     containers: list[Container] = Field(default_factory=list, max_length=1000)
+    network: NetworkInfo | None = None
 
 
 class Heartbeat(Strict):
@@ -388,6 +403,8 @@ class WorkerPoll(BaseModel):
     model_config = ConfigDict(extra="ignore")
     version: Annotated[str, StringConstraints(max_length=32)] = ""
     scanner: ScannerInfo = Field(default_factory=ScannerInfo)
+    # True when the worker can run port scans (worker 0.7 and later).
+    port_scan: bool = False
 
 
 class ScanResult(BaseModel):
@@ -404,4 +421,23 @@ class ScanResult(BaseModel):
     @field_validator("vulns", mode="before")
     @classmethod
     def _null_is_empty(cls, v: Any) -> Any:
+        return [] if v is None else v
+
+
+class PortScanResult(BaseModel):
+    """One port scan of a node's LAN address, from the worker."""
+
+    model_config = ConfigDict(extra="ignore")
+    id: Annotated[str, StringConstraints(min_length=1, max_length=64)]
+    address: Annotated[str, StringConstraints(max_length=64)]
+    ok: bool
+    error: Annotated[str, StringConstraints(max_length=300)] | None = None
+    open: list[Annotated[int, Field(ge=1, le=65535)]] = Field(default_factory=list, max_length=1024)
+    closed: int = Field(default=0, ge=0, le=65535)
+    filtered: int = Field(default=0, ge=0, le=65535)
+    seconds: float = Field(default=0, ge=0)
+
+    @field_validator("open", mode="before")
+    @classmethod
+    def _null_open(cls, v: object) -> object:
         return [] if v is None else v

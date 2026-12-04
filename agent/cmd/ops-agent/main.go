@@ -19,6 +19,7 @@ import (
 	"ops/agent/internal/config"
 	"ops/agent/internal/docker"
 	"ops/agent/internal/hubconn"
+	"ops/agent/internal/listen"
 	"ops/agent/internal/metrics"
 	"ops/agent/internal/netstate"
 	"ops/agent/internal/snapshot"
@@ -72,7 +73,7 @@ func main() {
 }
 
 func newCollector(dockerHost, hostRoot string) (*snapshot.Collector, error) {
-	c := &snapshot.Collector{HostRoot: hostRoot}
+	c := &snapshot.Collector{HostRoot: hostRoot, Addrs: listen.InterfaceAddrs}
 	if dockerHost != "" {
 		client, err := docker.New(dockerHost)
 		if err != nil {

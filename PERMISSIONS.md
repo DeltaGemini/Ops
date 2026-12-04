@@ -50,8 +50,19 @@ Runs on every node. **Read-only**: it never changes anything on the node.
   `/sys/class/net/*/operstate`, to record whether the node's own network was
   up during the outage. That record (start, end, up/down) is sent to the hub
   when it reconnects.
+- **Listening sockets and LAN address**, with every report, for the
+  exposure checks: `/proc/net/tcp`, `tcp6`, `udp` and `udp6` (listening TCP
+  sockets, and bound UDP sockets outside the ephemeral range in
+  `/proc/sys/net/ipv4/ip_local_port_range`; loopback ones dropped),
+  `/proc/net/route` (which interface carries the default route), that
+  interface's addresses (read from the kernel, as `ip addr` does), and
+  whether `/sys/class/net/docker0` exists. Reported: protocol, address and
+  port of each socket (no process names: those would need root), the
+  private IPv4 addresses of the default-route interface, and whether a
+  Docker bridge exists. Nothing is connected to or sent anywhere else.
 - **Host networking:** used in the container deployment so the agent sees
-  the host's name and can reach a socket proxy bound to `127.0.0.1`.
+  the host's name and listening sockets, and can reach a socket proxy bound
+  to `127.0.0.1`.
 - **Host commands run:** none.
 - **Runs as:** a non-root user (uid 65532 in the image).
 - **Executor relay (optional):** with `OPS_EXECUTOR_SOCKET` set and
@@ -344,6 +355,18 @@ program into a volume the worker mounts read-only at `/scanner`.
   hub refuses results from, the compromised releases 0.69.4, 0.69.5 and
   0.69.6 (CVE-2026-33634). The worker only executes the program in
   `/scanner`, which it cannot write.
+- **Port scans of the nodes** (`OPS_PORT_SCAN`, on by default on both the
+  hub and the worker; `off` on either switches them off): when no image is
+  due, `POST /worker/v1/poll` may instead return one node's name and LAN
+  address, as its agent reported it. The worker tries a TCP connection to
+  every port, 1 to 65535, of that address (256 at a time, 1.5 s each) and
+  closes each connection as soon as it opens: nothing is sent or read. It
+  refuses any address that isn't private IPv4 (10/8, 172.16/12,
+  192.168/16), so it can't be pointed at the internet. Then
+  `POST /worker/v1/ports` reports the open ports and how many were refused
+  or got no answer. The hub hands out one scan per node a day, inside
+  `OPS_SCAN_WINDOW`, and keeps the results in the `port_scans` setting
+  (copied to the standby with the setup).
 - **Storage:** `/cache` (a named volume): Trivy's vulnerability database
   (about 1 GB once unpacked) and its layer cache.
 - **On the hub:** results are kept in the `image_scans` setting, by image
@@ -359,6 +382,7 @@ program into a volume the worker mounts read-only at `/scanner`.
 | Agent | Glances (`OPS_GLANCES_URL`, normally `127.0.0.1`) | read host metrics |
 | Agent | each URL in `OPS_METRIC_SOURCES` | read one sensor value each |
 | Scanner worker | the hubs listed in `OPS_HUB_URLS` (HTTPS, pinned) | ask for images to scan and report results |
+| Scanner worker | each node's LAN address as its agent reports it (private IPv4 only), every TCP port | the daily port scan: a TCP handshake per port, closed at once, nothing sent (`OPS_PORT_SCAN=off` to stop) |
 | Scanner worker | the registry of each image it scans (for example `registry-1.docker.io` and `auth.docker.io`, `ghcr.io`, `lscr.io`) and the CDN hosts they redirect to | read the image's manifests and layers: anonymous, read-only |
 | Scanner worker | `mirror.gcr.io` and `ghcr.io` (and the hosts they redirect to) | download Trivy's vulnerability database (and, for images with Java packages, its Java database); Trivy checks for a newer one before a scan when its copy is older than its next scheduled update |
 | Hub | each discovered service's address on your network | service widgets (reachability, and stats once credentials are set) |
