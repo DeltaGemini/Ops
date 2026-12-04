@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -114,6 +115,8 @@ type trivyReport struct {
 		} `json:"OS"`
 	} `json:"Metadata"`
 	Results []struct {
+		Class           string `json:"Class"`
+		Type            string `json:"Type"`
 		Vulnerabilities []struct {
 			VulnerabilityID  string `json:"VulnerabilityID"`
 			PkgName          string `json:"PkgName"`
@@ -172,7 +175,17 @@ func (t *Trivy) Scan(ctx context.Context, job Job) Result {
 		res.Scanner = after
 	}
 	var all []Vuln
+	res.Checked = []string{}
 	for _, r := range report.Results {
+		if r.Class != "" && len(res.Checked) < 20 {
+			what := clip(r.Class, 30)
+			if r.Type != "" {
+				what += " (" + clip(r.Type, 30) + ")"
+			}
+			if !slices.Contains(res.Checked, what) {
+				res.Checked = append(res.Checked, what)
+			}
+		}
 		for _, v := range r.Vulnerabilities {
 			url := v.PrimaryURL
 			if !strings.HasPrefix(url, "https://") {
@@ -185,7 +198,7 @@ func (t *Trivy) Scan(ctx context.Context, job Job) Result {
 			})
 		}
 	}
-	res.Counts, res.Fixable, res.Vulns = summarise(all)
+	res.Counts, res.Fixable, res.Kernel, res.Vulns = summarise(all)
 	if report.Metadata.OS != nil {
 		res.OS = clip(strings.TrimSpace(report.Metadata.OS.Family+" "+report.Metadata.OS.Name), 80)
 	}

@@ -7,6 +7,7 @@ package scanner
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -50,7 +51,9 @@ func (c *Counts) add(severity string) {
 	}
 }
 
-// Vuln is one vulnerability in one package.
+// Vuln is one vulnerability. A vulnerability found in several packages
+// (Debian splits krb5 into four, for example) is one Vuln with the
+// packages, installed versions and fixed versions comma-separated.
 type Vuln struct {
 	ID        string `json:"id"`
 	Severity  string `json:"severity"`
@@ -68,8 +71,18 @@ type Result struct {
 	Error   string `json:"error,omitempty"`
 	Scanner Info   `json:"scanner"`
 	OS      string `json:"os"`
+	// Counts are unique vulnerabilities (one per ID), leaving out those
+	// only in kernel packages, which Kernel counts instead.
 	Counts  Counts `json:"counts"`
 	Fixable Counts `json:"fixable"`
+	// Kernel counts vulnerabilities found only in kernel headers and
+	// kernel packages: a container runs on the host's kernel, so these
+	// aren't what it runs.
+	Kernel Counts `json:"kernel"`
+	// Checked says what Trivy found to check: "os-pkgs (debian)",
+	// "lang-pkgs (python-pkg)" and so on. Empty means it found nothing it
+	// could check, so no findings proves nothing.
+	Checked []string `json:"checked"`
 	// Only critical and high vulnerabilities are listed (at most MaxListed);
 	// all of them are counted.
 	Vulns []Vuln `json:"vulns"`
@@ -99,18 +112,86 @@ func Banned(name, version string) bool {
 
 var severityRank = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3}
 
-// summarise counts every vulnerability once per (id, package) and keeps
-// the critical and high ones, fixable first.
-func summarise(all []Vuln) (Counts, Counts, []Vuln) {
-	var counts, fixable Counts
-	seen := map[string]bool{}
-	listed := []Vuln{} // never null in JSON
+// IsKernelPackage reports whether a package is kernel headers or a
+// kernel itself, which a container never runs (it uses the host's).
+func IsKernelPackage(name string) bool {
+	n := strings.ToLower(name)
+	switch n {
+	case "linux-libc-dev", "linux-headers", "linux-api-headers", "linux-source", "kernel", "kernel-headers",
+		"kernel-devel", "kernel-core", "kernel-modules":
+		return true
+	}
+	for _, p := range []string{"linux-headers-", "linux-image-", "linux-modules-", "linux-kbuild-", "linux-source-",
+		"linux-tools-", "linux-cloud-tools-", "kernel-headers-", "kernel-devel-"} {
+		if strings.HasPrefix(n, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// merged collects one vulnerability across the packages it was found in.
+type merged struct {
+	v                      Vuln
+	pkgs, installed, fixed []string
+	kernelOnly             bool
+}
+
+func addUnique(list []string, s string) []string {
+	if s == "" || slices.Contains(list, s) {
+		return list
+	}
+	return append(list, s)
+}
+
+// summarise counts every vulnerability once per ID (at its worst
+// severity), counts the ones found only in kernel packages apart, and
+// keeps the critical and high ones, fixable first.
+func summarise(all []Vuln) (Counts, Counts, Counts, []Vuln) {
+	var counts, fixable, kernel Counts
+	byID := map[string]*merged{}
+	var order []string
 	for _, v := range all {
-		k := v.ID + "\x00" + v.Package
-		if seen[k] {
+		m, ok := byID[v.ID]
+		if !ok {
+			m = &merged{v: v, kernelOnly: true}
+			byID[v.ID] = m
+			order = append(order, v.ID)
+		} else if severityRank[v.Severity] < severityRank[m.v.Severity] || m.v.Severity == "" {
+			title, url := m.v.Title, m.v.URL
+			m.v = v
+			if m.v.Title == "" {
+				m.v.Title = title
+			}
+			if m.v.URL == "" {
+				m.v.URL = url
+			}
+		}
+		if m.v.Title == "" {
+			m.v.Title = v.Title
+		}
+		if m.v.URL == "" {
+			m.v.URL = v.URL
+		}
+		if IsKernelPackage(v.Package) {
 			continue
 		}
-		seen[k] = true
+		m.kernelOnly = false
+		m.pkgs = addUnique(m.pkgs, v.Package)
+		m.installed = addUnique(m.installed, v.Installed)
+		m.fixed = addUnique(m.fixed, v.Fixed)
+	}
+	listed := []Vuln{} // never null in JSON
+	for _, id := range order {
+		m := byID[id]
+		if m.kernelOnly {
+			kernel.add(m.v.Severity)
+			continue
+		}
+		v := m.v
+		v.Package = clip(strings.Join(m.pkgs, ", "), 200)
+		v.Installed = clip(strings.Join(m.installed, ", "), 120)
+		v.Fixed = clip(strings.Join(m.fixed, ", "), 200)
 		counts.add(v.Severity)
 		if v.Fixed != "" {
 			fixable.add(v.Severity)
@@ -132,7 +213,7 @@ func summarise(all []Vuln) (Counts, Counts, []Vuln) {
 	if len(listed) > MaxListed {
 		listed = listed[:MaxListed]
 	}
-	return counts, fixable, listed
+	return counts, fixable, kernel, listed
 }
 
 func clip(s string, n int) string {

@@ -220,7 +220,11 @@ def test_vulnerability_report(state, admin):
     assert "CVE-2026-9999" not in text  # medium ones are counted, not kept
     [f] = _cve_findings(state)
     audit.set_accepted(state.db, f["id"], True)
-    assert "Used by: web on node-a (accepted)" in vulnreport.report(state)
+    text = vulnreport.report(state)
+    assert "Used by: web on node-a (accepted, pinned to a version tag)" in text
+    # A version tag with a fixable critical: nothing else flags it.
+    assert "Pinned images with fixable critical vulnerabilities" in text
+    assert "web on node-a: 1 fixable critical. Its image is pinned to the version tag 1.27" in text
 
     r = admin.get("/api/v1/security/vulnerabilities.txt")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/plain")
@@ -232,3 +236,68 @@ def test_vulnerability_report(state, admin):
 
 def test_vulnerability_report_needs_login(web):
     assert web.get("/api/v1/security/vulnerabilities.txt").status_code == 401
+
+
+def test_merge_vulns_one_line_per_cve_without_kernel_packages():
+    merged = scans.merge_vulns([
+        {"id": "CVE-1", "severity": "high", "package": "libauth", "installed": "1.20", "fixed": "1.21", "title": "krb5"},
+        {"id": "CVE-1", "severity": "critical", "package": "libgss", "installed": "1.20", "fixed": "1.21"},
+        {"id": "CVE-2", "severity": "critical", "package": "linux-libc-dev", "installed": "6.1", "fixed": "6.2"},
+        {"id": "CVE-3", "severity": "high", "package": "linux-headers-6.1.0-amd64, libc6", "installed": "6.1, 2.36"},
+        {"id": "CVE-4", "severity": "medium", "package": "x"},
+    ])
+    assert [v["id"] for v in merged] == ["CVE-1", "CVE-3"]
+    assert merged[0] | {} == {"id": "CVE-1", "severity": "critical", "package": "libauth, libgss",
+                             "installed": "1.20", "fixed": "1.21", "title": "krb5", "url": ""}
+    assert merged[1]["package"] == "libc6"
+    assert scans.is_kernel_package("linux-libc-dev") and not scans.is_kernel_package("util-linux")
+
+
+def test_pinned():
+    assert scans.pinned("nginx:latest", {}) is None
+    assert scans.pinned("nginx:1.27", {"newer": ["1.28"]}) == {"by": "tag", "image": "nginx:1.27", "newer": ["1.28"],
+                                                              "major": []}
+    pin = scans.pinned("example/proxy@sha256:" + "c" * 64, {})
+    assert pin and pin["by"] == "digest"
+    assert "1.28" in scans.pinned_advice(scans.pinned("nginx:1.27", {"newer": ["1.28"]}))
+
+
+def test_report_kernel_unverified_and_order(state):
+    from ops_hub import vulnreport
+
+    a, b, c = ("sha256:" + ch * 64 for ch in "abc")
+    base = {"ok": True, "scanned_at": time.time(), "scanner": "trivy", "scanner_version": "0.77.0", "vulns": []}
+    state.db.set_setting(scans.SCANS_SETTING, {
+        # Most criticals, none fixable.
+        a: base | {"image": "tool:1", "os": "debian 12", "checked": ["os-pkgs (debian)"],
+                   "counts": {"critical": 9}, "fixable": {}, "kernel": {"critical": 4, "high": 7}},
+        # One fixable critical: sorts first.
+        b: base | {"image": "db:11.4", "os": "ubuntu 24.04", "checked": ["os-pkgs (ubuntu)"],
+                   "counts": {"critical": 1}, "fixable": {"critical": 1}},
+        # Nothing to check.
+        c: base | {"image": "proxy:latest", "os": "", "checked": [], "counts": {}, "fixable": {}},
+    })
+    text = vulnreport.report(state)
+    assert text.index("Image: db:11.4") < text.index("Image: tool:1") < text.index("Image: proxy:latest")
+    assert "Vulnerabilities: 10 critical (1 fixable), 0 high" in text
+    assert "Only in kernel packages (not counted above; containers use the host's kernel): 4 critical, 7 high" in text
+    assert "Unverified: 1 image(s)" in text
+    section = text[text.index("Image: proxy:latest"):]
+    assert "Operating system: none detected" in section and "UNVERIFIED: The scanner found no" in section
+    assert "No critical or high vulnerabilities." not in section
+    # A worker older than 0.21 doesn't say what it checked.
+    state.db.set_setting(scans.SCANS_SETTING, {c: base | {"image": "proxy:latest", "os": "", "counts": {}}})
+    assert "older than 0.21" in vulnreport.report(state)
+
+
+def test_record_keeps_kernel_and_checked_and_flags_pinned(state):
+    _updates(state)
+    _node(state)
+    result = _result()
+    result = result.model_copy(update={"kernel": result.kernel.model_copy(update={"high": 3}),
+                                       "checked": ["os-pkgs (debian)"]})
+    assert state.scans.record("scanner", result, now=time.time())
+    stored = scans.scans(state.db)[MANIFEST]
+    assert stored["kernel"]["high"] == 3 and stored["checked"] == ["os-pkgs (debian)"]
+    [f] = _cve_findings(state)
+    assert f["pinned"] == "tag" and "pinned to the version tag 1.27" in f["detail"]

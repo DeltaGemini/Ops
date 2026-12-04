@@ -28,7 +28,7 @@ from typing import Any
 
 from . import exposure
 from .models import PortScanResult, ScanResult, WorkerPoll
-from .registry import parse_ref
+from .registry import is_version, parse_ref
 from .updates import SETTING as UPDATES_SETTING
 from .updates import image_key
 
@@ -209,16 +209,17 @@ class Scans:
             "os": result.os,
             "counts": result.counts.model_dump(),
             "fixable": result.fixable.model_dump(),
+            "kernel": result.kernel.model_dump(),
+            "checked": result.checked,
             "vulns": [],
         }
         if banned(result.scanner.name, result.scanner.version):
             entry.update(ok=False, error=f"{result.scanner.name} {result.scanner.version} is a compromised release; "
                                          "the result was thrown away", counts={}, fixable={})
         elif result.ok:
-            serious = [v for v in result.vulns if v.severity in ("critical", "high")]
-            # Fixable first within each severity: those are what you can act on.
-            serious.sort(key=lambda v: (SEVERITY_ORDER.index(v.severity), not v.fixed, v.id))
-            entry["vulns"] = [v.model_dump() for v in serious[:MAX_VULNS]]
+            # Workers before 0.21 list a vulnerability once per package and
+            # include kernel packages; merge and drop those here too.
+            entry["vulns"] = merge_vulns([v.model_dump() for v in result.vulns])[:MAX_VULNS]
         done = scans(db)
         done[result.digest] = entry
         # Forget images that are no longer in use.
@@ -246,6 +247,88 @@ class Scans:
 
 
 # --- findings -----------------------------------------------------------------
+
+
+KERNEL_PACKAGES = {"linux-libc-dev", "linux-headers", "linux-api-headers", "linux-source", "kernel", "kernel-headers",
+                   "kernel-devel", "kernel-core", "kernel-modules"}
+KERNEL_PREFIXES = ("linux-headers-", "linux-image-", "linux-modules-", "linux-kbuild-", "linux-source-",
+                   "linux-tools-", "linux-cloud-tools-", "kernel-headers-", "kernel-devel-")
+
+
+def is_kernel_package(name: str) -> bool:
+    """Kernel headers and kernels: a container runs on the host's kernel,
+    so vulnerabilities in these aren't in what it runs."""
+    n = name.strip().lower()
+    return n in KERNEL_PACKAGES or n.startswith(KERNEL_PREFIXES)
+
+
+def _join(values: list[str]) -> str:
+    out: list[str] = []
+    for value in values:
+        for part in str(value or "").split(", "):
+            if part and part not in out:
+                out.append(part)
+    return ", ".join(out)
+
+
+def merge_vulns(vulns: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One entry per vulnerability ID, its packages (and their versions)
+    comma-separated, at its worst severity; kernel packages left out.
+    Only critical and high are kept, fixable first within each severity."""
+    by_id: dict[str, dict[str, Any]] = {}
+    parts: dict[str, dict[str, list[str]]] = {}
+    for v in vulns:
+        if v.get("severity") not in ("critical", "high"):
+            continue
+        packages = [p for p in str(v.get("package") or "").split(", ") if p]
+        if packages and all(is_kernel_package(p) for p in packages):
+            continue
+        vid = str(v.get("id") or "")
+        m = by_id.get(vid)
+        if m is None:
+            by_id[vid] = m = dict(v)
+            parts[vid] = {"package": [], "installed": [], "fixed": []}
+        elif SEVERITY_ORDER.index(v["severity"]) < SEVERITY_ORDER.index(m["severity"]):
+            m["severity"] = v["severity"]
+        for k in ("title", "url"):
+            m[k] = m.get(k) or v.get(k) or ""
+        parts[vid]["package"] += [p for p in packages if not is_kernel_package(p)]
+        parts[vid]["installed"].append(v.get("installed") or "")
+        parts[vid]["fixed"].append(v.get("fixed") or "")
+    out = []
+    for vid, m in by_id.items():
+        m["package"] = _join(parts[vid]["package"])[:200]
+        m["installed"] = _join(parts[vid]["installed"])[:120]
+        m["fixed"] = _join(parts[vid]["fixed"])[:200]
+        out.append(m)
+    out.sort(key=lambda v: (SEVERITY_ORDER.index(v["severity"]), not v.get("fixed"), v.get("id") or ""))
+    return out
+
+
+def pinned(image: str, update: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Whether a container's image reference stays on one release: pinned
+    by digest, or a version tag. Pulling again won't bring fixes to these,
+    so the update checker only notices when a newer tag exists. Returns how
+    it's pinned and the newer tags known, or None for a moving tag."""
+    ref = parse_ref(image)
+    if ref is None:
+        return None
+    if not ref.digest and not is_version(ref.tag):
+        return None
+    update = update or {}
+    return {"by": "digest" if ref.digest else "tag", "image": image.split("@", 1)[0] if ref.digest else ref.name,
+            "newer": list(update.get("newer") or []), "major": list(update.get("major") or [])}
+
+
+def pinned_advice(pin: dict[str, Any]) -> str:
+    how = "pinned by digest" if pin["by"] == "digest" else f"pinned to the version tag {pin['image'].rsplit(':', 1)[-1]}"
+    if pin["newer"]:
+        return f"Its image is {how}, so it won't get these fixes until you move to a newer tag ({', '.join(pin['newer'])})."
+    if pin["major"]:
+        return (f"Its image is {how}, so it won't get these fixes until you move to a newer tag; only a new major "
+                f"version is out ({', '.join(pin['major'])}), which may need upgrade steps.")
+    return (f"Its image is {how}, so pulling again won't bring these fixes, and no newer tag of the same shape has "
+            "been found: check whether the maintainer publishes a rebuilt image under another tag.")
 
 
 def _severity(counts: dict[str, int], fixable: dict[str, int]) -> str | None:
@@ -291,10 +374,15 @@ def container_finding(node: str, arch: str, c: dict[str, Any], updates: dict[str
     if running and running not in {v for v in ids.values() if v}:
         detail += ("This container runs an older image than its tag now points to, and the scan is of the newer "
                    "one: update the container first. ")
+    pin = pinned(c.get("image", ""), entry) if fixable.get("critical") else None
+    if pin:
+        detail += pinned_advice(pin) + " "
     detail += (f"Scanned {when} with {scan.get('scanner') or 'the scanner'} {scan.get('scanner_version') or ''}"
                .rstrip() + (f" ({scan['os']})." if scan.get("os") else "."))
     f = _finding("image_cves", severity, node, c, f"Known vulnerabilities in its image: {', '.join(parts)}",
                  detail, part=digest.removeprefix("sha256:")[:12])
-    f["cves"] = (scan.get("vulns") or [])[:FINDING_CVES]
+    f["cves"] = merge_vulns(scan.get("vulns") or [])[:FINDING_CVES]
     f["cve_total"] = total
+    if pin:
+        f["pinned"] = pin["by"]
     return f

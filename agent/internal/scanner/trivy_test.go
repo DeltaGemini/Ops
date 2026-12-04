@@ -154,3 +154,62 @@ func TestProxySettingsArePassedOn(t *testing.T) {
 		t.Fatalf("%s", env)
 	}
 }
+
+const splitReport = `{"Metadata":{"OS":{"Family":"debian","Name":"12.8"}},"Results":[
+ {"Target":"img (debian 12.8)","Class":"os-pkgs","Type":"debian","Vulnerabilities":[
+  {"VulnerabilityID":"CVE-2026-1000","PkgName":"libauth","InstalledVersion":"1.20.1-2","FixedVersion":"1.20.1-2+deb12u3","Severity":"HIGH","Title":"krb5"},
+  {"VulnerabilityID":"CVE-2026-1000","PkgName":"libgss","InstalledVersion":"1.20.1-2","FixedVersion":"1.20.1-2+deb12u3","Severity":"CRITICAL"},
+  {"VulnerabilityID":"CVE-2026-1000","PkgName":"libcrypt","InstalledVersion":"1.20.1-2","FixedVersion":"1.20.1-2+deb12u3","Severity":"HIGH"},
+  {"VulnerabilityID":"CVE-2026-2000","PkgName":"linux-libc-dev","InstalledVersion":"6.1.0","FixedVersion":"6.1.1","Severity":"CRITICAL"},
+  {"VulnerabilityID":"CVE-2026-2001","PkgName":"linux-headers-6.1.0-amd64","InstalledVersion":"6.1.0","Severity":"HIGH"},
+  {"VulnerabilityID":"CVE-2026-2002","PkgName":"linux-libc-dev","InstalledVersion":"6.1.0","Severity":"HIGH"},
+  {"VulnerabilityID":"CVE-2026-2002","PkgName":"libc6","InstalledVersion":"2.36","Severity":"HIGH"}]},
+ {"Target":"app/requirements.txt","Class":"lang-pkgs","Type":"pip","Vulnerabilities":null}]}`
+
+func TestOneLinePerVulnerabilityAndKernelApart(t *testing.T) {
+	res := trivy(&fakeRunner{version: "0.77.0", report: splitReport}).Scan(context.Background(), job)
+	if !res.OK {
+		t.Fatalf("%+v", res)
+	}
+	if res.Counts != (Counts{Critical: 1, High: 1}) || res.Fixable != (Counts{Critical: 1}) {
+		t.Fatalf("counts %+v fixable %+v", res.Counts, res.Fixable)
+	}
+	if res.Kernel != (Counts{Critical: 1, High: 1}) {
+		t.Fatalf("kernel %+v", res.Kernel)
+	}
+	if len(res.Vulns) != 2 {
+		t.Fatalf("listed %+v", res.Vulns)
+	}
+	krb := res.Vulns[0]
+	if krb.ID != "CVE-2026-1000" || krb.Severity != "critical" || krb.Package != "libauth, libgss, libcrypt" ||
+		krb.Installed != "1.20.1-2" || krb.Fixed != "1.20.1-2+deb12u3" || krb.Title != "krb5" {
+		t.Fatalf("merged %+v", krb)
+	}
+	// A vulnerability in a kernel package and an ordinary one lists only the ordinary one.
+	if res.Vulns[1].ID != "CVE-2026-2002" || res.Vulns[1].Package != "libc6" {
+		t.Fatalf("mixed %+v", res.Vulns[1])
+	}
+	if !slices.Equal(res.Checked, []string{"os-pkgs (debian)", "lang-pkgs (pip)"}) {
+		t.Fatalf("checked %v", res.Checked)
+	}
+}
+
+func TestKernelPackages(t *testing.T) {
+	for _, p := range []string{"linux-libc-dev", "linux-headers-6.1.0-28-amd64", "linux-image-6.1.0-28-arm64", "kernel-headers", "linux-api-headers"} {
+		if !IsKernelPackage(p) {
+			t.Errorf("%s should be a kernel package", p)
+		}
+	}
+	for _, p := range []string{"libc6", "linux-pam", "util-linux", "libauth"} {
+		if IsKernelPackage(p) {
+			t.Errorf("%s is not a kernel package", p)
+		}
+	}
+}
+
+func TestNothingCheckableIsEmptyNotNull(t *testing.T) {
+	res := trivy(&fakeRunner{version: "0.77.0", report: `{"Results":[]}`}).Scan(context.Background(), job)
+	if b, _ := json.Marshal(res); !strings.Contains(string(b), `"checked":[]`) {
+		t.Fatalf("%s", b)
+	}
+}

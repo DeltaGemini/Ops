@@ -856,6 +856,37 @@ title and link. Ops keeps only counts for medium and low vulnerabilities,
 so the report lists those as numbers. The file is made from what the hub
 already has; nothing is scanned or fetched to make it.
 
+How the report counts and orders things (workers 0.21 and later):
+
+- **One line per vulnerability.** A vulnerability found in several packages
+  of the same image (Debian splits one library into several packages, for
+  example) is counted once and listed once, with the packages
+  comma-separated.
+- **Kernel packages are counted apart.** Vulnerabilities found only in
+  kernel headers or kernel packages (`linux-libc-dev`, `linux-headers-*`,
+  `linux-image-*` and the like) are left out of the totals and findings
+  and shown as a separate count: a container runs on the host's kernel,
+  not the one its image ships headers for. Keep the host's kernel updated.
+- **Sorted by what you can fix:** images with the most fixable critical
+  vulnerabilities first, then fixable high, then the rest.
+- **Pinned images with fixable criticals are listed first.** A container
+  pinned by digest, or to a version tag such as `11.4.2` or `v0.3.0`, never
+  receives a rebuilt image by pulling again, so the update checker can only
+  flag it once a newer tag exists. The report (and the finding) names any
+  newer tags; with none, check whether the maintainer publishes rebuilt
+  images under another tag.
+- **No operating system means unverified, not clean.** The report says what
+  Trivy found to check (`os-pkgs (debian)`, `lang-pkgs (python-pkg)` and so
+  on). When it found no operating system and nothing else it could read,
+  zero findings proves nothing, and the image is marked **UNVERIFIED**:
+  usually a minimal image, but also packages installed in a way Trivy
+  can't read.
+
+Results from an older worker are merged and kernel packages left out of
+the listed lines, but their counts stay as that worker made them until the
+next nightly rescan with a 0.21 worker; update the worker from the Updates
+page.
+
 ### Host checks (failed logins, updates, firewall)
 
 Every 6 hours each node sends a **host report**: failed SSH logins over the
