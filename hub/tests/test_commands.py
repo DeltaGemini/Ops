@@ -12,7 +12,7 @@ import pytest
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from ops_hub import commands
+from ops_hub import commands, jobs
 from ops_hub.cli import main as cli_main
 from ops_hub.commands import CommandError, split_key
 
@@ -150,7 +150,7 @@ async def _wait(state, job):
 
 
 def test_update_job(state, monkeypatch):
-    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    monkeypatch.setattr(jobs, "HEALTH_POLL", 0.01)
     _node(state)
     agent = FakeAgent(state)
     state.connections["node-a"] = agent
@@ -170,7 +170,7 @@ def test_update_job(state, monkeypatch):
 
 
 def test_update_with_nothing_new_is_unchanged(state, monkeypatch):
-    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    monkeypatch.setattr(jobs, "HEALTH_POLL", 0.01)
     _node(state)
     state.connections["node-a"] = FakeAgent(state, {"pull_image": {"image_before": "sha256:a", "image_after": "sha256:a"},
                                                      "redeploy_stack": {"image_before": "sha256:a",
@@ -206,8 +206,8 @@ def test_failed_pull_stops_and_alerts(state, monkeypatch):
 
 
 def test_unhealthy_after_update(state, monkeypatch):
-    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
-    monkeypatch.setattr(commands, "HEALTH_WAIT", 0.05)
+    monkeypatch.setattr(jobs, "HEALTH_POLL", 0.01)
+    monkeypatch.setattr(jobs, "HEALTH_WAIT", 0.05)
     _node(state, running=False)
     state.connections["node-a"] = FakeAgent(state)
     job = asyncio.run(_start_and_wait(state, "update"))
@@ -217,8 +217,8 @@ def test_unhealthy_after_update(state, monkeypatch):
 
 
 def test_a_one_shot_helper_is_healthy_when_it_finishes_again(state, monkeypatch):
-    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
-    monkeypatch.setattr(commands, "HEALTH_WAIT", 0.05)
+    monkeypatch.setattr(jobs, "HEALTH_POLL", 0.01)
+    monkeypatch.setattr(jobs, "HEALTH_WAIT", 0.05)
     _node(state, running=False)
     snap = state.db.get_node("node-a").snapshot
     snap["containers"][0]["status"] = "Exited (0) 2 hours ago"
@@ -232,7 +232,7 @@ def test_a_one_shot_helper_is_healthy_when_it_finishes_again(state, monkeypatch)
 
 
 def test_rollback_job(state, monkeypatch):
-    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    monkeypatch.setattr(jobs, "HEALTH_POLL", 0.01)
     _node(state)
     agent = FakeAgent(state)
     state.connections["node-a"] = agent
@@ -297,7 +297,7 @@ def test_api_jobs(state, admin):
 
 
 def test_api_preview_and_apply(state, admin, monkeypatch):
-    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    monkeypatch.setattr(jobs, "HEALTH_POLL", 0.01)
     _node(state)
     state.connections["node-a"] = FakeAgent(state)
     r = admin.post("/api/v1/updates/preview", json={"keys": [CONTAINER]})
@@ -322,7 +322,7 @@ def test_updates_list_says_why_blocked(state, admin):
 
 
 def test_preview_and_steps_carry_the_no_rollback_note(state, monkeypatch):
-    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    monkeypatch.setattr(jobs, "HEALTH_POLL", 0.01)
     _node(state)
     note = "Rollback won't be possible: gone"
     state.connections["node-a"] = FakeAgent(state, {"preview": {"no_rollback": True, "note": note},
@@ -360,7 +360,7 @@ def test_ops_updates_itself_on_request(state, admin, monkeypatch):
     assert not is_self_image("example/ops-agent-helper:1")
     assert policy_fixed("ghcr.io/example/ops-agent:0.5") == SELF_REASON
 
-    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    monkeypatch.setattr(jobs, "HEALTH_POLL", 0.01)
     _self_node(state)
     agent = FakeAgent(state, {"self_update": {"image_before": "sha256:old", "image_after": "sha256:new"}})
     state.connections["node-a"] = agent
@@ -386,8 +386,8 @@ async def _start_self(state):
 
 
 def test_self_update_rolled_back_and_old_executor(state, monkeypatch):
-    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
-    monkeypatch.setattr(commands, "SELF_WAIT", 0.1)
+    monkeypatch.setattr(jobs, "HEALTH_POLL", 0.01)
+    monkeypatch.setattr(jobs, "SELF_WAIT", 0.1)
     _self_node(state)
     state.connections["node-a"] = FakeAgent(
         state, {"self_update": {"image_before": "sha256:old", "image_after": "sha256:new"}})
@@ -412,8 +412,8 @@ def test_self_update_unchanged_and_digest(state, admin):
 
 
 def test_this_hubs_own_update_finishes_after_restart(make_state, monkeypatch):
-    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
-    monkeypatch.setattr(commands.socket, "gethostname", lambda: "abcdef123456")
+    monkeypatch.setattr(jobs, "HEALTH_POLL", 0.01)
+    monkeypatch.setattr(jobs.socket, "gethostname", lambda: "abcdef123456")
     a = make_state()
     _self_node(a, image="ghcr.io/example/ops-hub:latest", name="ops-hub", cid="abcdef1234567890")
     a.connections["node-a"] = FakeAgent(a, {"self_update": {"image_before": "sha256:old", "image_after": "sha256:new"}})
@@ -441,7 +441,7 @@ def test_this_hubs_own_update_finishes_after_restart(make_state, monkeypatch):
 
 @pytest.mark.parametrize("action", ["start", "stop", "restart"])
 def test_container_control_job(state, monkeypatch, action):
-    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    monkeypatch.setattr(jobs, "HEALTH_POLL", 0.01)
     _node(state, running=action != "start")
     agent = FakeAgent(state)
     state.connections["node-a"] = agent
@@ -478,7 +478,7 @@ def test_container_control_refusal_is_reported(state, monkeypatch):
 
 
 def test_api_container_control(state, admin, monkeypatch):
-    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    monkeypatch.setattr(jobs, "HEALTH_POLL", 0.01)
     _node(state)
     body = {"key": CONTAINER, "action": "restart"}
     assert admin.post("/api/v1/containers/control", json=body).status_code == 422  # not confirmed

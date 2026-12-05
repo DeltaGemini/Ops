@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 import { updateBadge, updateText } from "./components/Tiles";
-import { releaseNotes } from "./components/UpdatesPage";
+import { releaseNotes } from "./components/UpdatesTable";
 import { collectItems, EMPTY_LAYOUT, mergeLayout, UPDATES_WIDGET, SECURITY_WIDGET, waitingUpdates } from "./layout";
 import type { Container, ContainerUpdate, NodeView, UpdateStatus } from "./types";
 
