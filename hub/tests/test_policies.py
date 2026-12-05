@@ -8,7 +8,7 @@ import base64
 import json
 import time
 
-from ops_hub import commands, policies
+from ops_hub import commands, jobs, policies
 from ops_hub.registry import parse_ref
 from ops_hub.updates import SETTING as RESULTS
 from ops_hub.updates import image_key
@@ -75,7 +75,7 @@ def test_set_policy_keeps_only_non_default(state):
 
 
 def test_auto_patch_follows_version_tags_only(state, monkeypatch):
-    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    monkeypatch.setattr(jobs, "HEALTH_POLL", 0.01)
     _setup(state)
     policies.set_policy(state.db, VERSIONED, "auto-patch")
     policies.set_policy(state.db, LATEST, "auto-patch")
@@ -86,7 +86,7 @@ def test_auto_patch_follows_version_tags_only(state, monkeypatch):
 
 
 def test_auto_all_follows_latest_too(state, monkeypatch):
-    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    monkeypatch.setattr(jobs, "HEALTH_POLL", 0.01)
     _setup(state)
     policies.set_policy(state.db, LATEST, "auto-all")
     job = _run(state)
@@ -94,7 +94,7 @@ def test_auto_all_follows_latest_too(state, monkeypatch):
 
 
 def test_each_new_image_is_tried_once(state, monkeypatch):
-    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    monkeypatch.setattr(jobs, "HEALTH_POLL", 0.01)
     _setup(state)
     policies.set_policy(state.db, VERSIONED, "auto-patch")
     assert _run(state) is not None
@@ -115,7 +115,7 @@ def test_nothing_new_means_nothing_runs(state):
 
 
 def test_offline_or_no_executor_waits_for_the_next_check(state, monkeypatch):
-    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    monkeypatch.setattr(jobs, "HEALTH_POLL", 0.01)
     _setup(state, executor=False)
     policies.set_policy(state.db, VERSIONED, "auto-patch")
     assert _run(state) is None
@@ -150,7 +150,7 @@ def test_waits_while_another_job_runs(state):
 
 
 def test_automatic_success_is_announced(state, monkeypatch):
-    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
+    monkeypatch.setattr(jobs, "HEALTH_POLL", 0.01)
     _setup(state)
     sent = []
 

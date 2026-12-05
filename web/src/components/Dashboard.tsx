@@ -7,7 +7,6 @@ import {
   DragOverlay,
   KeyboardSensor,
   PointerSensor,
-  useDroppable,
   useSensor,
   useSensors,
   type DragEndEvent,
@@ -19,14 +18,10 @@ import {
   rectSortingStrategy,
   SortableContext,
   sortableKeyboardCoordinates,
-  useSortable,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
 import { api, ApiError } from "../api";
-import { useBalancedColumns } from "../balance";
 import { ago } from "../format";
-import { TakeOverButton, TakeoverBanner } from "./ControlBanners";
 import { ControlProvider } from "./ContainerControls";
 import {
   collectItems,
@@ -42,18 +37,17 @@ import {
   UPDATES_WIDGET,
   SECURITY_WIDGET,
   isBuiltIn,
-  urlOf,
   waitingUpdates,
-  type Item,
   sectionHealth,
 } from "../layout";
-import type { Dashboard as DashboardData, Group, ItemOverride, Layout, Link, Size } from "../types";
+import type { Dashboard as DashboardData, Group, Layout, Link, Size } from "../types";
 import { IconCdn } from "./AppIcon";
-import { EditIcon, EyeIcon, GripIcon, KeyIcon, PlusIcon, ResizeIcon, TrashIcon, ChevronIcon } from "./Icons";
-import { LinkDialog, TileSettingsDialog } from "./TileDialog";
+import { EditIcon, PlusIcon } from "./Icons";
 import { SecurityData, Tile, UpdatesData } from "./Tiles";
 import { WidgetDialog } from "./WidgetDialog";
 import { useNarrow } from "../narrow";
+import { TileEditor, SectionNav, GroupSection, SortableTile, HubBanners } from "./DashboardParts";
+import { isSection, SECTION, sectionId, sizeOf, type Draft, type Editing } from "./dashboardState";
 
 const DETAILS_KEY = "ops.phone-details";
 
@@ -81,14 +75,9 @@ function usePhoneDetails(): [boolean, (on: boolean) => void] {
 }
 
 const NEXT_SIZE: Record<Size, Size> = { s: "m", m: "l", l: "s", strip: "s" };
+
 /** Node tiles also have the compact strip: s, m, l, strip, then s again. */
 const NEXT_NODE_SIZE: Record<Size, Size> = { s: "m", m: "l", l: "strip", strip: "s" };
-
-/** Sections are dragged by their own handle; their drag ids carry this prefix
- * so they never mix with the tiles' drop targets. */
-const SECTION = "section:";
-export const sectionId = (groupId: string) => `${SECTION}${groupId}`;
-const isSection = (id: unknown) => String(id).startsWith(SECTION);
 
 /** A dragged section only lands on sections; a dragged tile only on tiles and groups. */
 export const collide: CollisionDetection = (args) =>
@@ -108,16 +97,6 @@ export function moveSection(groups: Group[], from: string, to: string): Group[] 
 /** Section colours repeat after this many sections. */
 const SECTION_COLOURS = 8;
 
-interface Draft {
-  groups: Group[];
-  hidden: string[];
-  overrides: Layout["overrides"];
-  links: Record<string, Link>;
-}
-
-/** Which tile's settings are open: an existing tile, or a new link for a group. */
-type Editing = { key: string } | { newLinkIn: string } | null;
-
 interface Props {
   data: DashboardData;
   onSaved: (layout: Layout) => void;
@@ -125,12 +104,6 @@ interface Props {
   /** The header's search box filters the tiles by name. */
   query: string;
   onQuery: (q: string) => void;
-}
-
-/** Node tiles and the Updates widget start medium so their content fits;
- * everything else starts small. */
-export function sizeOf(item: Item, layout: Layout): Size {
-  return layout.overrides[item.key]?.size ?? (item.kind === "node" || isBuiltIn(item) ? "m" : "s");
 }
 
 export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
@@ -556,370 +529,6 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
       </SecurityData.Provider>
       </UpdatesData.Provider>
     </IconCdn.Provider>
-  );
-}
-
-interface TileEditorProps {
-  edit: NonNullable<Editing>;
-  items: Map<string, Item>;
-  layout: Layout;
-  draft: Draft;
-  onClose: () => void;
-  onLink: (key: string | null, link: Link) => void;
-  onDeleteLink: (key: string) => void;
-  onOverride: (key: string, override: ItemOverride) => void;
-}
-
-function TileEditor({ edit, items, layout, draft, onClose, onLink, onDeleteLink, onOverride }: TileEditorProps) {
-  if ("newLinkIn" in edit) {
-    return <LinkDialog link={null} onSave={(l) => onLink(null, l)} onClose={onClose} />;
-  }
-  const item = items.get(edit.key);
-  if (!item || isBuiltIn(item)) return null;
-  if (item.kind === "link") {
-    return (
-      <LinkDialog
-        link={draft.links[edit.key] ?? item.link}
-        onSave={(l) => onLink(edit.key, l)}
-        onDelete={() => onDeleteLink(edit.key)}
-        onClose={onClose}
-      />
-    );
-  }
-  const defaults: Layout = { ...layout, overrides: {} };
-  return (
-    <TileSettingsDialog
-      name={displayName(item, defaults)}
-      kind={item.kind}
-      override={draft.overrides[edit.key]}
-      defaultIcon={iconOf(item, defaults)}
-      defaultUrl={urlOf(item, defaults)}
-      onSave={(o) => onOverride(edit.key, o)}
-      onClose={onClose}
-    />
-  );
-}
-
-/** A column of section buttons beside the dashboard. Hidden unless the
- * theme shows it (--ops-section-nav), and on narrow screens. */
-function SectionNav({
-  groups,
-  onOpen,
-}: {
-  groups: { group: Group; colour: number; health: "critical" | "warning" | null }[];
-  onOpen: (id: string) => void;
-}) {
-  if (groups.length < 2) return null;
-  return (
-    <nav className="section-nav" aria-label="Sections">
-      <ul>
-        {groups.map(({ group, colour, health }) => (
-          <li key={group.id}>
-            <button
-              className="section-nav-item"
-              data-section={colour}
-              onClick={() => {
-                // A collapsed section opens when its button is used.
-                onOpen(group.id);
-                requestAnimationFrame(() =>
-                  document.getElementById(`section-${group.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }),
-                );
-              }}
-            >
-              <span className="section-nav-label">{group.title || "Untitled"}</span>
-              {health && (
-                <span className="section-dot" data-health={health} title={health === "critical" ? "Something here is unhealthy" : "Something here needs a look"}>
-                  <span className="visually-hidden">{health === "critical" ? "(unhealthy)" : "(warning)"}</span>
-                </span>
-              )}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </nav>
-  );
-}
-
-interface GroupProps {
-  group: Group;
-  /** Which section colour (1 to 8) the theme gives this section. */
-  colour: number;
-  editing: boolean;
-  collapsed: boolean;
-  onToggle: () => void;
-  /** Tiles in the section, and its worst problem, shown while collapsed. */
-  count: number;
-  health: "critical" | "warning" | null;
-  onRename: (title: string) => void;
-  onDelete?: () => void;
-  onAddLink: () => void;
-  /** Sizes of the tiles shown, for balanced rows. */
-  sizes: Size[];
-  children: React.ReactNode;
-}
-
-function GroupSection({
-  group,
-  colour,
-  editing,
-  collapsed,
-  onToggle,
-  count,
-  health,
-  onRename,
-  onDelete,
-  onAddLink,
-  sizes,
-  children,
-}: GroupProps) {
-  const { setNodeRef } = useDroppable({ id: group.id });
-  const [gridEl, setGridEl] = useState<HTMLDivElement | null>(null);
-  const columns = useBalancedColumns(collapsed ? null : gridEl, sizes);
-  // A lone tile left over on the last row spans the whole row.
-  const lone = columns != null && columns > 1 && sizes.length % columns === 1;
-  const sortable = useSortable({ id: sectionId(group.id), disabled: !editing });
-  return (
-    <section
-      ref={(el) => {
-        sortable.setNodeRef(el);
-        if (el) {
-          el.style.transform = CSS.Translate.toString(sortable.transform) ?? "";
-          el.style.transition = sortable.transition ?? "";
-        }
-      }}
-      id={`section-${group.id}`}
-      className={`group${sortable.isDragging ? " dragging" : ""}${collapsed ? " collapsed" : ""}`}
-      data-section={colour}
-      aria-label={group.title || "Group"}
-    >
-      <div className="group-head">
-        {editing ? (
-          <>
-            <button
-              className="icon-button drag-handle"
-              ref={sortable.setActivatorNodeRef}
-              aria-label={`Move section ${group.title || ""}`.trim()}
-              title="Drag to move this section"
-              {...sortable.attributes}
-              {...sortable.listeners}
-            >
-              <GripIcon />
-            </button>
-            <label className="visually-hidden" htmlFor={`title-${group.id}`}>
-              Group name
-            </label>
-            <input
-              id={`title-${group.id}`}
-              className="group-title-input"
-              value={group.title}
-              maxLength={80}
-              onChange={(e) => onRename(e.target.value)}
-            />
-            <button
-              className="icon-button"
-              onClick={onAddLink}
-              aria-label={`Add a link to ${group.title || "this group"}`}
-              title="Add a link to this group"
-            >
-              <PlusIcon />
-            </button>
-            {onDelete && (
-              <button className="icon-button" onClick={onDelete} aria-label="Delete empty group" title="Delete empty group">
-                <TrashIcon />
-              </button>
-            )}
-          </>
-        ) : (
-          <h2 className="group-title">
-            <button
-              className="group-toggle"
-              aria-expanded={!collapsed}
-              aria-controls={`grid-${group.id}`}
-              title={collapsed ? "Show this section" : "Hide this section"}
-              onClick={onToggle}
-            >
-              <span className="group-chevron">
-                <ChevronIcon />
-              </span>
-              <span className="group-title-text">{group.title || "Untitled"}</span>
-              {collapsed && (
-                <span className="group-folded">
-                  {count} tile{count === 1 ? "" : "s"}
-                  {health && (
-                    <span
-                      className="section-dot"
-                      data-health={health}
-                      title={health === "critical" ? "Something here is unhealthy" : "Something here needs a look"}
-                    >
-                      <span className="visually-hidden">{health === "critical" ? "(unhealthy)" : "(warning)"}</span>
-                    </span>
-                  )}
-                </span>
-              )}
-            </button>
-          </h2>
-        )}
-      </div>
-      <div
-        className={`grid${columns != null ? " balanced" : ""}${lone ? " lone" : ""}`}
-        id={`grid-${group.id}`}
-        ref={(el) => {
-          setNodeRef(el);
-          setGridEl(el);
-        }}
-        hidden={collapsed}
-        style={columns != null ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}
-      >
-        {children}
-      </div>
-    </section>
-  );
-}
-
-interface SortableTileProps {
-  item: Item;
-  layout: Layout;
-  editing: boolean;
-  hidden: boolean;
-  writable: boolean;
-  onToggleHidden: () => void;
-  onResize: () => void;
-  onConfigure?: () => void;
-  onEdit?: () => void;
-  onRemove?: () => void;
-}
-
-function SortableTile({ item, layout, editing, hidden, writable, onToggleHidden, onResize, onConfigure, onEdit, onRemove }: SortableTileProps) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
-    id: item.key,
-    disabled: !editing,
-  });
-  const url = urlOf(item, layout);
-  const title = displayName(item, layout);
-
-  return (
-    <div
-      ref={(el) => {
-        setNodeRef(el);
-        if (el) {
-          el.style.transform = CSS.Translate.toString(transform) ?? "";
-          el.style.transition = transition ?? "";
-        }
-      }}
-      className={`sortable size-wrap-${sizeOf(item, layout)}`}
-    >
-      <Tile
-        item={item}
-        title={title}
-        size={sizeOf(item, layout)}
-        writable={writable}
-        url={url}
-        icon={iconOf(item, layout)}
-        hidden={hidden}
-        editing={editing}
-        className={isDragging ? "dragging" : ""}
-        tools={
-          editing ? (
-            <div className="tile-tools">
-              <button
-                className="icon-button drag-handle"
-                ref={setActivatorNodeRef}
-                aria-label={`Move ${title}`}
-                {...attributes}
-                {...listeners}
-              >
-                <GripIcon />
-              </button>
-              <button className="icon-button" onClick={onResize} aria-label={`Change size of ${title}`} title="Change size">
-                <ResizeIcon />
-              </button>
-              {onEdit && (
-                <button
-                  className="icon-button"
-                  onClick={onEdit}
-                  aria-label={`Settings for ${title}`}
-                  title={item.kind === "link" ? "Edit link" : "Name, icon and address"}
-                >
-                  <EditIcon />
-                </button>
-              )}
-              {onRemove && (
-                <button className="icon-button" onClick={onRemove} aria-label={`Remove ${title}`} title="Remove from the dashboard">
-                  <TrashIcon />
-                </button>
-              )}
-              {onConfigure && (
-                <button
-                  className="icon-button"
-                  onClick={onConfigure}
-                  aria-label={`Widget settings for ${title}`}
-                  title="Widget settings and API key"
-                >
-                  <KeyIcon />
-                </button>
-              )}
-              <button
-                className="icon-button"
-                onClick={onToggleHidden}
-                aria-label={hidden ? `Show ${title}` : `Hide ${title}`}
-                aria-pressed={hidden}
-                title={hidden ? "Show" : "Hide"}
-              >
-                <EyeIcon off={hidden} />
-              </button>
-            </div>
-          ) : undefined
-        }
-      />
-    </div>
-  );
-}
-
-/** What the other hub is doing: on a standby, the primary it takes its
- * setup from; on a primary, any standby that has stopped checking in. */
-function HubBanners({ hub }: { hub: DashboardData["hub"] }) {
-  const p = hub.primary;
-  const event = hub.control?.event;
-  if (event === "superseded" || (event === "took_over" && hub.writable)) return <TakeoverBanner hub={hub} />;
-  if (p) {
-    const primaryName = p.name ?? "the primary";
-    if (!p.reachable) {
-      return (
-        <div className="banner" data-tone="critical" role="status">
-          This standby can't reach {primaryName}
-          {p.last_checkin_at ? ` (last check-in ${ago(p.last_checkin_at)})` : ""}. It still shows live data from the agents and
-          sends alerts, if ntfy is set up. Changes wait until {primaryName} is back, or until you take over here.{" "}
-          <TakeOverButton hub={hub} />
-          {p.error && <span className="banner-detail">{p.error}</span>}
-        </div>
-      );
-    }
-    return (
-      <div className="banner" data-tone="warning" role="status">
-        This is the standby hub. It shows live data from the agents and copies its setup from {primaryName}
-        {p.last_setup_at ? ` (last copy ${ago(p.last_setup_at)})` : " (waiting for the first copy)"}. Make changes on{" "}
-        {primaryName}. <TakeOverButton hub={hub} />
-      </div>
-    );
-  }
-  if (!hub.writable) {
-    return (
-      <div className="banner" data-tone="warning" role="status">
-        This is the standby hub. It shows live data from the agents; make changes on the primary.
-      </div>
-    );
-  }
-  return (
-    <>
-      {(hub.standbys ?? [])
-        .filter((s) => s.last_checkin_at !== null && !s.online)
-        .map((s) => (
-          <div key={s.peer} className="banner" data-tone="warning" role="status">
-            Standby hub {s.name} hasn't checked in since {ago(s.last_checkin_at)}. If this hub fails, nothing takes
-            over its alerts.
-          </div>
-        ))}
-    </>
   );
 }
 

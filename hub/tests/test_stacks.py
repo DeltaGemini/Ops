@@ -9,7 +9,7 @@ import base64
 import json
 import time
 
-from ops_hub import commands, policies
+from ops_hub import jobs, policies
 from ops_hub.stacks import depends_on, set_together, start_order, together
 
 KEY = "opsn_test-key"
@@ -61,8 +61,8 @@ async def _run(state, keys=KEYS, skipped=None):
 
 
 def _fast(monkeypatch):
-    monkeypatch.setattr(commands, "HEALTH_POLL", 0.01)
-    monkeypatch.setattr(commands, "HEALTH_WAIT", 0.05)
+    monkeypatch.setattr(jobs, "HEALTH_POLL", 0.01)
+    monkeypatch.setattr(jobs, "HEALTH_WAIT", 0.05)
 
 
 def test_start_order_and_depends_label():
