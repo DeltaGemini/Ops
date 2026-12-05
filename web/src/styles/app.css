@@ -2136,6 +2136,35 @@ select {
   background: var(--ops-color-warning-bg);
 }
 
+.severity-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ops-space-3);
+  margin: 0 0 var(--ops-space-3);
+  font-size: var(--ops-text-sm);
+  color: var(--ops-color-text-muted);
+}
+
+.severity-legend .legend-dot {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: var(--ops-radius-pill);
+  background: var(--ops-color-stopped);
+}
+
+.severity-legend [data-severity="critical"] .legend-dot,
+.severity-legend [data-severity="high"] .legend-dot { background: var(--ops-color-critical); }
+.severity-legend [data-severity="medium"] .legend-dot { background: var(--ops-color-warning); }
+
+.undo-note {
+  margin: 0 0 var(--ops-space-3);
+  padding: var(--ops-space-2) var(--ops-space-3);
+  border-radius: var(--ops-radius-sm);
+  background: var(--ops-color-surface-2);
+  font-size: var(--ops-text-sm);
+}
+
 /* --- actions ------------------------------------------------------------- */
 
 .actions-grid {
@@ -2373,5 +2402,40 @@ select {
     z-index: 1;
     align-self: flex-start;
     min-height: 2.75rem;
+  }
+}
+
+/* Touch screens: every control is at least 44 px in each direction (the
+   usual guideline for fingers), however small it looks. Link buttons and
+   small toggles grow their tap area with padding, not their text. */
+@media (pointer: coarse) {
+  .icon-button {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+  .segmented button {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+  }
+  .link-button {
+    min-height: 2.75rem;
+    padding: 0 var(--ops-space-2);
+  }
+  .menu-item {
+    min-height: 2.75rem;
+  }
+  input[type="checkbox"] {
+    min-width: 1.5rem;
+    min-height: 1.5rem;
+  }
+  .group-toggle {
+    min-height: 2.75rem;
+  }
+}
+/* Seven header buttons fit a phone only at 40 px each. */
+@media (pointer: coarse) and (max-width: 36rem) {
+  .header .icon-button {
+    min-width: 2.5rem;
+    width: 2.5rem;
   }
 }

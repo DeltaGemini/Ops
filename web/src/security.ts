@@ -8,7 +8,10 @@ export function scannerText(
   now = Date.now() / 1000,
 ): string {
   if (!s || s.workers.length === 0) {
-    return "No scanner worker is set up, so images aren't checked for known vulnerabilities yet.";
+    return (
+      "No scanner worker is set up, so images aren't checked for known vulnerabilities yet. To add one, see " +
+      "“Image vulnerabilities (scanner worker, optional)” in the deploy guide (docs/deploy.md)."
+    );
   }
   const seen = s.workers
     .map((w) => w.last_seen)

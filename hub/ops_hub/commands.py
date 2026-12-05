@@ -252,10 +252,10 @@ class CommandBus:
                 return "This hub is read-only after a takeover; updates run from the hub in control."
             return "This hub is a standby; updates run from the primary."
         if node not in self.state.connections:
-            return f"{node} is offline"
+            return f"{node} is offline; it can be updated once its agent is back"
         info = next((n.agent_info for n in self.state.db.list_nodes() if n.name == node), None) or {}
         if not info.get("executor"):
-            return f"No executor on {node}"
+            return f"No executor on {node}, so Ops can't update it (see the executor in the deploy guide)"
         return None
 
     async def send(self, node: str, command: str, container: str, action: str | None = None,
