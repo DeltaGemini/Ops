@@ -97,7 +97,7 @@ export const api = {
   createToken: (name: string, scopes: TokenScope[]) => request<NewDeviceToken>("POST", "/tokens", { name, scopes }),
   deleteToken: (id: string) => request<{ ok: boolean }>("DELETE", `/tokens/${encodeURIComponent(id)}`),
   runAction: (id: string) => request<ActionRun>("POST", `/actions/${encodeURIComponent(id)}/run`),
-  powerNode: (node: string, action: PowerAction) =>
+  powerNode: (node: string, action: PowerAction | "wake") =>
     request<ActionRun>("POST", `/nodes/${encodeURIComponent(node)}/power`, { action, confirm: true }),
   updates: () => request<UpdatesResponse>("GET", "/updates"),
   releaseNotes: (key: string) => request<ReleaseNotes>("GET", `/updates/notes?key=${encodeURIComponent(key)}`),

@@ -427,7 +427,8 @@ class ActionBody(Strict):
     mac: Annotated[str, StringConstraints(max_length=17)] | None = None
     broadcast: Annotated[str, StringConstraints(max_length=15)] = "255.255.255.255"
     senders: Annotated[list[Label], Field(max_length=8)] = []
-    # shutdown and reboot: the node to power off or restart.
+    # shutdown and reboot: the node to power off or restart. wake
+    # (optional): the node this wakes, so its tile offers Wake.
     node: Label | None = None
 
     @field_validator("mac")
@@ -449,7 +450,6 @@ class ActionBody(Strict):
         if self.kind == "wake":
             if not self.mac or not self.senders:
                 raise ValueError("a wake action needs a MAC address and at least one sender")
-            self.node = None
         else:
             if not self.node:
                 raise ValueError(f"a {self.kind} action needs the node to {self.kind}")
@@ -458,7 +458,7 @@ class ActionBody(Strict):
 
 
 class PowerBody(Strict):
-    action: Literal["shutdown", "reboot"]
+    action: Literal["shutdown", "reboot", "wake"]
     confirm: bool = False
 
 

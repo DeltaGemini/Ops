@@ -186,3 +186,36 @@ def test_power_api(admin, state):
 
 def test_power_api_needs_login(web):
     assert web.post("/api/v1/nodes/node-a/power", json={"action": "reboot", "confirm": True}).status_code == 401
+
+
+def test_a_wake_action_can_name_the_node_it_wakes(state):
+    _nodes(state, "node-a", "node-b")
+    assert actions.wake_for(state, "node-b") is None
+    body = ActionBody(name="Wake node-b", mac="aa:bb:cc:00:11:22", senders=["node-a"], node="node-b")
+    action = actions.put_action(state.db, body.model_dump())
+    assert action["node"] == "node-b" and actions.public(action, state)["node"] == "node-b"
+    view = actions.wake_for(state, "node-b")
+    assert view == {"action": action["id"], "name": "Wake node-b", "available": False,
+                    "why_not": view["why_not"]} and view["why_not"]
+    agent = WakeAgent(state)
+    state.connections["node-a"] = agent
+    assert actions.wake_for(state, "node-b")["available"]
+    entry = asyncio.run(actions.wake_node(state, "node-b", who="test"))
+    assert entry["status"] == "done" and entry["node"] == "node-a" and entry["kind"] == "wake"
+    assert agent.sent[0]["command"] == "wake" and agent.sent[0]["wake"]["mac"] == "aa:bb:cc:00:11:22"
+    with pytest.raises(actions.ActionError, match="No Wake-on-LAN action wakes node-a"):
+        asyncio.run(actions.wake_node(state, "node-a", who="test"))
+
+
+def test_wake_from_the_node_api(admin, state):
+    _nodes(state, "node-a", "node-b")
+    r = admin.post("/api/v1/nodes/node-b/power", json={"action": "wake"})
+    assert r.status_code == 409 and "Actions page" in r.json()["detail"]
+    r = admin.put("/api/v1/actions", json={"name": "Wake node-b", "mac": "aa:bb:cc:00:11:22",
+                                           "senders": ["node-a"], "node": "node-b"})
+    assert r.status_code == 200, r.text
+    state.connections["node-a"] = WakeAgent(state)
+    r = admin.post("/api/v1/nodes/node-b/power", json={"action": "wake"})
+    assert r.status_code == 200 and r.json()["status"] == "done"
+    node = next(n for n in admin.get("/api/v1/nodes").json() if n["name"] == "node-b")
+    assert node["wake"]["available"] and node["wake"]["name"] == "Wake node-b"

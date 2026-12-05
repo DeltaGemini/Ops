@@ -42,3 +42,11 @@ describe("power actions", () => {
     expect(runText({ ...run, status: "refused", error: "power_control is off" })).toBe("Reboot node-a failed: power_control is off");
   });
 });
+
+describe("wake actions that name a node", () => {
+  it("say which node they wake", () => {
+    const a = { id: "w", name: "Wake node-b", kind: "wake" as const, icon: null, mac: "aa:bb:cc:00:11:22", broadcast: "255.255.255.255", senders: ["node-a"], node: "node-b", available: true, why_not: null, last_run: null };
+    expect(actionSummary(a)).toBe("Wakes node-b (aa:bb:cc:00:11:22) through 255.255.255.255, sent by node-a.");
+    expect(actionSummary({ ...a, node: null })).toMatch(/^Wakes aa:bb:cc:00:11:22 through/);
+  });
+});

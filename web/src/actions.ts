@@ -26,7 +26,8 @@ export function runText(r: ActionRun): string {
 export function actionSummary(a: OpsAction): string {
   if (a.kind === "shutdown") return `Shuts down ${a.node} through its executor.`;
   if (a.kind === "reboot") return `Reboots ${a.node} through its executor.`;
-  return `Wakes ${a.mac} through ${a.broadcast}, sent by ${(a.senders ?? []).join(", then ")}.`;
+  const what = a.node ? `${a.node} (${a.mac})` : a.mac;
+  return `Wakes ${what} through ${a.broadcast}, sent by ${(a.senders ?? []).join(", then ")}.`;
 }
 
 /** Normalise what the user typed into aa:bb:cc:dd:ee:ff, or null. */

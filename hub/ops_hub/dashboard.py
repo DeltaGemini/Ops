@@ -105,6 +105,9 @@ def build_nodes(state: HubState, now: float | None = None, with_widgets: bool = 
     configs = state.db.widget_configs() if with_widgets else {}
     cache = state.widgets.cache if with_widgets and state.widgets else {}
     known = state.node_cache
+    from .actions import list_actions, wake_for
+
+    all_actions = list_actions(state.db)
     nodes = []
     for row in state.db.list_nodes():
         snapshot = row.snapshot or {}
@@ -135,6 +138,7 @@ def build_nodes(state: HubState, now: float | None = None, with_widgets: bool = 
                 "address": address,
                 "agent_version": agent.get("agent_version") or None,
                 "executor": bool(agent.get("executor")),
+                "wake": wake_for(state, row.name, all_actions),
                 "host": snapshot.get("host"),
                 "icon": node_icon((snapshot.get("host") or {}).get("os")),
                 "docker": snapshot.get("docker"),

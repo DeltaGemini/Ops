@@ -17,7 +17,10 @@ const POLL_MS = 10_000;
 export function ActionsPage({ data }: Props) {
   const [res, setRes] = useState<ActionsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<{ tone: "ok" | "critical"; text: string } | null>(null);
+  const [message, setMessage] = useState<{
+    tone: "ok" | "critical";
+    text: string;
+  } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [editing, setEditing] = useState<OpsAction | "new" | null>(null);
 
@@ -41,9 +44,15 @@ export function ActionsPage({ data }: Props) {
     setMessage(null);
     try {
       const r = await api.runAction(a.id);
-      setMessage({ tone: r.status === "done" ? "ok" : "critical", text: runText(r) });
+      setMessage({
+        tone: r.status === "done" ? "ok" : "critical",
+        text: runText(r),
+      });
     } catch (err) {
-      setMessage({ tone: "critical", text: err instanceof ApiError ? err.message : "The action didn't run." });
+      setMessage({
+        tone: "critical",
+        text: err instanceof ApiError ? err.message : "The action didn't run.",
+      });
     } finally {
       setBusy(null);
       load();
@@ -151,7 +160,8 @@ function ActionDialog({
   onSaved: () => void;
 }) {
   const [kind, setKind] = useState<ActionKind>(action?.kind ?? "wake");
-  const [node, setNode] = useState(action?.node ?? nodes[0] ?? "");
+  const [node, setNode] = useState((action?.kind !== "wake" && action?.node) || nodes[0] || "");
+  const [wakes, setWakes] = useState((action?.kind === "wake" && action.node) || "");
   const [name, setName] = useState(action?.name ?? "");
   const [mac, setMac] = useState(action?.mac ?? "");
   const [broadcast, setBroadcast] = useState(action?.broadcast ?? "255.255.255.255");
@@ -170,7 +180,15 @@ function ActionDialog({
       const m = normaliseMac(mac);
       if (!m) return setError("The MAC address should look like aa:bb:cc:dd:ee:ff.");
       if (senders.length === 0) return setError("Choose at least one node to send it.");
-      body = { id: action?.id, name: name.trim(), kind, mac: m, broadcast: broadcast.trim(), senders };
+      body = {
+        id: action?.id,
+        name: name.trim(),
+        kind,
+        mac: m,
+        broadcast: broadcast.trim(),
+        senders,
+        node: wakes || undefined,
+      };
     } else {
       if (!node) return setError("Choose the node.");
       body = { id: action?.id, name: name.trim(), kind, node };
@@ -237,6 +255,18 @@ function ActionDialog({
           </label>
         ) : (
           <>
+            <label>
+              Node it wakes
+              <select value={wakes} onChange={(e) => setWakes(e.target.value)}>
+                <option value="">Not a node (another machine)</option>
+                {nodes.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+              <small>When it wakes a node, that node's tile offers Wake in its menu while the node is off.</small>
+            </label>
             <label>
               MAC address of the machine to wake
               <input

@@ -153,9 +153,15 @@ async def power_node(name: str, body: PowerBody, request: Request, state: HubSta
                      caller: Caller = Depends(get_caller)) -> dict[str, Any]:
     """Shut a node down or reboot it through its executor, which refuses
     unless its config turns power control on. The answer comes before the
-    node goes down; the run is recorded with the action runs."""
+    node goes down; the run is recorded with the action runs. Wake sends
+    Wake-on-LAN with the wake action that names this node."""
     from .. import actions
 
+    if body.action == "wake":
+        try:
+            return await actions.wake_node(state, name, who=caller.label(request))
+        except actions.ActionError as exc:
+            raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
     if not body.confirm:
         raise HTTPException(422, f"Confirm the {body.action} first.")
     try:
