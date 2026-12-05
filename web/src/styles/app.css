@@ -701,30 +701,31 @@ a {
   pointer-events: none;
 }
 
-.tile.has-link:has(> .tile-link:hover) {
+.tile.has-link:has(> .tile-cover:hover) {
   border-color: var(--ops-color-accent);
 }
 
-/* The tile's link covers the whole tile; buttons sit above it. */
-.tile-link {
+/* The tile's link covers the whole tile; buttons sit above it. (Not
+   "tile-link": that is the class of a link tile itself, from tile-KIND.) */
+.tile-cover {
   position: absolute;
   inset: 0;
   z-index: 0;
   border-radius: inherit;
 }
 
-.tile-link:focus-visible {
+.tile-cover:focus-visible {
   box-shadow: var(--ops-focus-ring);
 }
 
-.tile.has-link > :not(.tile-link) {
+.tile.has-link > :not(.tile-cover) {
   position: relative;
   z-index: 1;
   pointer-events: none;
 }
 
 .tile.has-link button,
-.tile.has-link a:not(.tile-link),
+.tile.has-link a:not(.tile-cover),
 .tile.has-link .menu,
 .tile.has-link details,
 .tile.has-link select {
