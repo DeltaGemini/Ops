@@ -24,7 +24,7 @@ Put this in your compose tool (or a `compose.yaml` of your own) and start it:
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.13
+    image: ghcr.io/OWNER/ops-hub:0.26
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -75,7 +75,7 @@ lets the agent read Docker and nothing else.
       - "127.0.0.1:2375:2375"
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.13
+    image: ghcr.io/OWNER/ops-agent:0.26
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
