@@ -103,6 +103,33 @@ CREATE TABLE IF NOT EXISTS widget_config (
 );
 """
 
+# Change counters kept for this connection only (TEMP: nothing is stored).
+# "setup" goes up whenever anything export_setup() returns may have
+# changed, "settings" whenever any setting does. Triggers keep them, so no
+# write path can forget to.
+_REVISIONS = """
+CREATE TEMP TABLE IF NOT EXISTS revisions (name TEXT PRIMARY KEY, n INTEGER NOT NULL);
+INSERT OR IGNORE INTO revisions VALUES ('setup', 0), ('settings', 0);
+CREATE TEMP TRIGGER IF NOT EXISTS rev_settings_ins AFTER INSERT ON main.settings
+  BEGIN UPDATE revisions SET n = n + 1 WHERE name IN ('setup', 'settings'); END;
+CREATE TEMP TRIGGER IF NOT EXISTS rev_settings_upd AFTER UPDATE ON main.settings
+  BEGIN UPDATE revisions SET n = n + 1 WHERE name IN ('setup', 'settings'); END;
+CREATE TEMP TRIGGER IF NOT EXISTS rev_settings_del AFTER DELETE ON main.settings
+  BEGIN UPDATE revisions SET n = n + 1 WHERE name IN ('setup', 'settings'); END;
+CREATE TEMP TRIGGER IF NOT EXISTS rev_nodes_ins AFTER INSERT ON main.nodes
+  BEGIN UPDATE revisions SET n = n + 1 WHERE name = 'setup'; END;
+CREATE TEMP TRIGGER IF NOT EXISTS rev_nodes_del AFTER DELETE ON main.nodes
+  BEGIN UPDATE revisions SET n = n + 1 WHERE name = 'setup'; END;
+CREATE TEMP TRIGGER IF NOT EXISTS rev_nodes_upd AFTER UPDATE OF name, key_hash, address, created_at, prefs ON main.nodes
+  BEGIN UPDATE revisions SET n = n + 1 WHERE name = 'setup'; END;
+CREATE TEMP TRIGGER IF NOT EXISTS rev_widgets_ins AFTER INSERT ON main.widget_config
+  BEGIN UPDATE revisions SET n = n + 1 WHERE name = 'setup'; END;
+CREATE TEMP TRIGGER IF NOT EXISTS rev_widgets_upd AFTER UPDATE ON main.widget_config
+  BEGIN UPDATE revisions SET n = n + 1 WHERE name = 'setup'; END;
+CREATE TEMP TRIGGER IF NOT EXISTS rev_widgets_del AFTER DELETE ON main.widget_config
+  BEGIN UPDATE revisions SET n = n + 1 WHERE name = 'setup'; END;
+"""
+
 # Columns added after the first release, applied to older databases.
 _NODE_COLUMNS = {
     "metrics": "TEXT",
@@ -152,6 +179,9 @@ class Database:
             for column, kind in _NODE_COLUMNS.items():
                 if column not in have:
                     self._conn.execute(f"ALTER TABLE nodes ADD COLUMN {column} {kind}")
+            self._conn.executescript(_REVISIONS)
+            self._setup_version: tuple[int, str] | None = None
+            self._snapshots: dict[str, tuple[float | None, dict[str, Any] | None]] = {}
             version = self.get_meta("schema_version")
             if version is not None and int(version) > SCHEMA_VERSION:
                 self._conn.close()
@@ -193,8 +223,26 @@ class Database:
         return {"schema": SCHEMA_VERSION, "theme_names": THEME_NAMES, "settings": settings, "nodes": nodes,
                 "widgets": widgets}
 
+    def revision(self, name: str) -> int:
+        """A counter that goes up whenever the setup ("setup") or any
+        setting ("settings") changes; for caches."""
+        with self._lock:
+            row = self._conn.execute("SELECT n FROM temp.revisions WHERE name = ?", (name,)).fetchone()
+        return int(row["n"]) if row else 0
+
     def setup_version(self) -> str:
-        """Changes whenever anything in export_setup() changes."""
+        """Changes whenever anything in export_setup() changes. A hash of
+        the setup, so two hubs with the same setup agree; worked out again
+        only after a change."""
+        with self._lock:
+            rev = self.revision("setup")
+            if self._setup_version and self._setup_version[0] == rev:
+                return self._setup_version[1]
+            version = self._hash_setup()
+            self._setup_version = (rev, version)
+            return version
+
+    def _hash_setup(self) -> str:
         setup = self.export_setup()
         setup.pop("schema")
         setup.pop("theme_names", None)
@@ -427,17 +475,30 @@ class Database:
     def set_snapshot(self, name: str, snapshot: dict[str, Any]) -> None:
         now = time.time()
         with self._lock:
+            self._snapshots.pop(name, None)
             self._conn.execute(
                 "UPDATE nodes SET snapshot = ?, snapshot_at = ?, last_seen = ? WHERE name = ?",
                 (json.dumps(snapshot, separators=(",", ":")), now, now, name),
             )
 
     def list_nodes(self) -> list[NodeRow]:
+        """Every node. Snapshots are decoded only when they change and
+        shared between calls: treat them as read-only."""
         with self._lock:
             rows = self._conn.execute(
-                "SELECT name, address, created_at, last_seen, agent_info, snapshot, snapshot_at, "
+                "SELECT name, address, created_at, last_seen, agent_info, snapshot_at, "
                 "metrics, metrics_at, prefs FROM nodes ORDER BY name"
             ).fetchall()
+            snapshots: dict[str, dict[str, Any] | None] = {}
+            for r in rows:
+                cached = self._snapshots.get(r["name"])
+                if cached is None or cached[0] != r["snapshot_at"] or r["snapshot_at"] is None:
+                    raw = self._conn.execute("SELECT snapshot FROM nodes WHERE name = ?", (r["name"],)).fetchone()
+                    cached = (r["snapshot_at"], json.loads(raw["snapshot"]) if raw and raw["snapshot"] else None)
+                    self._snapshots[r["name"]] = cached
+                snapshots[r["name"]] = cached[1]
+            for gone in set(self._snapshots) - set(snapshots):
+                del self._snapshots[gone]
         return [
             NodeRow(
                 name=r["name"],
@@ -445,7 +506,7 @@ class Database:
                 created_at=r["created_at"],
                 last_seen=r["last_seen"],
                 agent_info=json.loads(r["agent_info"]) if r["agent_info"] else None,
-                snapshot=json.loads(r["snapshot"]) if r["snapshot"] else None,
+                snapshot=snapshots[r["name"]],
                 snapshot_at=r["snapshot_at"],
                 metrics=json.loads(r["metrics"]) if r["metrics"] else None,
                 metrics_at=r["metrics_at"],

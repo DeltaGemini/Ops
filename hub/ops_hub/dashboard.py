@@ -70,37 +70,57 @@ def node_key(node: str) -> str:
     return f"node:{node}"
 
 
+def _containers(row: Any, address: str | None, update_results: dict[str, Any]) -> list[dict[str, Any]]:
+    snapshot = row.snapshot or {}
+    arch = node_arch(snapshot)
+    containers = []
+    for c in snapshot.get("containers", []):
+        service = service_for(c.get("image", ""), c.get("labels"))
+        containers.append(
+            {
+                **c,
+                "key": container_key(row.name, c.get("name", "")),
+                "service": (
+                    {"id": service.id, "name": service.name, "category": service.category}
+                    if service
+                    else None
+                ),
+                "url": container_url(c, address, service, snapshot.get("containers") or []),
+                "icon": container_icon(c, service.icon if service else None, image_repository(c.get("image", ""))),
+                "update": container_update(c, arch, update_results),
+            }
+        )
+    containers.sort(key=lambda c: c.get("name", ""))
+    return containers
+
+
 def build_nodes(state: HubState, now: float | None = None, with_widgets: bool = True) -> list[dict[str, Any]]:
+    """Every node with its containers as the dashboard shows them. The
+    container part is worked out again only when the node's snapshot, its
+    address or a setting (such as update results) changes; callers get
+    their own copy of each container."""
     now = time.time() if now is None else now
-    update_results = state.db.get_setting(UPDATES_SETTING) or {}
+    settings_rev = state.db.revision("settings")
+    update_results: dict[str, Any] | None = None
     configs = state.db.widget_configs() if with_widgets else {}
     cache = state.widgets.cache if with_widgets and state.widgets else {}
+    known = state.node_cache
     nodes = []
     for row in state.db.list_nodes():
         snapshot = row.snapshot or {}
         agent = row.agent_info or {}
         address = row.address or agent.get("address") or None
-        containers = []
-        arch = node_arch(snapshot)
-        for c in snapshot.get("containers", []):
-            service = service_for(c.get("image", ""), c.get("labels"))
-            containers.append(
-                {
-                    **c,
-                    "key": container_key(row.name, c.get("name", "")),
-                    "service": (
-                        {"id": service.id, "name": service.name, "category": service.category}
-                        if service
-                        else None
-                    ),
-                    "url": container_url(c, address, service, snapshot.get("containers") or []),
-                    "icon": container_icon(c, service.icon if service else None, image_repository(c.get("image", ""))),
-                    "update": container_update(c, arch, update_results),
-                }
-            )
-            if with_widgets:
-                containers[-1]["widget"] = widget_view(containers[-1], configs, cache)
-        containers.sort(key=lambda c: c.get("name", ""))
+        key = (row.snapshot_at, address, settings_rev)
+        hit = known.get(row.name)
+        if hit is None or hit[0] != key or row.snapshot_at is None:
+            if update_results is None:
+                update_results = state.db.get_setting(UPDATES_SETTING) or {}
+            hit = (key, _containers(row, address, update_results))
+            known[row.name] = hit
+        containers = [dict(c) for c in hit[1]]
+        if with_widgets:
+            for c in containers:
+                c["widget"] = widget_view(c, configs, cache)
         outages = state.db.list_outages(row.name, since=now - 7 * 86400, limit=50)
         hub_outages = [o for o in outages if o["source"] == "hub"]
         sensor = primary_temp(row)
@@ -135,6 +155,8 @@ def build_nodes(state: HubState, now: float | None = None, with_widgets: bool = 
                 },
             }
         )
+    for gone in set(known) - {n["name"] for n in nodes}:
+        del known[gone]
     return nodes
 
 

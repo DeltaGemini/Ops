@@ -47,6 +47,9 @@ class HubState:
     streams: Any = None
     # Live tiles: quick readings while a dashboard is open.
     live: Any = None
+    # build_nodes(): each node's containers, until its snapshot, address or
+    # the settings change.
+    node_cache: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def create(cls, settings: Settings, db: Database | None = None) -> "HubState":
