@@ -530,6 +530,15 @@ a {
   color: inherit;
 }
 
+.group-head > .button {
+  background: var(--ops-group-head-button-bg);
+  border-color: var(--ops-group-head-button-border);
+}
+
+.group-head > .button:hover:not(:disabled) {
+  background: var(--ops-group-head-button-hover-bg);
+}
+
 /* The inside curve where a filled head meets the frame's left bar. */
 .group-head::after {
   content: "";

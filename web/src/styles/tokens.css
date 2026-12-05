@@ -117,6 +117,11 @@
   --ops-group-head-pattern-opacity: 1;
   /* Background behind links in a section head (over such a pattern). */
   --ops-group-head-link-bg: transparent;
+  /* Buttons in a section's head (Check now): a theme with a filled head can
+     show them as plain text in the head's colour. */
+  --ops-group-head-button-bg: var(--ops-color-surface);
+  --ops-group-head-button-hover-bg: var(--ops-color-surface-2);
+  --ops-group-head-button-border: var(--ops-color-border);
   /* An optional band along the bottom of the header. */
   --ops-header-band: none;
   --ops-header-band-height: 0px;
@@ -298,6 +303,9 @@
   --ops-group-head-radius: 0 999px 999px 0;
   --ops-group-head-inset: var(--ops-space-4);
   --ops-group-head-color: #000000;
+  --ops-group-head-button-bg: transparent;
+  --ops-group-head-button-hover-bg: rgba(0, 0, 0, 0.12);
+  --ops-group-head-button-border: transparent;
   --ops-group-elbow: 18px;
   --ops-group-title-spacing: 0.3em;
   --ops-group-title-bg: transparent;
