@@ -159,7 +159,7 @@ export function Tile({ item, title, size, url, icon, hidden, editing, tools, cla
   return (
     <div className={`${classes}${url && !editing ? " has-link" : ""}`}>
       {url && !editing && (
-        <a className="tile-link" href={url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${title}`} />
+        <a className="tile-cover" href={url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${title}`} />
       )}
       {tools && <div className="tile-row">{tools}</div>}
       {body}
