@@ -37,6 +37,7 @@ from .stacks import modes as stack_modes
 from .stacks import project_of, together
 from .updates import SETTING as RESULTS_SETTING
 from .updates import image_key, node_arch
+from .db import serialized
 
 log = logging.getLogger("ops.policies")
 
@@ -57,6 +58,7 @@ def policy_for(policies: dict[str, str], key: str) -> str:
     return policies.get(key, DEFAULT)
 
 
+@serialized
 def set_policy(db: Any, key: str, policy: str) -> None:
     if policy not in POLICIES:
         raise ValueError(f"unknown policy {policy!r}")

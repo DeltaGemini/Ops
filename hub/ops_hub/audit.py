@@ -22,6 +22,7 @@ import json
 import logging
 import time
 from typing import Any
+from .db import serialized
 
 log = logging.getLogger("ops.audit")
 
@@ -254,6 +255,7 @@ def set_accepted(db: Any, finding_id: str, accepted: bool, now: float | None = N
     set_accepted_many(db, [finding_id], accepted, now)
 
 
+@serialized
 def set_accepted_many(db: Any, finding_ids: list[str], accepted: bool, now: float | None = None) -> None:
     items = accepted_findings(db)
     at = time.time() if now is None else now

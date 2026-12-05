@@ -196,7 +196,7 @@ class UpdateChecker:
             cache = json.loads(db.get_meta(CACHE_META) or "{}")
         except ValueError:
             cache = {}
-        client = Client()
+        client = Client(private_ok=frozenset(self.state.settings.private_registries))
         tags: dict[str, list[str]] = {}
         images = {key: check_image(client, ref, arch, cache, tags) for key, (ref, arch) in wanted_images(db).items()}
         if len(cache) > MAX_CACHE:

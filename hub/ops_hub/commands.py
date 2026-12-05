@@ -47,6 +47,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from .security import load_or_create_secret
 from .stacks import modes as stack_modes
 from .stacks import project_of, start_order, together
+from .db import serialized
 
 log = logging.getLogger("ops.commands")
 
@@ -228,6 +229,7 @@ class CommandBus:
         self.state.db.set_setting(UNMANAGED_SETTING, {})
         self.asked.clear()
 
+    @serialized
     def remember_unmanaged(self, node: str, name: str, result: dict[str, Any]) -> None:
         """Note a container the executor said it can't update, so the
         Updates page stops offering it."""

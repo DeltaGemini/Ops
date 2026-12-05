@@ -80,6 +80,8 @@ class Settings:
     cookie_secure: str = "auto"
     # Extra origins allowed to make changes (e.g. https://ops.example.internal).
     allowed_origins: tuple[str, ...] = ()
+    # Registry hosts on a private network the update checker may contact.
+    private_registries: tuple[str, ...] = ()
 
     @property
     def secret_key_path(self) -> Path:
@@ -156,7 +158,13 @@ class Settings:
             if not re.fullmatch(r"https?://[A-Za-z0-9.\[\]:-]{1,260}", o):
                 raise ConfigError(f"OPS_ALLOWED_ORIGINS: {o!r} isn't an origin like https://ops.example.internal")
 
+        private_registries = tuple(h.strip().lower() for h in env.get("OPS_PRIVATE_REGISTRIES", "").split(",") if h.strip())
+        for h in private_registries:
+            if not re.fullmatch(r"[a-z0-9.\[\]:-]{1,253}", h):
+                raise ConfigError(f"OPS_PRIVATE_REGISTRIES: {h!r} isn't a host name")
+
         return cls(
+            private_registries=tuple(h.split(":")[0] if h.count(":") == 1 else h for h in private_registries),
             trusted_proxies=proxies,
             cookie_secure=cookie_secure,
             allowed_origins=origins,

@@ -96,7 +96,7 @@ class FakeRegistry:
             v["index"] = idx
         return ids
 
-    def open(self, url, method, headers, limit):
+    def open(self, url, method, headers, limit, private_ok=frozenset()):
         parts = urllib.parse.urlsplit(url)
         self.calls.append((method, parts.path))
         if parts.hostname == "auth.example":

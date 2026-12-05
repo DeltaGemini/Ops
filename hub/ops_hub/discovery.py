@@ -9,6 +9,7 @@ to the public icon sets the browser loads (see icons.py).
 from __future__ import annotations
 
 import re
+import urllib.parse
 from dataclasses import dataclass
 from typing import Any
 
@@ -162,6 +163,20 @@ def _network_peer(container: dict[str, Any], peers: list[dict[str, Any]]) -> dic
     return None
 
 
+def label_url(container: dict[str, Any]) -> str | None:
+    """A container's `ops.url` label, when it is a plain http(s) address."""
+    raw = str(((container.get("labels") or {}).get("ops.url")) or "").strip()
+    if not raw or len(raw) > 500:
+        return None
+    try:
+        parts = urllib.parse.urlsplit(raw)
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return None
+    return raw
+
+
 def container_url(
     container: dict[str, Any],
     node_address: str | None,
@@ -174,8 +189,9 @@ def container_url(
     published ports; one on the host's network uses its service's usual
     web port, since host networking publishes nothing."""
     labels = container.get("labels") or {}
-    if labels.get("ops.url"):
-        return labels["ops.url"]
+    label = label_url(container)
+    if label:
+        return label
     if not node_address:
         return None
     web = service.web_ports if service else None

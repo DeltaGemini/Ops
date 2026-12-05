@@ -18,6 +18,7 @@ import re
 import secrets
 import time
 from typing import Any
+from .db import serialized
 
 SETTING = "actions"
 RUNS_SETTING = "action_runs"
@@ -62,6 +63,7 @@ def _slug(name: str, taken: set[str]) -> str:
     return slug
 
 
+@serialized
 def put_action(db: Any, body: dict[str, Any], now: float | None = None) -> dict[str, Any]:
     now = time.time() if now is None else now
     items = list_actions(db)
@@ -88,6 +90,7 @@ def put_action(db: Any, body: dict[str, Any], now: float | None = None) -> dict[
     return action
 
 
+@serialized
 def delete_action(db: Any, action_id: str) -> bool:
     items = list_actions(db)
     kept = [a for a in items if a.get("id") != action_id]
@@ -102,6 +105,7 @@ def runs(db: Any) -> list[dict[str, Any]]:
     return raw if isinstance(raw, list) else []
 
 
+@serialized
 def _record(db: Any, entry: dict[str, Any]) -> None:
     db.set_setting(RUNS_SETTING, ([entry] + runs(db))[:MAX_RUNS])
 

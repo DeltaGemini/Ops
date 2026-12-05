@@ -14,6 +14,7 @@ import hashlib
 import re
 import time
 from typing import Any
+from .db import serialized
 
 SETTING = "uploaded_icons"
 MAX_BYTES = 256 * 1024
@@ -48,6 +49,7 @@ def listing(db: Any) -> list[dict[str, Any]]:
     return sorted(out, key=lambda x: (str(x["name"]).lower(), x["ref"]))
 
 
+@serialized
 def store(db: Any, data: bytes, name: str | None) -> dict[str, Any]:
     if not data:
         raise BadIcon("The file is empty.")
@@ -82,6 +84,7 @@ def load(db: Any, icon_id: str) -> tuple[bytes, str] | None:
         return None
 
 
+@serialized
 def remove(db: Any, icon_id: str) -> bool:
     icons = _all(db)
     if icons.pop(icon_id, None) is None:

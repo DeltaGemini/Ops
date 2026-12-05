@@ -280,6 +280,18 @@ class Target:
     insecure_tls: bool
 
 
+def _same_host(url: str, address: str | None) -> bool:
+    import urllib.parse
+
+    if not address:
+        return False
+    try:
+        host = urllib.parse.urlsplit(url).hostname
+    except ValueError:
+        return False
+    return bool(host) and host.lower() == address.strip("[]").lower()
+
+
 class WidgetPoller:
     def __init__(self, state: Any):
         self.state = state
@@ -303,6 +315,18 @@ class WidgetPoller:
                 if not base:
                     continue
                 creds = self.state.secrets.open(cfg["secret"]) if cfg.get("secret") else {}
+                if creds and not cfg.get("url") and not (overrides.get(c["key"]) or {}).get("url") \
+                        and not _same_host(base, node.get("address")):
+                    # The address came from the container's own ops.url label
+                    # and points away from its node: don't send it the saved
+                    # credentials unless the owner sets the address.
+                    self.cache[c["key"]] = {
+                        "status": "error", "stats": None, "version": None,
+                        "error": "its ops.url label points to another host; set the widget's address in Edit layout "
+                                 "to send it the saved credentials",
+                        "elapsed_ms": None, "checked_at": time.time(),
+                    }
+                    continue
                 if creds is None:
                     # Typically a standby started with a different widget key
                     # file from the primary's.

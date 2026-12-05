@@ -1082,6 +1082,7 @@ Hub:
 | `OPS_TRUSTED_PROXIES` | – | reverse proxies (addresses or networks, comma-separated) believed about the visitor's address, scheme and host; see "Behind a reverse proxy" |
 | `OPS_COOKIE_SECURE` | `auto` | the session cookie's `Secure` flag: `auto` (when reached over HTTPS), `on` or `off` |
 | `OPS_ALLOWED_ORIGINS` | – | extra dashboard addresses allowed to make changes, comma-separated, such as `https://ops.example.internal` |
+| `OPS_PRIVATE_REGISTRIES` | – | registry hosts on your own network the update checker may contact, comma-separated (for example `registry.example.internal`); others on private addresses are refused |
 | `OPS_SECRET_KEY_FILE` | `/data/widget-secrets.key` | key that encrypts widget credentials |
 | `OPS_NTFY_URL` | – | your ntfy server, for alerts |
 | `OPS_NTFY_TOPIC` | – | ntfy topic to post alerts to |
@@ -1126,7 +1127,9 @@ Scanner worker:
 | `OPS_CACHE_DIR` | `/cache` | Trivy's database and cache |
 | `OPS_TRIVY` | `/scanner/trivy` | where the helper container puts the Trivy program |
 
-Container labels Ops reads: `ops.name` (tile title), `ops.url` (link),
+Container labels Ops reads: `ops.name` (tile title), `ops.url` (link; an
+`http://` or `https://` address, and a widget sends saved credentials to it
+only when it points at the container's own node),
 `ops.icon` (icon name), `ops.widget` (service type, for images it does not
 recognise), `ops.updates=off` (skip image update checks).
 
