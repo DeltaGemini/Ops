@@ -23,6 +23,7 @@ import time
 from typing import Any
 
 from .models import HostReport
+from .db import serialized
 
 log = logging.getLogger("ops.hostcheck")
 
@@ -40,6 +41,7 @@ def reports(db: Any) -> dict[str, dict[str, Any]]:
     return raw if isinstance(raw, dict) else {}
 
 
+@serialized
 def store(db: Any, node: str, report: HostReport, now: float | None = None) -> None:
     now = time.time() if now is None else now
     items = reports(db)

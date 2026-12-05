@@ -31,6 +31,7 @@ from .models import PortScanResult, ScanResult, WorkerPoll
 from .registry import is_version, parse_ref
 from .updates import SETTING as UPDATES_SETTING
 from .updates import image_key
+from .db import serialized
 
 log = logging.getLogger("ops.scans")
 
@@ -63,6 +64,7 @@ def workers(db: Any) -> dict[str, dict[str, Any]]:
     return raw if isinstance(raw, dict) else {}
 
 
+@serialized
 def add_worker(db: Any, name: str, key: str, now: float | None = None) -> bool:
     items = workers(db)
     if name in items:
@@ -72,6 +74,7 @@ def add_worker(db: Any, name: str, key: str, now: float | None = None) -> bool:
     return True
 
 
+@serialized
 def set_worker_key(db: Any, name: str, key: str) -> bool:
     items = workers(db)
     if name not in items:
@@ -81,6 +84,7 @@ def set_worker_key(db: Any, name: str, key: str) -> bool:
     return True
 
 
+@serialized
 def remove_worker(db: Any, name: str) -> bool:
     items = workers(db)
     if items.pop(name, None) is None:
@@ -186,6 +190,7 @@ class Scans:
     def record_ports(self, worker: str, result: PortScanResult, now: float | None = None) -> bool:
         return exposure.record(self.state, self.leases, worker, result, now)
 
+    @serialized
     def record(self, worker: str, result: ScanResult, now: float | None = None) -> bool:
         """Store one result. Only results for an image handed to this
         worker, or still in use, are kept."""

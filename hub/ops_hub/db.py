@@ -8,6 +8,7 @@ light enough for a Raspberry Pi.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import sqlite3
@@ -154,6 +155,21 @@ class NodeRow:
     metrics: dict[str, Any] | None = None
     metrics_at: float | None = None
     prefs: dict[str, Any] | None = None
+
+
+def serialized(fn):
+    """Run a read-modify-write of settings as one step: two writers at once
+    (a worker result and an API call, say) can't lose each other's change.
+    The first argument is the Database, or has `.db` or `.state.db`."""
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        target = args[0]
+        db = target if isinstance(target, Database) else getattr(target, "db", None) or target.state.db
+        with db._lock:
+            return fn(*args, **kwargs)
+
+    return wrapper
 
 
 class SchemaTooNew(RuntimeError):

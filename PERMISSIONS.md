@@ -383,7 +383,11 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
 
   Requests time out after 5 s, follow no redirects, ignore proxy settings
   and cap replies at 2 MB. Certificates are checked unless a tile's
-  "accept a self-signed certificate" switch is on.
+  "accept a self-signed certificate" switch is on. Saved credentials go
+  only to an address you set for the tile, or to the container's own node:
+  an `ops.url` label pointing at another host gets no credentials until you
+  set the widget's address. An `ops.url` label is used only if it is an
+  `http://` or `https://` address.
 - **Image update checks (primary only):** every `OPS_UPDATE_INTERVAL`
   seconds (6 hours by default; `0` turns the schedule off) and when you
   press Check now (at most once a minute), the primary asks the registry of
@@ -398,7 +402,15 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
     (`/v2/<repo>/tags/list`, at most 20 pages);
   - requests time out after 15 s, carry `User-Agent: ops-hub/<version>`,
     cap replies at 4 MB (8 MB per tag list page), check certificates, and
-    follow redirects without sending the token to another host.
+    follow redirects only to `https://` addresses, without sending the
+    token to another host;
+  - registry hosts come from the image names the nodes report, so the hub
+    first checks where a host (and every redirect and token service)
+    resolves to: never this machine, link-local addresses (where cloud
+    metadata services live) or other unusual addresses, and private
+    networks (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7) only for
+    hosts you list in `OPS_PRIVATE_REGISTRIES`. Images from a refused host
+    show as "couldn't check" and aren't scanned.
 
   Results (image names, tags, digests, newer tags) are stored in the
   database and copied to a standby with the setup; a small digest cache is

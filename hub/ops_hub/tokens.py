@@ -20,6 +20,7 @@ import hmac
 import secrets
 import time
 from typing import Any
+from .db import serialized
 
 SETTING = "device_tokens"
 PREFIX = "opsd_"
@@ -43,6 +44,7 @@ def public(db: Any, t: dict[str, Any]) -> dict[str, Any]:
             "hint": t.get("hint"), "last_used_at": float(used) if used else None}
 
 
+@serialized
 def create(db: Any, name: str, scopes: list[str], now: float | None = None) -> tuple[dict[str, Any], str]:
     now = time.time() if now is None else now
     items = list_tokens(db)
@@ -58,6 +60,7 @@ def create(db: Any, name: str, scopes: list[str], now: float | None = None) -> t
     return record, token
 
 
+@serialized
 def revoke(db: Any, token_id: str) -> bool:
     items = list_tokens(db)
     kept = [t for t in items if t.get("id") != token_id]

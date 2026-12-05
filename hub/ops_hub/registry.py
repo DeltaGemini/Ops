@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import hashlib
 import http.client
+import ipaddress
 import json
 import re
+import socket
 import ssl
 import time
 import urllib.error
@@ -165,21 +167,75 @@ class _Response:
     body: bytes
 
 
-class _NoAuthOnRedirect(urllib.request.HTTPRedirectHandler):
+# Home and office networks (and tailnets, which use 100.64.0.0/10). Python's
+# is_private also covers documentation ranges, so the list is explicit.
+PRIVATE_NETWORKS = tuple(ipaddress.ip_network(n) for n in (
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7"))
+
+
+def _resolve(host: str) -> list[str]:
+    return [info[4][0] for info in socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)]
+
+
+def check_host(host: str | None, private_ok: frozenset[str] = frozenset()) -> None:
+    """Refuse to contact a host that is, or resolves to, this machine, a
+    link-local address (cloud metadata lives there) or another unusual
+    address; and a private-network address unless the owner listed the
+    host in OPS_PRIVATE_REGISTRIES. Registry hosts come from image names
+    the nodes report, so without this a container's image name could make
+    the hub probe its own network."""
+    if not host:
+        raise RegistryError("no registry host")
+    name = host.lower().strip("[]")
+    try:
+        addresses = [name] if _is_ip(name) else _resolve(name)
+    except (OSError, UnicodeError) as exc:
+        raise RegistryError(f"can't resolve {host}: {exc}") from None
+    for a in addresses:
+        ip = ipaddress.ip_address(a.split("%", 1)[0])
+        if ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved:
+            raise RegistryError(f"{host} points to {ip}, which Ops never contacts")
+        if any(ip in net for net in PRIVATE_NETWORKS if net.version == ip.version) and name not in private_ok:
+            raise RegistryError(f"{host} is on a private network ({ip}); list it in OPS_PRIVATE_REGISTRIES to check it")
+
+
+def _is_ip(name: str) -> bool:
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        return False
+
+
+class _SafeRedirect(urllib.request.HTTPRedirectHandler):
     """Follow redirects (registries send blobs and some manifests to a CDN),
-    but never carry the registry token to another host."""
+    only to https and to hosts check_host() allows, and never carry the
+    registry token to another host."""
+
+    private_ok: frozenset[str] = frozenset()
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001, ANN201
+        target = urllib.parse.urlsplit(newurl)
+        if target.scheme != "https":
+            raise RegistryError(f"the registry redirected to a non-https address ({target.scheme or 'none'})")
+        check_host(target.hostname, self.private_ok)
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if new is not None and urllib.parse.urlsplit(newurl).hostname != urllib.parse.urlsplit(req.full_url).hostname:
+        if new is not None and target.hostname != urllib.parse.urlsplit(req.full_url).hostname:
             new.remove_header("Authorization")
         return new
 
 
-def _open(url: str, method: str, headers: dict[str, str], limit: int) -> _Response:
+def _open(url: str, method: str, headers: dict[str, str], limit: int,
+          private_ok: frozenset[str] = frozenset()) -> _Response:
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https":
+        raise RegistryError(f"Ops only talks to registries over https, not {parts.scheme or 'no scheme'}")
+    check_host(parts.hostname, private_ok)
     req = urllib.request.Request(url, method=method, headers={"User-Agent": f"ops-hub/{__version__}", **headers})
     ctx = ssl.create_default_context()
-    opener = urllib.request.build_opener(_NoAuthOnRedirect, urllib.request.HTTPSHandler(context=ctx))
+    redirect = _SafeRedirect()
+    redirect.private_ok = private_ok
+    opener = urllib.request.build_opener(redirect, urllib.request.HTTPSHandler(context=ctx))
     try:
         with opener.open(req, timeout=TIMEOUT) as resp:
             body = resp.read(limit + 1) if method != "HEAD" else b""
@@ -206,6 +262,8 @@ class Client:
     requests, so a run can report what it cost."""
 
     tokens: dict[tuple[str, str], tuple[str, float]] = field(default_factory=dict)
+    # Private-network registry hosts the owner allows (OPS_PRIVATE_REGISTRIES).
+    private_ok: frozenset[str] = frozenset()
     requests: int = 0
     manifest_gets: int = 0
 
@@ -217,7 +275,8 @@ class Client:
         if challenge.get("service"):
             query["service"] = challenge["service"]
         self.requests += 1
-        resp = _open(realm + "?" + urllib.parse.urlencode(query), "GET", {"Accept": "application/json"}, 64 * 1024)
+        resp = _open(realm + "?" + urllib.parse.urlencode(query), "GET", {"Accept": "application/json"}, 64 * 1024,
+                     self.private_ok)
         if resp.status != 200:
             raise RegistryError(f"{host} refused an anonymous token ({resp.status}); private images aren't supported yet")
         try:
@@ -239,12 +298,12 @@ class Client:
         if cached and cached[1] > time.monotonic():
             headers["Authorization"] = f"Bearer {cached[0]}"
         self.requests += 1
-        resp = _open(url, method, headers, limit)
+        resp = _open(url, method, headers, limit, self.private_ok)
         if resp.status == 401:
             token = self._token(host, ref.repository, _challenge(resp.headers.get("www-authenticate", "")))
             headers["Authorization"] = f"Bearer {token}"
             self.requests += 1
-            resp = _open(url, method, headers, limit)
+            resp = _open(url, method, headers, limit, self.private_ok)
         if resp.status == 401 or resp.status == 403:
             raise RegistryError(
                 f"{ref.name} wasn't found on {ref.registry}, or it's private (built locally?); "

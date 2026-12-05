@@ -14,6 +14,7 @@ container; Ops never reads or writes compose files.
 from __future__ import annotations
 
 from typing import Any
+from .db import serialized
 
 SETTING = "stack_modes"
 SEPARATE = "separate"
@@ -46,6 +47,7 @@ def together(db_or_modes: Any, node: str, project: str | None) -> bool:
     return m.get(stack_key(node, project)) != SEPARATE
 
 
+@serialized
 def set_together(db: Any, node: str, project: str, on: bool) -> None:
     m = dict(modes(db))
     key = stack_key(node, project)

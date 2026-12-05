@@ -27,6 +27,7 @@ import time
 from typing import Any
 
 from .models import PortScanResult
+from .db import serialized
 
 SETTING = "port_scans"
 RESCAN_AFTER = 20 * 3600
@@ -123,6 +124,7 @@ def next_job(state: Any, leases: dict[str, tuple[str, float]], worker: str, now:
     return {"id": node, "address": address}
 
 
+@serialized
 def record(state: Any, leases: dict[str, tuple[str, float]], worker: str, result: PortScanResult,
            now: float | None = None) -> bool:
     """Store a port scan. Only scans of a node's current LAN address, or
