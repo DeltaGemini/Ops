@@ -72,6 +72,9 @@ export function HistoryPage({ data }: { data: Dashboard }) {
   const shown = filterJobs(jobs ?? [], filter);
   return (
     <main className="page history-page">
+      <h1 className="visually-hidden" tabIndex={-1}>
+        History
+      </h1>
       <section className="group">
         <div className="group-head">
           <h2 className="group-title">History</h2>

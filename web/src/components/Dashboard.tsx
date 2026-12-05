@@ -53,6 +53,32 @@ import { EditIcon, EyeIcon, GripIcon, KeyIcon, PlusIcon, ResizeIcon, TrashIcon, 
 import { LinkDialog, TileSettingsDialog } from "./TileDialog";
 import { SecurityData, Tile, UpdatesData } from "./Tiles";
 import { WidgetDialog } from "./WidgetDialog";
+import { useNarrow } from "../narrow";
+
+const DETAILS_KEY = "ops.phone-details";
+
+/** On a phone, container tiles show only their name, state and updates
+ * unless the owner asks for details; remembered per browser. */
+function usePhoneDetails(): [boolean, (on: boolean) => void] {
+  const [on, setOn] = useState(() => {
+    try {
+      return window.localStorage.getItem(DETAILS_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  return [
+    on,
+    (next: boolean) => {
+      setOn(next);
+      try {
+        window.localStorage.setItem(DETAILS_KEY, next ? "1" : "0");
+      } catch {
+        /* private mode: just for this visit */
+      }
+    },
+  ];
+}
 
 const NEXT_SIZE: Record<Size, Size> = { s: "m", m: "l", l: "s", strip: "s" };
 /** Node tiles also have the compact strip: s, m, l, strip, then s again. */
@@ -109,6 +135,8 @@ export function sizeOf(item: Item, layout: Layout): Size {
 
 export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
   const [draft, setDraft] = useState<Draft | null>(null);
+  const narrow = useNarrow();
+  const [details, setDetails] = usePhoneDetails();
   const links = draft ? draft.links : data.layout.links;
   const placed = draft ? draft.groups : data.layout.groups;
   const items = useMemo(() => collectItems(data.nodes, links, placed), [data.nodes, links, placed]);
@@ -245,7 +273,10 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
       <UpdatesData.Provider value={{ summary: data.updates ?? null, waiting }}>
       <SecurityData.Provider value={data.security ?? null}>
       <ControlProvider enabled={data.hub.writable && data.hub.role === "primary" && !editing}>
-      <main className={`page${editing ? " editing" : ""}`}>
+      <main className={`page dashboard-page${editing ? " editing" : ""}${details ? " details" : ""}`}>
+        <h1 className="visually-hidden" tabIndex={-1}>
+          Dashboard
+        </h1>
         <HubBanners hub={data.hub} />
         {offline.map((n) => (
           <div key={n.name} className="banner" data-tone="critical" role="status">
@@ -329,6 +360,11 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
               >
                 <EditIcon /> Edit layout
               </button>
+              {narrow && (
+                <button className="button" aria-pressed={details} onClick={() => setDetails(!details)}>
+                  {details ? "Fewer details" : "More details"}
+                </button>
+              )}
               {hidden.size > 0 && <span className="group-count">{hidden.size} hidden</span>}
               {searching && (
                 <span className="group-count" aria-live="polite">

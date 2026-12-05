@@ -61,6 +61,9 @@ export function AlertsPage({ data }: Props) {
 
   return (
     <main className="page alerts-page">
+      <h1 className="visually-hidden" tabIndex={-1}>
+        Alerts
+      </h1>
       <section className="group">
         <div className="group-head">
           <h2 className="group-title">Live</h2>

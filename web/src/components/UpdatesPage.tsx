@@ -442,6 +442,9 @@ export function UpdatesPage({ data }: Props) {
 
   return (
     <main className="page updates-page">
+      <h1 className="visually-hidden" tabIndex={-1}>
+        Updates
+      </h1>
       <section className="group">
         <div className="group-head">
           <h2 className="group-title">Image updates</h2>

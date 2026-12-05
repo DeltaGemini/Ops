@@ -422,14 +422,44 @@ a {
 .section-dot[data-health="warning"] { background: var(--ops-color-warning); }
 .section-dot[data-health="critical"] { background: var(--ops-color-critical); }
 
+/* Narrow screens: the section column becomes a row of section buttons
+   that stays under the header, so a long dashboard is one tap from any
+   section. */
 @media (max-width: 50rem) {
-  .section-nav {
-    display: none;
+  .dash {
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: 0;
   }
 
-  .dash {
-    grid-template-columns: 0 minmax(0, 1fr);
-    column-gap: 0;
+  .dash-main {
+    grid-column: 1;
+  }
+
+  .section-nav {
+    display: block;
+    grid-column: 1;
+    z-index: 1;
+    top: var(--ops-header-height);
+    margin: 0 calc(-1 * var(--ops-space-3)) var(--ops-space-3);
+    padding: var(--ops-space-2) var(--ops-space-3);
+    background: var(--ops-color-bg);
+  }
+
+  .section-nav ul {
+    flex-direction: row;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .section-nav-item {
+    width: auto;
+    min-height: 2.75rem;
+    align-items: center;
+    white-space: nowrap;
+  }
+
+  .section-nav-label {
+    overflow-wrap: normal;
   }
 }
 
@@ -2322,4 +2352,26 @@ select {
 .icon-remove:hover,
 .icon-remove:focus-visible {
   color: var(--ops-color-critical);
+}
+
+/* Phones: container tiles show their name, state and any update, unless
+   "More details" is on; node charts wait behind a button. */
+@media (max-width: 36rem) {
+  .dashboard-page:not(.details) .tile-container .tile-meta > div:not(.tile-update),
+  .dashboard-page:not(.details) .tile-container .widget-stats {
+    display: none;
+  }
+  .dashboard-page:not(.details) .tile-container .tile-meta:not(:has(.tile-update)) {
+    display: none;
+  }
+  /* Rows fit their tiles instead of the shared tile height. */
+  .dashboard-page:not(.details) .grid {
+    grid-auto-rows: auto;
+  }
+  .chart-toggle {
+    position: relative;
+    z-index: 1;
+    align-self: flex-start;
+    min-height: 2.75rem;
+  }
 }
