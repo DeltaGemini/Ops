@@ -197,6 +197,9 @@ func (c *Compose) Control(ctx context.Context, t Target, verb string) (string, e
 }
 
 func NewBackend(cfg *Config, r Runner) Backend {
+	if cfg.Backend == "none" {
+		return None{}
+	}
 	if cfg.Backend == "compose" {
 		return &Compose{Run: r, Roots: cfg.ComposeRoots}
 	}
@@ -259,3 +262,21 @@ func (f *Fallback) Tag(ctx context.Context, id, ref string) error { return f.OMV
 func (f *Fallback) Health(ctx context.Context, container string) (string, string, error) {
 	return f.OMV.Health(ctx, container)
 }
+
+// None is the backend of an executor on a node with no containers to
+// update (a desktop without Docker, say): it refuses every container
+// command, leaving host_report, wake, shutdown and reboot.
+type None struct{}
+
+var errNone = refuse("this executor has no deploy backend (backend none): it doesn't update or control containers")
+
+func (None) Name() string                                            { return "none" }
+func (None) Resolve(context.Context, string) (Target, error)         { return Target{}, errNone }
+func (None) Preview(context.Context, Target, string) (string, error) { return "", errNone }
+func (None) Pull(context.Context, Target) (string, error)            { return "", errNone }
+func (None) Up(context.Context, Target) (string, error)              { return "", errNone }
+func (None) ImageID(context.Context, string) (string, error)         { return "", errNone }
+func (None) HasImage(context.Context, string) (bool, error)          { return false, errNone }
+func (None) Tag(context.Context, string, string) error               { return errNone }
+func (None) Control(context.Context, Target, string) (string, error) { return "", errNone }
+func (None) Health(context.Context, string) (string, string, error)  { return "", "", errNone }

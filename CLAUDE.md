@@ -75,9 +75,11 @@ Ops never sends telemetry or phones home.
   packet to a private broadcast address, then `pull_image`,
   `redeploy_stack`, `rollback`, `self_update` (only for Ops's own agent and
   hub: pull, recreate, local health check and local rollback by the
-  executor itself), and `start_container`, `stop_container`,
+  executor itself), `start_container`, `stop_container`,
   `restart_container`, which stay refused unless the owner turns on
-  container control in the executor's config), each with a valid hub signature (Ed25519),
+  container control in the executor's config, and `shutdown` and
+  `reboot` of the node itself, which stay refused unless the owner turns
+  on power control in the executor's config), each with a valid hub signature (Ed25519),
   nonce, timestamp and a term number at least as high as the highest seen.
   No shell passthrough, no arbitrary Docker API calls. Every command and result
   goes to a local audit log no hub can modify.

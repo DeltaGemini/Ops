@@ -7,6 +7,11 @@ hub asks a node's executor (host network) to send the packet: the signed,
 audited `wake` command, with the MAC address and broadcast address set
 here. Senders are tried in order; the first whose executor is online sends.
 
+The other kinds shut a node down or reboot it: the signed, audited
+`shutdown` and `reboot` commands, sent to that node's own executor, which
+refuses them unless its config turns power control on. The same commands
+can be sent from a node's tile (`power`); both are recorded with the runs.
+
 Actions are a setting, so a standby has them after a takeover. Only the
 hub in control runs them, like every other command.
 """
@@ -25,6 +30,8 @@ RUNS_SETTING = "action_runs"
 MAX_ACTIONS = 50
 MAX_RUNS = 50
 WAKE_TIMEOUT = 20.0
+POWER_TIMEOUT = 30.0
+POWER_KINDS = ("shutdown", "reboot")
 
 _MAC = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
 
@@ -74,17 +81,20 @@ def put_action(db: Any, body: dict[str, Any], now: float | None = None) -> dict[
         raise KeyError(action_id)
     if old is None and len(items) >= MAX_ACTIONS:
         raise ValueError(f"at most {MAX_ACTIONS} actions")
+    kind = body.get("kind", "wake")
     action = {
         "id": action_id or _slug(body["name"], taken),
         "name": body["name"],
-        "kind": body.get("kind", "wake"),
+        "kind": kind,
         "icon": body.get("icon") or None,
-        "mac": body["mac"],
-        "broadcast": body.get("broadcast") or "255.255.255.255",
-        "senders": list(dict.fromkeys(body["senders"])),
         "created_at": (old or {}).get("created_at", now),
         "updated_at": now,
     }
+    if kind in POWER_KINDS:
+        action["node"] = body["node"]
+    else:
+        action.update({"mac": body["mac"], "broadcast": body.get("broadcast") or "255.255.255.255",
+                       "senders": list(dict.fromkeys(body["senders"]))})
     items = [action if a["id"] == action["id"] else a for a in items] if old else items + [action]
     db.set_setting(SETTING, items)
     return action
@@ -116,7 +126,9 @@ def public(action: dict[str, Any], state: Any, full: bool = True) -> dict[str, A
     sender = available_sender(state, action)
     out = {"id": action["id"], "name": action["name"], "kind": action["kind"], "icon": action.get("icon"),
            "available": sender is not None, "why_not": None if sender else why_not(state, action)}
-    if full:
+    if action["kind"] in POWER_KINDS:
+        out["node"] = action.get("node")  # companion apps may show which node
+    elif full:
         out.update({"mac": action["mac"], "broadcast": action["broadcast"], "senders": action["senders"]})
     last = next((r for r in runs(state.db) if r.get("action") == action["id"]), None)
     out["last_run"] = last
@@ -127,6 +139,9 @@ def available_sender(state: Any, action: dict[str, Any]) -> str | None:
     bus = getattr(state, "commands", None)
     if bus is None:
         return None
+    if action["kind"] in POWER_KINDS:
+        node = action.get("node") or ""
+        return node if power_why_not(state, node) is None else None
     return next((n for n in action.get("senders") or [] if bus.can_send(n) is None), None)
 
 
@@ -134,6 +149,8 @@ def why_not(state: Any, action: dict[str, Any]) -> str:
     bus = getattr(state, "commands", None)
     if bus is None:
         return "This hub can't sign commands"
+    if action["kind"] in POWER_KINDS:
+        return power_why_not(state, action.get("node") or "") or ""
     reasons = [bus.can_send(n) for n in action.get("senders") or []]
     reasons = [r for r in reasons if r]
     if reasons and all(r == reasons[0] for r in reasons) and "hub" in reasons[0]:
@@ -154,6 +171,8 @@ async def run(state: Any, action_id: str, who: str) -> dict[str, Any]:
         raise KeyError(action_id)
     if not state.writable:
         raise ActionError(why_not(state, action))
+    if action["kind"] in POWER_KINDS:
+        return await power(state, action.get("node") or "", action["kind"], who, action=action)
     entry: dict[str, Any] = {"action": action_id, "name": action["name"], "at": time.time(), "by": who,
                              "node": None, "status": "failed", "error": None}
     tried: list[str] = []
@@ -175,4 +194,55 @@ async def run(state: Any, action_id: str, who: str) -> dict[str, Any]:
     if entry["status"] != "done":
         entry["error"] = "; ".join(tried) or why_not(state, action)
     _record(state.db, entry)
+    return entry
+
+
+def power_why_not(state: Any, node: str) -> str | None:
+    """Why this node can't be shut down or rebooted from here now, or None.
+    Whether its executor allows it is only known by asking: it refuses
+    unless its config turns power control on."""
+    bus = getattr(state, "commands", None)
+    if bus is None:
+        return "This hub can't sign commands"
+    if not state.writable:
+        return bus.can_send(node)
+    if node not in {n.name for n in state.db.list_nodes()}:
+        return f"No node called {node}"
+    if node not in state.connections:
+        return f"{node} is offline"
+    info = next((n.agent_info for n in state.db.list_nodes() if n.name == node), None) or {}
+    if not info.get("executor"):
+        return f"No executor on {node}, so Ops can't shut it down or reboot it (see the executor in the deploy guide)"
+    return bus.can_send(node)
+
+
+async def power(state: Any, node: str, command: str, who: str,
+                action: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Shut a node down or reboot it through its executor, and record it
+    with the action runs. Raises ActionError when it can't be sent."""
+    from .commands import CommandError
+
+    if command not in POWER_KINDS:
+        raise ValueError(command)
+    why = power_why_not(state, node)
+    if why:
+        raise ActionError(why)
+    verb = "Shut down" if command == "shutdown" else "Reboot"
+    entry: dict[str, Any] = {"action": action["id"] if action else None,
+                             "name": action["name"] if action else f"{verb} {node}",
+                             "kind": command, "at": time.time(), "by": who, "node": node,
+                             "status": "failed", "error": None}
+    try:
+        result = await state.commands.send(node, command, "", timeout=POWER_TIMEOUT)
+    except CommandError as exc:
+        entry["error"] = str(exc)
+    else:
+        entry["status"] = "done" if result.get("status") == "done" else str(result.get("status") or "failed")
+        entry["error"] = None if entry["status"] == "done" else str(result.get("error") or "")[:300]
+        entry["note"] = result.get("note")
+    _record(state.db, entry)
+    notifier = getattr(state, "notifier", None)
+    if entry["status"] == "done" and notifier is not None and notifier.configured:
+        doing = "shutting down" if command == "shutdown" else "rebooting"
+        await notifier.send(f"{node} is {doing}", f"{verb} sent from Ops by {who}.", tags=["electric_plug"])
     return entry

@@ -672,6 +672,33 @@ the deploy backend manages can be controlled. Ops won't stop its own agent
 A container you stop stays stopped, also after the node restarts, unless
 its restart policy is `always`.
 
+### Shut down and reboot from the dashboard (optional)
+
+Off by default. To turn it on for a node, add one line to its
+`/etc/ops-executor/config.json` and restart the executor:
+
+```json
+  "power_control": true,
+```
+
+```sh
+systemctl restart ops-executor && ops-executor check
+```
+
+`check` then says `power control: on`. The node's tile gets a menu (⋮)
+with **Reboot** and **Shut down**. Each asks you to confirm; the executor
+answers, then about 5 seconds later runs `systemctl reboot` or
+`systemctl poweroff`. It refuses while an update runs on the node. The
+result shows on the tile and with the runs on the Actions page, and ntfy
+says so if configured. A node that is shut down stays off until its power
+button, or a Wake-on-LAN action if the machine supports it, starts it
+again; a single-board computer usually can't be woken over the network.
+If an Ops hub runs on the node, use the other hub while it is down.
+
+You can also make a named action for it (**Actions → Add action → Reboot
+a node** or **Shut down a node**), which companion apps with the actions
+scope can run.
+
 ### Update policies
 
 Each container on the Updates page has a policy:
@@ -716,6 +743,37 @@ The page may lose its connection for a moment while that hub restarts; the
 restarted hub finishes the job once its container reports the new image.
 Nodes without an executor (an agent installed as a systemd service, say)
 are still updated by installing the new binary.
+
+### An executor on a node without Docker
+
+A node whose agent runs as a systemd service (a desktop without Docker,
+say) can have an executor just for Wake-on-LAN, the host report, and
+shutting down or rebooting. Install it as in steps 1 to 5 above, with
+this config:
+
+```json
+{
+  "node": "node-c",
+  "hub_keys": {
+    "hub-primary": "CHANGE_ME_public_key_from_ops-hub_signing-key",
+    "hub-standby": "CHANGE_ME_public_key_from_ops-hub_signing-key"
+  },
+  "socket_gid": 990,
+  "backend": "none",
+  "power_control": true
+}
+```
+
+The agent reaches the executor's socket through a group. Create one
+(`groupadd --system ops-executor`), put its number in `socket_gid`
+(`getent group ops-executor`), and add to the agent's unit:
+
+```ini
+Environment=OPS_EXECUTOR_SOCKET=/run/ops-executor/executor.sock
+SupplementaryGroups=systemd-journal ops-executor
+```
+
+then `systemctl daemon-reload && systemctl restart ops-agent`.
 
 ### Containers Ops can't update
 
@@ -1014,11 +1072,12 @@ awkward for a server you reach over Tailscale.
 Devices shared into your tailnet from someone else's are skipped. The
 Alerts page shows when the last check ran, or why it failed.
 
-## 11. Actions (Wake-on-LAN)
+## 11. Actions (Wake-on-LAN, shut down, reboot)
 
 The power button in the header opens **Actions**: named buttons that do
-one thing. The first kind is **Wake-on-LAN**, which starts a machine on
-your network.
+one thing. **Wake-on-LAN** starts a machine on your network; **Shut down a
+node** and **Reboot a node** go to that node's executor and need power
+control turned on there (see "Shut down and reboot from the dashboard").
 
 The hub runs in a container on Docker's own network, and Linux doesn't
 pass broadcasts from there onto your LAN, so a node's **executor** (0.8 or
@@ -1030,7 +1089,7 @@ executor is online sends it. Only the hub in control runs actions.
    UEFI) and for its network card (on Linux, for example,
    `ethtool -s eth0 wol g`, made permanent with your network manager).
    Note its MAC address (`ip link`).
-2. In Ops: **Actions → Add Wake-on-LAN action**. Give it a name, the MAC
+2. In Ops: **Actions → Add action → Wake-on-LAN**. Give it a name, the MAC
    address, the broadcast address (`255.255.255.255` works on most
    networks; your network's own broadcast address, such as `192.0.2.255`,
    also works) and the nodes that may send it.

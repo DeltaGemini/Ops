@@ -10,9 +10,11 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"os/exec"
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"ops/agent/internal/hostreport"
@@ -38,6 +40,9 @@ type Config struct {
 	// ContainerControl allows start_container, stop_container and
 	// restart_container. Off unless the owner turns it on.
 	ContainerControl bool `json:"container_control"`
+	// PowerControl allows shutdown and reboot of the node. Off unless the
+	// owner turns it on.
+	PowerControl bool `json:"power_control"`
 }
 
 const (
@@ -47,6 +52,9 @@ const (
 	defaultAudit  = "/var/log/ops-executor/audit.log"
 	// CommandTimeout bounds one pull or up, including OpenMediaVault's job.
 	CommandTimeout = 30 * time.Minute
+	// PowerDelay is how long the executor waits, after answering a shutdown
+	// or reboot, before asking systemd for it, so the answer reaches the hub.
+	PowerDelay = 5 * time.Second
 )
 
 // LoadConfig reads and checks the config file.
@@ -86,8 +94,14 @@ func LoadConfig(path string) (*Config, map[string]ed25519.PublicKey, error) {
 		if len(c.ComposeRoots) == 0 {
 			return nil, nil, fmt.Errorf("%s: the compose backend needs compose_roots: 1 to 16 folders whose stacks Ops may deploy", path)
 		}
+	case "none":
+		// A node without containers to update: only host_report, wake,
+		// and shutdown and reboot when power_control is on.
+		if len(c.ComposeRoots) > 0 {
+			return nil, nil, fmt.Errorf("%s: backend none takes no compose_roots", path)
+		}
 	default:
-		return nil, nil, fmt.Errorf("%s: backend %q is not supported (omv or compose)", path, c.Backend)
+		return nil, nil, fmt.Errorf("%s: backend %q is not supported (omv, compose or none)", path, c.Backend)
 	}
 	if len(c.ComposeRoots) > 16 {
 		return nil, nil, fmt.Errorf("%s: compose_roots lists more than 16 folders", path)
@@ -125,10 +139,20 @@ type Executor struct {
 	Wake func(mac, broadcast string) error
 	// ContainerControl allows starting, stopping and restarting containers.
 	ContainerControl bool
-	Now              func() time.Time
+	// PowerControl allows shutdown and reboot.
+	PowerControl bool
+	// Power asks the system to power off or reboot (CmdShutdown or
+	// CmdReboot); nil means systemctl poweroff or reboot.
+	Power func(command string) error
+	// PowerWait is the pause between answering and powering off; zero
+	// means PowerDelay.
+	PowerWait time.Duration
+	Now       func() time.Time
 
-	run  sync.Mutex
-	self sync.WaitGroup
+	run      sync.Mutex
+	self     sync.WaitGroup
+	powering atomic.Bool
+	powered  sync.WaitGroup
 }
 
 var reTagPart = regexp.MustCompile(`[^a-z0-9._-]+`)
@@ -179,6 +203,12 @@ func (e *Executor) Handle(ctx context.Context, env Envelope) Result {
 			Error: res.Error, Note: res.Note})
 		return res
 	}
+	if isPower(p.Command) {
+		res := e.powerOff(p)
+		e.audit(Entry{ID: p.ID, Hub: p.Hub, Term: p.Term, Command: p.Command, Status: res.Status,
+			Error: res.Error, Note: res.Note})
+		return res
+	}
 	if p.Command == CmdHostReport {
 		// Read-only, so it doesn't wait for an update in progress.
 		res := Result{ID: p.ID, Command: p.Command}
@@ -208,6 +238,76 @@ func (e *Executor) Handle(ctx context.Context, env Envelope) Result {
 		Note: res.Note,
 	})
 	return res
+}
+
+// powerOff answers a shutdown or reboot, then asks systemd for it after
+// PowerWait. It is refused while an update runs (a node switched off
+// halfway through a redeploy could come back with a stack half updated),
+// and no update starts once it is accepted.
+func (e *Executor) powerOff(p *Payload) Result {
+	res := Result{ID: p.ID, Command: p.Command, Status: "refused"}
+	if !e.PowerControl {
+		res.Error = "shutting down and rebooting is turned off on this node (power_control in the executor's config)"
+		return res
+	}
+	if e.powering.Load() {
+		res.Error = "this node is already shutting down or rebooting"
+		return res
+	}
+	if !e.run.TryLock() {
+		res.Error = "an update is running on this node; try again when it has finished"
+		return res
+	}
+	if !e.powering.CompareAndSwap(false, true) {
+		e.run.Unlock()
+		res.Error = "this node is already shutting down or rebooting"
+		return res
+	}
+	wait := e.PowerWait
+	if wait <= 0 {
+		wait = PowerDelay
+	}
+	verb := "shutting down"
+	if p.Command == CmdReboot {
+		verb = "rebooting"
+	}
+	res.Status, res.Note = "done", fmt.Sprintf("%s in %.0f seconds", verb, wait.Seconds())
+	power := e.Power
+	if power == nil {
+		power = systemPower
+	}
+	e.powered.Add(1)
+	go func() {
+		defer e.powered.Done()
+		time.Sleep(wait)
+		if err := power(p.Command); err != nil {
+			e.audit(Entry{ID: p.ID, Hub: p.Hub, Term: p.Term, Command: p.Command, Status: "failed",
+				Error: "systemd refused: " + err.Error()})
+			e.powering.Store(false)
+			e.run.Unlock()
+		}
+		// On success the system is going down: updates stay locked out.
+	}()
+	return res
+}
+
+// WaitPower waits for an accepted shutdown or reboot to be handed to the
+// system (for tests).
+func (e *Executor) WaitPower() { e.powered.Wait() }
+
+// systemPower runs systemctl poweroff or systemctl reboot.
+func systemPower(command string) error {
+	verb := "poweroff"
+	if command == CmdReboot {
+		verb = "reboot"
+	}
+	cmd := exec.Command("systemctl", verb)
+	cmd.Env = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C.UTF-8"}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%v %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 func (e *Executor) audit(entry Entry) {

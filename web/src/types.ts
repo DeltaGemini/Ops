@@ -546,25 +546,35 @@ export interface SecuritySummary {
   top?: Pick<Finding, "id" | "severity" | "title" | "node" | "container">[];
 }
 
+export type PowerAction = "shutdown" | "reboot";
+export type ActionKind = "wake" | PowerAction;
+
 export interface ActionRun {
-  action: string;
+  /** The action's id; null for a shutdown or reboot sent from a node's tile. */
+  action: string | null;
   name: string;
+  kind?: ActionKind;
   at: number;
   by: string;
   node: string | null;
-  status: "done" | "failed";
+  status: "done" | "failed" | "refused";
   error: string | null;
+  /** The executor's note, such as "rebooting in 5 seconds". */
+  note?: string | null;
 }
 
 export interface OpsAction {
   id: string;
   name: string;
-  kind: "wake";
+  kind: ActionKind;
   icon: string | null;
-  mac: string;
-  broadcast: string;
-  /** Nodes whose executor may send it, tried in this order. */
-  senders: string[];
+  /** wake: the machine to wake. */
+  mac?: string;
+  broadcast?: string;
+  /** wake: nodes whose executor may send it, tried in this order. */
+  senders?: string[];
+  /** shutdown and reboot: the node. */
+  node?: string;
   available: boolean;
   why_not: string | null;
   last_run: ActionRun | null;
@@ -579,9 +589,11 @@ export interface ActionsResponse {
 export interface ActionInput {
   id?: string;
   name: string;
-  mac: string;
-  broadcast: string;
-  senders: string[];
+  kind: ActionKind;
+  mac?: string;
+  broadcast?: string;
+  senders?: string[];
+  node?: string;
 }
 
 export type TokenScope = "read" | "actions" | "updates";

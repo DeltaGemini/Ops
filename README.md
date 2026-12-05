@@ -44,7 +44,8 @@ A self-hosted homelab dashboard, update manager and security audit in one tool.
 - **Security** ([screenshot](docs/screenshots/alerts.png)): container configuration checks, image CVE scans, failed
   logins, pending updates, firewall and open-port findings, Tailscale key
   expiry, grouped by severity.
-- **Actions:** Wake-on-LAN buttons, sent by a node's executor.
+- **Actions:** Wake-on-LAN buttons, sent by a node's executor, and shutting down or
+  rebooting a node from its tile or an action, once you turn that on.
 - **Companion API:** device tokens, a compact status summary and a live
   event stream for apps and scripts.
 - **Redundancy:** a primary hub and a read-only standby hub, so the dashboard
@@ -57,7 +58,7 @@ A self-hosted homelab dashboard, update manager and security audit in one tool.
 | Primary hub | one node | Web UI, API, SQLite storage, update checks. The only hub that sends changes. |
 | Standby hub | another node | Gets live data from the agents too and copies its setup from the primary; read-only, with manual takeover. Also runs the image scanner. |
 | Agent | every node | Read-only. Reports containers, images, metrics and host findings. Connects out to the hub; opens no ports. |
-| Executor | nodes with containers | Runs a short allowlist of signed commands (pull, redeploy, roll back, Wake-on-LAN) through the deploy backend. |
+| Executor | nodes with containers, or any node for power and Wake-on-LAN | Runs a short allowlist of signed commands (pull, redeploy, roll back, Wake-on-LAN, shut down, reboot) through the deploy backend or systemd. |
 
 Stack: Python (FastAPI) and React for the hubs, Go for the agent and executor.
 

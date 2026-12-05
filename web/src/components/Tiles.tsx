@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import { ago, bytes, duration, number } from "../format";
 import { containerHealth, type Health, type Item } from "../layout";
 import { diskName, sensorName } from "../names";
 import { findingPlace } from "../security";
 import type {
+  ActionRun,
   Container,
   ContainerStats,
   ContainerUpdate,
@@ -18,6 +19,7 @@ import type {
 } from "../types";
 import { AppIcon } from "./AppIcon";
 import { ContainerControls, ControlNote } from "./ContainerControls";
+import { NodePower, PowerNote } from "./NodePower";
 import { ShieldIcon, UpdatesIcon } from "./Icons";
 import { NodeChart } from "./NodeChart";
 import { useNarrow } from "../narrow";
@@ -478,6 +480,8 @@ function NodeBody({
   writable: boolean;
   editing: boolean;
 }) {
+  const [powerRun, setPowerRun] = useState<ActionRun | null>(null);
+  const clearPowerRun = useCallback(() => setPowerRun(null), []);
   if (size === "strip") return <NodeStrip node={node} title={title} icon={icon} />;
   const running = node.containers.filter((c) => c.state === "running").length;
   const host = node.host;
@@ -494,7 +498,9 @@ function NodeBody({
           <p className="tile-sub">{host?.os || "Node"}</p>
         </div>
         <StatusBadge health={node.online ? "healthy" : "offline"} label={node.online ? "Online" : "Offline"} />
+        {writable && !editing && <NodePower node={node} title={title} onSent={setPowerRun} />}
       </div>
+      <PowerNote run={powerRun} onDone={clearPowerRun} />
       <dl className="tile-meta">
         {!node.online && (
           <div>

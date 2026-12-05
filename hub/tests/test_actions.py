@@ -115,3 +115,74 @@ def test_api(admin, state):
 def test_api_needs_login(web):
     assert web.get("/api/v1/actions").status_code == 401
     assert web.post("/api/v1/actions/x/run").status_code == 401
+
+
+# --- shutdown and reboot ------------------------------------------------------
+
+
+def test_power_actions_need_a_node_and_no_mac():
+    with pytest.raises(ValueError):
+        ActionBody(name="Reboot", kind="reboot")
+    body = ActionBody(name="Reboot", kind="reboot", node="node-a", mac="aa:bb:cc:00:11:22", senders=["node-b"])
+    assert body.mac is None and body.senders == [] and body.node == "node-a"
+    with pytest.raises(ValueError):
+        ActionBody(name="Wake", kind="wake", node="node-a")
+
+
+def test_reboot_action_goes_to_that_nodes_executor(state):
+    _nodes(state, "node-a", "node-b")
+    action = actions.put_action(state.db, ActionBody(name="Reboot node-a", kind="reboot", node="node-a").model_dump())
+    assert action["node"] == "node-a" and "mac" not in action
+    assert not actions.public(action, state)["available"]
+    assert actions.public(action, state)["why_not"] == "node-a is offline"
+    agent = WakeAgent(state, {"status": "done", "note": "rebooting in 5 seconds"})
+    state.connections["node-a"] = agent
+    state.connections["node-b"] = WakeAgent(state)
+    pub = actions.public(action, state, full=False)
+    assert pub["available"] and pub["node"] == "node-a"
+    entry = asyncio.run(actions.run(state, action["id"], who="test"))
+    assert entry["status"] == "done" and entry["node"] == "node-a" and entry["kind"] == "reboot"
+    p = agent.sent[0]
+    assert p["command"] == "reboot" and p["container"] == "" and p["node"] == "node-a" and "wake" not in p
+    assert actions.runs(state.db)[0]["note"] == "rebooting in 5 seconds"
+
+
+def test_power_refused_by_the_executor_is_recorded(state):
+    _nodes(state, "node-a")
+    state.connections["node-a"] = WakeAgent(state, {"status": "refused", "error": "power_control is off"})
+    entry = asyncio.run(actions.power(state, "node-a", "shutdown", who="test"))
+    assert entry["status"] == "refused" and "power_control" in entry["error"]
+    assert entry["name"] == "Shut down node-a"
+
+
+def test_power_needs_an_executor_and_a_hub_in_control(state, make_state):
+    state.db.add_node("node-a", f"{KEY}-plain")
+    state.connections["node-a"] = WakeAgent(state)
+    with pytest.raises(actions.ActionError, match="No executor"):
+        asyncio.run(actions.power(state, "node-a", "reboot", who="test"))
+    with pytest.raises(actions.ActionError, match="No node"):
+        asyncio.run(actions.power(state, "node-x", "reboot", who="test"))
+    standby = make_state(role="standby")
+    if "node-a" not in {n.name for n in standby.db.list_nodes()}:
+        standby.db.add_node("node-a", f"{KEY}-standby")
+    standby.db.set_agent_info("node-a", {"executor": True})
+    standby.connections["node-a"] = WakeAgent(standby)
+    with pytest.raises(actions.ActionError, match="standby"):
+        asyncio.run(actions.power(standby, "node-a", "reboot", who="test"))
+
+
+def test_power_api(admin, state):
+    _nodes(state, "node-a")
+    assert admin.post("/api/v1/nodes/node-a/power", json={"action": "reboot"}).status_code == 422
+    assert admin.post("/api/v1/nodes/node-a/power", json={"action": "halt", "confirm": True}).status_code == 422
+    r = admin.post("/api/v1/nodes/node-a/power", json={"action": "reboot", "confirm": True})
+    assert r.status_code == 409 and "offline" in r.json()["detail"]
+    state.connections["node-a"] = WakeAgent(state, {"status": "done", "note": "shutting down in 5 seconds"})
+    r = admin.post("/api/v1/nodes/node-a/power", json={"action": "shutdown", "confirm": True})
+    assert r.status_code == 200 and r.json()["status"] == "done" and r.json()["by"].startswith("admin")
+    r = admin.put("/api/v1/actions", json={"name": "Reboot node-a", "kind": "reboot", "node": "node-x"})
+    assert r.status_code == 422
+
+
+def test_power_api_needs_login(web):
+    assert web.post("/api/v1/nodes/node-a/power", json={"action": "reboot", "confirm": True}).status_code == 401

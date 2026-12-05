@@ -61,9 +61,12 @@ event (the same body as `/summary`) at once and whenever something changes
 ## Actions
 
 `GET /api/v1/actions` lists the named actions, each with `id`, `name`,
-`kind`, `available` and `why_not`. `POST /api/v1/actions/{id}/run` runs one
-and answers with the result (`status` `done` or `failed`, which node sent it,
-and the error if any).
+`kind` (`wake`, `shutdown` or `reboot`), `available` and `why_not`, and for
+`shutdown` and `reboot` the `node`. `POST /api/v1/actions/{id}/run` runs one
+and answers with the result (`status` `done`, `failed` or `refused`, which
+node sent it, the executor's `note` such as "rebooting in 5 seconds", and the
+error if any). A shutdown or reboot that can't be sent at all (the node is
+offline, or this hub isn't in control) answers 409 with the reason.
 
 ## Notifications
 

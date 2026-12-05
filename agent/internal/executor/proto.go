@@ -3,8 +3,9 @@
 // Package executor runs a short allowlist of signed commands from a hub:
 // preview, pull_image, redeploy_stack and rollback, each for one container,
 // start_container, stop_container and restart_container (only when the
-// executor's config turns them on), host_report, which only reads the host's security facts, and wake, which
-// sends one Wake-on-LAN packet.
+// executor's config turns them on), host_report, which only reads the host's security facts, wake, which
+// sends one Wake-on-LAN packet, and shutdown and reboot, which power the node off or restart it (only when
+// the config turns them on).
 //
 // Every command arrives as an envelope: the raw JSON payload, the hub's
 // Ed25519 signature over exactly those bytes, and the hub's name. The
@@ -52,7 +53,15 @@ const (
 	// then recreates the container on its own, checks that it starts and
 	// rolls it back by itself if it doesn't.
 	CmdSelfUpdate = "self_update"
+	// CmdShutdown and CmdReboot power the node off or restart it, with
+	// systemd, a few seconds after answering. They name no container and
+	// are refused unless the config sets power_control.
+	CmdShutdown = "shutdown"
+	CmdReboot   = "reboot"
 )
+
+// isPower says whether a command powers the node off or restarts it.
+func isPower(command string) bool { return command == CmdShutdown || command == CmdReboot }
 
 // controlVerb is the docker container verb for each control command.
 var controlVerb = map[string]string{CmdStart: "start", CmdStop: "stop", CmdRestart: "restart"}
@@ -199,6 +208,12 @@ func (p *Payload) validate() error {
 	if p.Command == CmdHostReport {
 		if p.Container != "" || p.Action != "" {
 			return refuse("host_report takes no container and no action")
+		}
+		return nil
+	}
+	if isPower(p.Command) {
+		if p.Container != "" || p.Action != "" {
+			return refuse("%s takes no container and no action", p.Command)
 		}
 		return nil
 	}
