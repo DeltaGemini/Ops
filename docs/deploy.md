@@ -113,6 +113,36 @@ open `https://` instead of `http://` afterwards.
 The agent endpoint (8443) is unaffected: agents keep pinning its own
 certificate. The session cookie is marked `Secure` over HTTPS.
 
+#### Behind a reverse proxy
+
+If a reverse proxy (Caddy, Traefik, nginx) serves the dashboard, tell the
+hub which address the proxy connects from:
+
+```yaml
+    environment:
+      OPS_TRUSTED_PROXIES: 192.0.2.5        # or a network, 172.16.0.0/12
+```
+
+Only a listed proxy is believed about the visitor's address, scheme and
+host (`X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host`). Without
+it every request seems to come from the proxy, so five wrong passwords from
+anyone lock everyone out for a minute, and the session cookie isn't marked
+`Secure`. If the proxy can't send `X-Forwarded-Proto`, set
+`OPS_COOKIE_SECURE: "on"`.
+
+Changes (anything but reading) made with the session cookie must come from
+the dashboard's own address: a page on another port or another host of the
+same site can't make them. If the address in the browser differs from what
+reaches the hub and the proxy doesn't pass `X-Forwarded-Host`, list it in
+`OPS_ALLOWED_ORIGINS` (for example `https://ops.example.internal`).
+
+#### Signing out
+
+**Log out** (the button at the top right) ends that browser's session on
+the hub as well, so a copied cookie stops working. **Log out everywhere**
+ends every session on this hub. Changing the admin password file does the
+same. Sessions are per hub: sign out on each hub you use.
+
 ## 3. The agent (nodes with Docker)
 
 Save the node's key, readable by the agent's uid (65532):
@@ -1049,6 +1079,9 @@ Hub:
 | `OPS_OFFLINE_AFTER` | `60` | seconds of silence before a node shows offline and an outage is recorded |
 | `OPS_AGENT_INTERVAL` | `10` | seconds between agent checks |
 | `OPS_LIVE_INTERVAL` | `2` | seconds between live tile readings while a dashboard is open (1 to 10; `0` turns live tiles off and the tiles update with the stored metrics) |
+| `OPS_TRUSTED_PROXIES` | – | reverse proxies (addresses or networks, comma-separated) believed about the visitor's address, scheme and host; see "Behind a reverse proxy" |
+| `OPS_COOKIE_SECURE` | `auto` | the session cookie's `Secure` flag: `auto` (when reached over HTTPS), `on` or `off` |
+| `OPS_ALLOWED_ORIGINS` | – | extra dashboard addresses allowed to make changes, comma-separated, such as `https://ops.example.internal` |
 | `OPS_SECRET_KEY_FILE` | `/data/widget-secrets.key` | key that encrypts widget credentials |
 | `OPS_NTFY_URL` | – | your ntfy server, for alerts |
 | `OPS_NTFY_TOPIC` | – | ntfy topic to post alerts to |

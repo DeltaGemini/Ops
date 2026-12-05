@@ -96,8 +96,8 @@ export function App() {
     }
   }
 
-  async function logout() {
-    await api.logout().catch(() => undefined);
+  async function logout(everywhere = false) {
+    await (everywhere ? api.logoutAll() : api.logout()).catch(() => undefined);
     setData(null);
     setStatus("login");
   }

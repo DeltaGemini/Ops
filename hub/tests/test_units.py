@@ -125,6 +125,44 @@ def test_session_renewal():
     assert s.renewal("garbage") is None
 
 
+def test_sessions_can_be_ended(tmp_path):
+    password = {"value": "first"}
+    store = tmp_path / "sessions.json"
+    s = Sessions(b"k" * 32, store=store, password=lambda: password["value"])
+    a, b = s.issue(now=0), s.issue(now=0)
+    assert s.valid(a, now=1) and s.valid(b, now=1)
+    assert s.end(a, now=1) and not s.valid(a, now=1) and s.valid(b, now=1)
+    assert not s.end(a, now=2)  # already ended
+    # Remembered across restarts.
+    again = Sessions(b"k" * 32, store=store, password=lambda: password["value"])
+    assert not again.valid(a, now=2) and again.valid(b, now=2)
+    # Sign out everywhere.
+    again.end_all()
+    assert not again.valid(b, now=2)
+    c = again.issue(now=3)
+    assert Sessions(b"k" * 32, store=store, password=lambda: password["value"]).valid(c, now=4)
+    # A new admin password ends every session.
+    password["value"] = "second"
+    assert not again.valid(c, now=4) and again.valid(again.issue(now=5), now=6)
+
+
+def test_renewal_gives_old_token_a_minute(tmp_path):
+    day = 86400
+    s = Sessions(b"k" * 32, store=tmp_path / "s.json")
+    token = s.issue(now=0)
+    fresh, _ = s.renewal(token, now=2 * day)
+    assert s.valid(token, now=2 * day + 30) and not s.valid(token, now=2 * day + 61)
+    assert s.valid(fresh, now=2 * day + 61)
+
+
+def test_a_damaged_session_file_ends_every_session(tmp_path):
+    store = tmp_path / "s.json"
+    s = Sessions(b"k" * 32, store=store)
+    token = s.issue()
+    store.write_text("{not json")
+    assert not Sessions(b"k" * 32, store=store).valid(token)
+
+
 def test_throttle():
     t = LoginThrottle(max_failures=2, lockout=10)
     t.failed("a", now=0)

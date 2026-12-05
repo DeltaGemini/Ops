@@ -284,6 +284,9 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
     0600), created on first start unless `OPS_SECRET_KEY_FILE` names a file
     you provide.
   - `session.key`: random key that signs login sessions (mode 0600).
+  - `sessions.json`: the session generation and the IDs of sessions ended
+    by Log out, until they would have expired (mode 0600). No passwords or
+    cookies. Kept per hub; a standby doesn't copy it.
   - `command-signing.key`: Ed25519 key that signs commands to executors
     (mode 0600). `ops-hub signing-key` prints its public half for the
     executors' config. Each hub has its own; a standby never sends

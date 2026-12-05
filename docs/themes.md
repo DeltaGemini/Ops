@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Custom themes
 
-Ops ships with four themes: Light, Dark, Console (an original sci-fi look)
-and Jefferies (amber section bars, a column of section buttons and cut
-corners). You can add your own as JSON files in a folder the hub reads:
+Ops ships with four themes: Light, Dark, Jefferies (amber section bars, a
+column of section buttons and cut corners) and Occupation (colour blocks
+with black seams and segmented meters), both original sci-fi looks. You can add your own as JSON files in a folder the hub reads:
 
 ```yaml
     environment:

@@ -49,6 +49,9 @@ every past commit too.
 - No franchise trademarks or copyrighted material from any film or TV series:
   no franchise names, official logos, sounds or fonts in themes or anywhere
   else. The built-in sci-fi theme is original work using open-licensed fonts.
+- The theme name "Jefferies" is accepted. It is a common surname used as a
+  plain word, not a trademark, logo or copied artwork; the owner reviewed it
+  and decided to keep it. Don't rename it or flag it again.
 
 ## 4. Permissions are documented
 

@@ -12,6 +12,9 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
+
+from . import guard
 
 ROLES = ("primary", "standby")
 
@@ -70,6 +73,13 @@ class Settings:
     tailscale_client_id: str | None = None
     tailscale_secret_file: Path | None = None
     tailscale_tailnet: str = "-"
+    # Reverse proxies believed about the client's address, scheme and host.
+    trusted_proxies: tuple[Any, ...] = ()
+    # The session cookie's Secure flag: "auto" (when the dashboard is
+    # reached over HTTPS), "on" or "off".
+    cookie_secure: str = "auto"
+    # Extra origins allowed to make changes (e.g. https://ops.example.internal).
+    allowed_origins: tuple[str, ...] = ()
 
     @property
     def secret_key_path(self) -> Path:
@@ -134,7 +144,22 @@ class Settings:
             if not re.fullmatch(r"[A-Za-z0-9.:-]{1,253}", n):
                 raise ConfigError(f"OPS_WEB_TLS_NAMES: {n!r} isn't a host name or address")
 
+        try:
+            proxies = guard.parse_networks(env.get("OPS_TRUSTED_PROXIES", ""))
+        except ValueError as exc:
+            raise ConfigError(f"OPS_TRUSTED_PROXIES: {exc}") from None
+        cookie_secure = env.get("OPS_COOKIE_SECURE", "auto").strip().lower() or "auto"
+        if cookie_secure not in ("auto", "on", "off"):
+            raise ConfigError(f"OPS_COOKIE_SECURE must be auto, on or off; got {cookie_secure!r}")
+        origins = tuple(o.strip().rstrip("/") for o in env.get("OPS_ALLOWED_ORIGINS", "").split(",") if o.strip())
+        for o in origins:
+            if not re.fullmatch(r"https?://[A-Za-z0-9.\[\]:-]{1,260}", o):
+                raise ConfigError(f"OPS_ALLOWED_ORIGINS: {o!r} isn't an origin like https://ops.example.internal")
+
         return cls(
+            trusted_proxies=proxies,
+            cookie_secure=cookie_secure,
+            allowed_origins=origins,
             role=role,
             hub_name=env.get("OPS_HUB_NAME", "hub").strip() or "hub",
             web_listen=_listen(env.get("OPS_HUB_LISTEN", "0.0.0.0:8080"), "OPS_HUB_LISTEN"),

@@ -87,6 +87,7 @@ export const api = {
   hub: () => request<HubInfo>("GET", "/hub"),
   login: (password: string, remember = true) => request<{ ok: boolean }>("POST", "/auth/login", { password, remember }),
   logout: () => request<{ ok: boolean }>("POST", "/auth/logout"),
+  logoutAll: () => request<{ ok: boolean }>("POST", "/auth/logout-all"),
   dashboard: () => request<Dashboard>("GET", "/dashboard"),
   actions: () => request<ActionsResponse>("GET", "/actions"),
   saveAction: (a: ActionInput) => request<OpsAction>("PUT", "/actions", a),
