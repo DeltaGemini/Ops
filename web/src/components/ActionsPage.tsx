@@ -56,7 +56,7 @@ export function ActionsPage({ data }: Props) {
   return (
     <main className="page actions-page">
       <div className="group-head">
-        <h1 className="group-title">Actions</h1>
+        <h1 className="group-title" tabIndex={-1}>Actions</h1>
         {writable && (
           <button className="button" onClick={() => setEditing("new")}>
             Add Wake-on-LAN action

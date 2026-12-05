@@ -43,6 +43,19 @@ export function App() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
+  // Each page has its own title, and moving to another page moves the
+  // keyboard and screen reader focus to its heading.
+  const firstView = useRef(true);
+  useEffect(() => {
+    const label = { dashboard: "Dashboard", alerts: "Alerts", updates: "Updates", history: "History", actions: "Actions" }[view];
+    document.title = status === "login" ? "Log in · Ops" : `${label} · ${hub?.name ? `${hub.name} · ` : ""}Ops`;
+    if (firstView.current) {
+      firstView.current = false;
+      return;
+    }
+    requestAnimationFrame(() => document.querySelector<HTMLElement>("main h1")?.focus({ preventScroll: true }));
+  }, [view, status, hub?.name]);
+
   function go(next: View) {
     window.location.hash = next === "dashboard" ? "" : `#/${next}`;
     setView(next);

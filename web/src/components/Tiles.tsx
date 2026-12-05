@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { ago, bytes, duration, number } from "../format";
 import { containerHealth, type Health, type Item } from "../layout";
 import { diskName, sensorName } from "../names";
@@ -20,6 +20,7 @@ import { AppIcon } from "./AppIcon";
 import { ContainerControls, ControlNote } from "./ContainerControls";
 import { ShieldIcon, UpdatesIcon } from "./Icons";
 import { NodeChart } from "./NodeChart";
+import { useNarrow } from "../narrow";
 
 /** What the Updates widget shows; provided by the dashboard. */
 export const UpdatesData = createContext<{
@@ -138,7 +139,7 @@ interface TileProps {
 
 export function Tile({ item, title, size, url, icon, hidden, editing, tools, className = "", writable = false }: TileProps) {
   const stale = (item.kind === "node" || item.kind === "container") && !item.node.online;
-  const classes = ["tile", `size-${size}`, item.kind === "link" && "link-tile", stale && "stale", hidden && "is-hidden", editing && "is-editing", className]
+  const classes = ["tile", `size-${size}`, `tile-${item.kind}`, item.kind === "link" && "link-tile", stale && "stale", hidden && "is-hidden", editing && "is-editing", className]
     .filter(Boolean)
     .join(" ");
   const body =
@@ -586,7 +587,23 @@ function NodeBody({
           {!outages.open && last && last.ended_at && ` · last ${ago(last.ended_at)}, ${duration(last.ended_at - last.started_at)}`}
         </p>
       )}
-      {size !== "s" && !editing && m && <NodeChart node={node} writable={writable} />}
+      {size !== "s" && !editing && m && <ChartSlot node={node} writable={writable} />}
+    </>
+  );
+}
+
+/** The node's history chart. On a phone it waits behind a button, so the
+ * dashboard stays short and the history isn't fetched until wanted. */
+function ChartSlot({ node, writable }: { node: NodeView; writable: boolean }) {
+  const narrow = useNarrow();
+  const [open, setOpen] = useState(false);
+  if (!narrow) return <NodeChart node={node} writable={writable} />;
+  return (
+    <>
+      <button className="button chart-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {open ? "Hide chart" : "Show chart"}
+      </button>
+      {open && <NodeChart node={node} writable={writable} />}
     </>
   );
 }
