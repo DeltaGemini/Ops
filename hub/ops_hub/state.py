@@ -52,11 +52,12 @@ class HubState:
     def create(cls, settings: Settings, db: Database | None = None) -> "HubState":
         db = db or Database(settings.db_path)
         secret = load_or_create_secret(settings.data_dir / "session.key")
+        password = AdminPassword(settings.admin_password_file)
         state = cls(
             settings=settings,
             db=db,
-            sessions=Sessions(secret),
-            password=AdminPassword(settings.admin_password_file),
+            sessions=Sessions(secret, store=settings.data_dir / "sessions.json", password=password.current),
+            password=password,
             notifier=Notifier(settings.ntfy_url, settings.ntfy_topic, settings.ntfy_token_file),
             # An explicitly configured key file must exist; the default one is
             # created on first start.

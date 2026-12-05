@@ -26,6 +26,10 @@ NO_TELEMETRY = {
     "auto_configure": False,
 }
 
+# The largest request body the web app reads, except where a route allows more.
+WEB_BODY_LIMIT = 1024 * 1024
+
+
 def security_headers_for(icon_cdn: str | None) -> dict[str, str]:
     """The icon CDN, when set, is the only outside origin the page may load
     from: images, and the icon indexes the icon picker searches."""
@@ -68,6 +72,14 @@ def create_web_app(state: HubState) -> FastAPI:
             for k, v in headers.items():
                 response.headers.setdefault(k, v)
         return response
+
+    from . import background
+    from .guard import Guard
+
+    app.add_middleware(Guard, limit=WEB_BODY_LIMIT, settings=state.settings, check_origin=True, limits={
+        "/api/v1/auth/login": 4 * 1024,
+        "/api/v1/background": background.MAX_BYTES + 64 * 1024,
+    })
 
     web_dir: Path | None = state.settings.web_dir
     if web_dir and (web_dir / "index.html").is_file():

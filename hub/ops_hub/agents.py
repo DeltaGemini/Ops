@@ -30,6 +30,7 @@ AgentMessage = TypeAdapter(
     Annotated[Union[Hello, Snapshot, Heartbeat, Metrics, LiveMetrics, OutageReport, ExecResult, HostReportMessage], Field(discriminator="type")]
 )
 
+AGENT_BODY_LIMIT = 2 * 1024 * 1024 + 64 * 1024  # a scan result is the largest
 MAX_MESSAGES_PER_MINUTE = 200  # live readings add up to 60 a minute
 
 
@@ -65,6 +66,13 @@ def create_agent_app(state: HubState) -> FastAPI:
         openapi_url=None,
         telemetry=NO_TELEMETRY,
     )
+
+    from .guard import Guard
+
+    # Bodies are read only after the key is checked, but a size limit
+    # before anything is read keeps a stranger from filling memory.
+    app.add_middleware(Guard, limit=AGENT_BODY_LIMIT, settings=state.settings,
+                       limits={COPY_PATH: MAX_SETUP + 64 * 1024})
 
     @app.websocket("/agent/v1/connect")
     async def connect(ws: WebSocket) -> None:

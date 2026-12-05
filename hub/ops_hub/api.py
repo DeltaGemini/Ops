@@ -40,6 +40,7 @@ from .models import (
 )
 from . import audit, background, control
 from .policies import auto_note, get_policies, policy_for, set_policy
+from . import guard
 from .security import SESSION_COOKIE
 from .stacks import modes as stack_modes
 from .stacks import project_of, set_together, together
@@ -102,7 +103,8 @@ def require_writable(state: HubState = Depends(get_state)) -> None:
 
 
 def _client(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    state: HubState = request.app.state.hub
+    return guard.client_address(request.scope, state.settings.trusted_proxies)
 
 
 router = APIRouter(prefix="/api/v1")
@@ -151,19 +153,34 @@ def set_session_cookie(response: Response, request: Request, token: str, max_age
     bookmark page, another dashboard), so you stay signed in. Changes are
     still safe from other sites: every change is a POST, PUT, PATCH or
     DELETE with a JSON body, which Lax never sends cross-site."""
+    settings = request.app.state.hub.settings
+    secure = {"on": True, "off": False}.get(settings.cookie_secure,
+                                            guard.scheme(request.scope, settings.trusted_proxies) == "https")
     response.set_cookie(
         SESSION_COOKIE,
         token,
         max_age=max_age,
         httponly=True,
         samesite="lax",
-        secure=request.url.scheme == "https",
+        secure=secure,
         path="/",
     )
 
 
 @router.post("/auth/logout", tags=["auth"])
-def logout(response: Response) -> dict[str, bool]:
+def logout(request: Request, response: Response, state: HubState = Depends(get_state)) -> dict[str, bool]:
+    """Sign this browser out. The session is ended on the hub too, so a
+    copy of the cookie stops working."""
+    state.sessions.end(request.cookies.get(SESSION_COOKIE))
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    return {"ok": True}
+
+
+@router.post("/auth/logout-all", tags=["auth"], dependencies=[Depends(require_admin)])
+def logout_all(response: Response, state: HubState = Depends(get_state)) -> dict[str, bool]:
+    """Sign out everywhere: every browser signed in to this hub, this one
+    included, has to sign in again."""
+    state.sessions.end_all()
     response.delete_cookie(SESSION_COOKIE, path="/")
     return {"ok": True}
 

@@ -21,7 +21,7 @@ interface Props {
   onActions?: () => void;
   actionsOpen?: boolean;
   onHome: () => void;
-  onLogout?: () => void;
+  onLogout?: (everywhere?: boolean) => void;
   /** The tile search, shown between the buttons and Log out. */
   search?: { query: string; onQuery: (q: string) => void };
   /** Opens the background image settings. */
@@ -218,12 +218,57 @@ export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, on
           />
         </div>
       )}
-      {onLogout && (
-        <button className="icon-button" aria-label="Log out" title="Log out" onClick={onLogout}>
-          <LogoutIcon />
-        </button>
-      )}
+      {onLogout && <LogoutMenu onLogout={onLogout} />}
     </header>
+  );
+}
+
+/** Log out of this browser, or everywhere (every browser signed in to this hub). */
+function LogoutMenu({ onLogout }: { onLogout: (everywhere?: boolean) => void }) {
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !anchor.current?.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
+  return (
+    <div className="menu-anchor" ref={anchor}>
+      <button
+        className="icon-button"
+        aria-label="Log out"
+        title="Log out"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <LogoutIcon />
+      </button>
+      {open && (
+        <div className="menu" role="menu">
+          <button className="menu-item" role="menuitem" onClick={() => onLogout(false)}>
+            Log out
+          </button>
+          <button
+            className="menu-item"
+            role="menuitem"
+            title="Every browser and phone signed in to this hub has to sign in again"
+            onClick={() => onLogout(true)}
+          >
+            Log out everywhere
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
