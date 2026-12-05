@@ -129,8 +129,10 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   `self_update` (only for Ops's own `ops-agent` and `ops-hub` containers),
   `start_container`, `stop_container` and `restart_container` (only when
   the config sets `"container_control": true`; refused otherwise),
-  `host_report` (read-only, names no container) and `wake` (one
-  Wake-on-LAN packet, names no container). Anything else is refused.
+  `host_report` (read-only, names no container), `wake` (one
+  Wake-on-LAN packet, names no container), and `shutdown` and `reboot` of
+  the node (only when the config sets `"power_control": true`; refused
+  otherwise; name no container). Anything else is refused.
   There is no shell passthrough and no general Docker API.
 - **`self_update`** (same signature checks as every command; audited)
   updates one of Ops's own containers (image named `ops-agent` or
@@ -156,6 +158,19 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   (images named `ops-agent` or `ops-hub`): nothing could start them again
   from Ops. A stopped container stays stopped until someone starts it,
   unless its restart policy is `always`.
+- **`shutdown`, `reboot`** (off unless `power_control` is true in the
+  executor's config; same signature checks as every command; audited)
+  answer first, then about 5 seconds later run `systemctl poweroff` or
+  `systemctl reboot`, with fixed arguments and nothing from the request.
+  They are refused while an update, rollback or container action runs on
+  the node, and no update starts once one is accepted. If systemd refuses,
+  that is written to the audit log as a second entry. They are sent from a
+  node's tile or by a named action (see Hub), only by the hub in control,
+  and are recorded with the action runs.
+- **Backend `none`:** an executor on a node with no containers to update
+  (a desktop without Docker, say) can be set to `"backend": "none"`. It
+  then refuses every container command and only answers `host_report`,
+  `wake`, and `shutdown` and `reboot` when power control is on.
 - **`wake`** (only when someone runs a Wake-on-LAN action; same signature
   checks as every command; audited, with the MAC address) sends one UDP
   datagram, the 102-byte magic packet, to the action's broadcast address on
@@ -276,8 +291,10 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
     last tried, which compose stacks update one container at a time, which role the hub acts in and any takeover (who, when,
     term, when the last takeover copy arrived), the last 200 update and rollback jobs (steps, results, image IDs and
     up to 8 KB of output per step), named actions (for Wake-on-LAN: the
-    machine's MAC address, the broadcast address and which nodes send it)
-    and their last 50 runs. On a
+    machine's MAC address, the broadcast address and which nodes send it;
+    for shutdown and reboot: the node) and their last 50 runs, which also
+    record shutdowns and reboots sent from a node's tile (who, when, which
+    node, the result). On a
     standby, the setup part (see below) is replaced by the primary's copy;
     live data and history are its own, from what agents report to it.
   - `widget-secrets.key`: the key that encrypts widget credentials (mode

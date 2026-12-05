@@ -7,16 +7,26 @@ export function actionStatus(a: OpsAction, now = Date.now() / 1000): string {
   const last = a.last_run;
   const lastText = last
     ? last.status === "done"
-      ? `Last sent ${ago(last.at, now)} by ${last.node}.`
+      ? a.kind === "wake"
+        ? `Last sent ${ago(last.at, now)} by ${last.node}.`
+        : `Last sent ${ago(last.at, now)}.`
       : `Last try ${ago(last.at, now)} failed: ${last.error ?? "unknown error"}.`
     : "Never run.";
   return a.available ? lastText : `Can't run now: ${a.why_not ?? "no sender is online"}. ${lastText}`;
 }
 
 export function runText(r: ActionRun): string {
-  return r.status === "done"
-    ? `${r.name}: wake-up packet sent by ${r.node}. The machine should start within a minute.`
-    : `${r.name} failed: ${r.error ?? "unknown error"}`;
+  if (r.status !== "done") return `${r.name} failed: ${r.error ?? "unknown error"}`;
+  if (r.kind === "shutdown") return `${r.name}: ${r.node} is shutting down${r.note ? ` (${r.note})` : ""}.`;
+  if (r.kind === "reboot") return `${r.name}: ${r.node} is rebooting${r.note ? ` (${r.note})` : ""}. It should be back within a few minutes.`;
+  return `${r.name}: wake-up packet sent by ${r.node}. The machine should start within a minute.`;
+}
+
+/** What an action does, in a line. */
+export function actionSummary(a: OpsAction): string {
+  if (a.kind === "shutdown") return `Shuts down ${a.node} through its executor.`;
+  if (a.kind === "reboot") return `Reboots ${a.node} through its executor.`;
+  return `Wakes ${a.mac} through ${a.broadcast}, sent by ${(a.senders ?? []).join(", then ")}.`;
 }
 
 /** Normalise what the user typed into aa:bb:cc:dd:ee:ff, or null. */

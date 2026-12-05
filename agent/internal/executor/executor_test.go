@@ -474,6 +474,7 @@ func TestLoadConfig(t *testing.T) {
 		`{"node":"node-a","hub_keys":{}}`,
 		`{"node":"node-a","hub_keys":{"a":"bm90IGEga2V5"}}`,
 		`{"node":"node-a","backend":"k8s","hub_keys":{"hub-a":"` + base64.StdEncoding.EncodeToString(hub.pub) + `"}}`,
+		`{"node":"node-a","backend":"none","compose_roots":["/srv"],"hub_keys":{"hub-a":"` + base64.StdEncoding.EncodeToString(hub.pub) + `"}}`,
 	} {
 		os.WriteFile(p, []byte(bad), 0o644)
 		if _, _, err := LoadConfig(p); err == nil {
@@ -759,5 +760,90 @@ func TestSelfUpdateUnchangedAndRefused(t *testing.T) {
 	fb.target.ImageRef = "example/app:latest"
 	if res := ex.Handle(context.Background(), seal(hub, payload(hub, CmdSelfUpdate, "ops-agent"))); res.Status != "refused" {
 		t.Fatalf("not an Ops image: %+v", res)
+	}
+}
+
+func TestPowerIsOptInAnswersFirstAndIsAudited(t *testing.T) {
+	hub := newHub(t, "hub-a")
+	ex, fb, auditPath := setup(t, hub)
+	var asked []string
+	var mu sync.Mutex
+	ex.Power = func(cmd string) error { mu.Lock(); asked = append(asked, cmd); mu.Unlock(); return nil }
+	ex.PowerWait = time.Millisecond
+
+	res := ex.Handle(context.Background(), seal(hub, payload(hub, CmdReboot, "")))
+	if res.Status != "refused" || !strings.Contains(res.Error, "power_control") {
+		t.Fatalf("power without power_control: %+v", res)
+	}
+	ex.PowerControl = true
+	res = ex.Handle(context.Background(), seal(hub, payload(hub, CmdReboot, "web")))
+	if res.Status != "refused" || !strings.Contains(res.Error, "no container") {
+		t.Fatalf("power with a container: %+v", res)
+	}
+
+	res = ex.Handle(context.Background(), seal(hub, payload(hub, CmdReboot, "")))
+	if res.Status != "done" || !strings.Contains(res.Note, "rebooting in") {
+		t.Fatalf("%+v", res)
+	}
+	// A second one, and any update, waits for the reboot.
+	if r := ex.Handle(context.Background(), seal(hub, payload(hub, CmdShutdown, ""))); r.Status != "refused" || !strings.Contains(r.Error, "already") {
+		t.Fatalf("second power command: %+v", r)
+	}
+	ex.WaitPower()
+	mu.Lock()
+	if len(asked) != 1 || asked[0] != CmdReboot {
+		t.Fatalf("asked the system for %v", asked)
+	}
+	mu.Unlock()
+	if len(fb.calls) != 0 {
+		t.Fatalf("power touched the deploy backend: %v", fb.calls)
+	}
+	b, _ := os.ReadFile(auditPath)
+	if !strings.Contains(string(b), `"command":"reboot","status":"done"`) || !strings.Contains(string(b), `"command":"reboot","status":"refused"`) {
+		t.Fatalf("audit log: %s", b)
+	}
+}
+
+func TestPowerFailureIsAuditedAndUnlocks(t *testing.T) {
+	hub := newHub(t, "hub-a")
+	ex, _, auditPath := setup(t, hub)
+	ex.PowerControl, ex.PowerWait = true, time.Millisecond
+	ex.Power = func(string) error { return errors.New("Access denied") }
+	if r := ex.Handle(context.Background(), seal(hub, payload(hub, CmdShutdown, ""))); r.Status != "done" {
+		t.Fatalf("%+v", r)
+	}
+	ex.WaitPower()
+	b, _ := os.ReadFile(auditPath)
+	if !strings.Contains(string(b), `"command":"shutdown","status":"failed"`) {
+		t.Fatalf("audit log: %s", b)
+	}
+	ex.Power = func(string) error { return nil }
+	if r := ex.Handle(context.Background(), seal(hub, payload(hub, CmdShutdown, ""))); r.Status != "done" {
+		t.Fatalf("after a failed shutdown: %+v", r)
+	}
+	ex.WaitPower()
+}
+
+func TestPowerWaitsForAnUpdate(t *testing.T) {
+	hub := newHub(t, "hub-a")
+	ex, _, _ := setup(t, hub)
+	ex.PowerControl, ex.PowerWait = true, time.Millisecond
+	ex.Power = func(string) error { t.Error("powered off during an update"); return nil }
+	ex.run.Lock() // an update is running
+	r := ex.Handle(context.Background(), seal(hub, payload(hub, CmdShutdown, "")))
+	ex.run.Unlock()
+	if r.Status != "refused" || !strings.Contains(r.Error, "update is running") {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestNoneBackendRefusesContainers(t *testing.T) {
+	var b Backend = None{}
+	if _, err := b.Resolve(context.Background(), "web"); err == nil {
+		t.Fatal("none backend resolved a container")
+	}
+	cfg := &Config{Backend: "none"}
+	if NewBackend(cfg, nil).Name() != "none" {
+		t.Fatal("backend none not chosen")
 	}
 }

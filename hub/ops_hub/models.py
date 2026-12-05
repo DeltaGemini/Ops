@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any, Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from .icons import REF_PATTERN as ICON_REF_PATTERN
 
@@ -414,24 +414,28 @@ class RollbackBody(Strict):
 
 
 class ActionBody(Strict):
-    """A named action. Only Wake-on-LAN for now. Without id a new action is
-    made; with one, that action is replaced."""
+    """A named action: Wake-on-LAN (wake), or shutting down or rebooting a
+    node (shutdown, reboot). Without id a new action is made; with one,
+    that action is replaced."""
 
     id: Annotated[str, StringConstraints(pattern=r"^[a-z0-9-]{1,40}$")] | None = None
     name: Annotated[str, StringConstraints(min_length=1, max_length=60, strip_whitespace=True)]
-    kind: Literal["wake"] = "wake"
+    kind: Literal["wake", "shutdown", "reboot"] = "wake"
     icon: Annotated[str, StringConstraints(max_length=120)] | None = None
-    mac: Annotated[str, StringConstraints(max_length=17)]
+    # wake: the machine to wake, and the nodes whose executor may send it,
+    # tried in this order.
+    mac: Annotated[str, StringConstraints(max_length=17)] | None = None
     broadcast: Annotated[str, StringConstraints(max_length=15)] = "255.255.255.255"
-    # Nodes whose executor may send it, tried in this order.
-    senders: Annotated[list[Label], Field(min_length=1, max_length=8)]
+    senders: Annotated[list[Label], Field(max_length=8)] = []
+    # shutdown and reboot: the node to power off or restart.
+    node: Label | None = None
 
     @field_validator("mac")
     @classmethod
-    def _mac(cls, v: str) -> str:
+    def _mac(cls, v: str | None) -> str | None:
         from .actions import parse_mac
 
-        return parse_mac(v)
+        return None if v is None else parse_mac(v)
 
     @field_validator("broadcast")
     @classmethod
@@ -439,6 +443,23 @@ class ActionBody(Strict):
         from .actions import check_broadcast
 
         return check_broadcast(v)
+
+    @model_validator(mode="after")
+    def _shape(self) -> "ActionBody":
+        if self.kind == "wake":
+            if not self.mac or not self.senders:
+                raise ValueError("a wake action needs a MAC address and at least one sender")
+            self.node = None
+        else:
+            if not self.node:
+                raise ValueError(f"a {self.kind} action needs the node to {self.kind}")
+            self.mac, self.senders = None, []
+        return self
+
+
+class PowerBody(Strict):
+    action: Literal["shutdown", "reboot"]
+    confirm: bool = False
 
 
 class TokenBody(Strict):

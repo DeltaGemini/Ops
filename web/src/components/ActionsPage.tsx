@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useCallback, useEffect, useState } from "react";
-import { actionStatus, normaliseMac, runText } from "../actions";
+import { actionStatus, actionSummary, normaliseMac, runText } from "../actions";
 import { api, ApiError } from "../api";
 import { ago } from "../format";
-import type { ActionsResponse, Dashboard, OpsAction } from "../types";
+import type { ActionKind, ActionsResponse, Dashboard, OpsAction } from "../types";
 import { DevicesPanel } from "./DevicesPanel";
-import { PowerIcon } from "./Icons";
+import { PowerIcon, RestartIcon } from "./Icons";
 import { Modal } from "./Modal";
 
 interface Props {
@@ -56,10 +56,12 @@ export function ActionsPage({ data }: Props) {
   return (
     <main className="page actions-page">
       <div className="group-head">
-        <h1 className="group-title" tabIndex={-1}>Actions</h1>
+        <h1 className="group-title" tabIndex={-1}>
+          Actions
+        </h1>
         {writable && (
           <button className="button" onClick={() => setEditing("new")}>
-            Add Wake-on-LAN action
+            Add action
           </button>
         )}
       </div>
@@ -81,20 +83,19 @@ export function ActionsPage({ data }: Props) {
       {res && res.actions.length === 0 && (
         <p className="panel muted">
           No actions yet. A Wake-on-LAN action starts a machine on your network: a node's executor sends the wake-up
-          packet, because the hub's container can't reach the network's broadcast address.
+          packet, because the hub's container can't reach the network's broadcast address. Shut down and reboot actions
+          go to a node's own executor, which refuses them unless its config turns power control on.
         </p>
       )}
       <div className="actions-grid">
         {res?.actions.map((a) => (
           <section key={a.id} className="panel action-card" data-available={a.available}>
             <div className="action-head">
-              <PowerIcon />
+              {a.kind === "reboot" ? <RestartIcon /> : <PowerIcon />}
               <h2>{a.name}</h2>
             </div>
             <p className="muted small">{actionStatus(a)}</p>
-            <p className="muted small">
-              Wakes {a.mac} through {a.broadcast}, sent by {a.senders.join(", then ")}.
-            </p>
+            <p className="muted small">{actionSummary(a)}</p>
             <div className="form-actions">
               <button className="button primary" disabled={!a.available || busy !== null} onClick={() => run(a)}>
                 {busy === a.id ? "Sending…" : "Run"}
@@ -114,7 +115,9 @@ export function ActionsPage({ data }: Props) {
           <ul className="action-runs">
             {res.runs.map((r) => (
               <li key={`${r.action}-${r.at}`} data-status={r.status}>
-                <span>{ago(r.at)}</span> {r.name}: {r.status === "done" ? `sent by ${r.node}` : r.error} ({r.by})
+                <span>{ago(r.at)}</span> {r.name}:{" "}
+                {r.status !== "done" ? r.error : r.kind && r.kind !== "wake" ? (r.note ?? "sent") : `sent by ${r.node}`}{" "}
+                ({r.by})
               </li>
             ))}
           </ul>
@@ -147,6 +150,8 @@ function ActionDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const [kind, setKind] = useState<ActionKind>(action?.kind ?? "wake");
+  const [node, setNode] = useState(action?.node ?? nodes[0] ?? "");
   const [name, setName] = useState(action?.name ?? "");
   const [mac, setMac] = useState(action?.mac ?? "");
   const [broadcast, setBroadcast] = useState(action?.broadcast ?? "255.255.255.255");
@@ -160,12 +165,19 @@ function ActionDialog({
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    const m = normaliseMac(mac);
-    if (!m) return setError("The MAC address should look like aa:bb:cc:dd:ee:ff.");
-    if (senders.length === 0) return setError("Choose at least one node to send it.");
+    let body;
+    if (kind === "wake") {
+      const m = normaliseMac(mac);
+      if (!m) return setError("The MAC address should look like aa:bb:cc:dd:ee:ff.");
+      if (senders.length === 0) return setError("Choose at least one node to send it.");
+      body = { id: action?.id, name: name.trim(), kind, mac: m, broadcast: broadcast.trim(), senders };
+    } else {
+      if (!node) return setError("Choose the node.");
+      body = { id: action?.id, name: name.trim(), kind, node };
+    }
     setBusy(true);
     try {
-      await api.saveAction({ id: action?.id, name: name.trim(), mac: m, broadcast: broadcast.trim(), senders });
+      await api.saveAction(body);
       onSaved();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Couldn't save.");
@@ -186,32 +198,77 @@ function ActionDialog({
   }
 
   return (
-    <Modal title={action ? `Edit ${action.name}` : "Add Wake-on-LAN action"} onClose={onClose}>
+    <Modal title={action ? `Edit ${action.name}` : "Add action"} onClose={onClose}>
       <form className="form" onSubmit={save} autoComplete="off">
         <label>
+          Kind
+          <select value={kind} onChange={(e) => setKind(e.target.value as ActionKind)}>
+            <option value="wake">Wake-on-LAN</option>
+            <option value="reboot">Reboot a node</option>
+            <option value="shutdown">Shut down a node</option>
+          </select>
+        </label>
+        <label>
           Name
-          <input required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Wake desktop" />
+          <input
+            required
+            maxLength={60}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={
+              kind === "wake" ? "Wake desktop" : `${kind === "reboot" ? "Reboot" : "Shut down"} ${node || "node-a"}`
+            }
+          />
         </label>
-        <label>
-          MAC address of the machine to wake
-          <input required spellCheck={false} value={mac} onChange={(e) => setMac(e.target.value)} placeholder="aa:bb:cc:dd:ee:ff" />
-          <small>On Linux: ip link. The machine needs Wake-on-LAN switched on in its firmware and network settings.</small>
-        </label>
-        <label>
-          Broadcast address
-          <input required spellCheck={false} value={broadcast} onChange={(e) => setBroadcast(e.target.value)} />
-          <small>255.255.255.255 works on most networks; or your network's broadcast address, such as 192.0.2.255.</small>
-        </label>
-        <fieldset>
-          <legend>Sent by (in this order; the first node whose executor is online sends it)</legend>
-          {nodes.map((n) => (
-            <label key={n} className="check">
-              <input type="checkbox" checked={senders.includes(n)} onChange={() => toggle(n)} />
-              {n}
-              {senders.includes(n) && <small> ({senders.indexOf(n) + 1})</small>}
+        {kind !== "wake" ? (
+          <label>
+            Node
+            <select value={node} onChange={(e) => setNode(e.target.value)}>
+              {nodes.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+            <small>
+              Sent to that node's executor, which refuses it unless its config sets <code>"power_control": true</code>.
+              Device tokens with the actions scope can run it too.
+            </small>
+          </label>
+        ) : (
+          <>
+            <label>
+              MAC address of the machine to wake
+              <input
+                required
+                spellCheck={false}
+                value={mac}
+                onChange={(e) => setMac(e.target.value)}
+                placeholder="aa:bb:cc:dd:ee:ff"
+              />
+              <small>
+                On Linux: ip link. The machine needs Wake-on-LAN switched on in its firmware and network settings.
+              </small>
             </label>
-          ))}
-        </fieldset>
+            <label>
+              Broadcast address
+              <input required spellCheck={false} value={broadcast} onChange={(e) => setBroadcast(e.target.value)} />
+              <small>
+                255.255.255.255 works on most networks; or your network's broadcast address, such as 192.0.2.255.
+              </small>
+            </label>
+            <fieldset>
+              <legend>Sent by (in this order; the first node whose executor is online sends it)</legend>
+              {nodes.map((n) => (
+                <label key={n} className="check">
+                  <input type="checkbox" checked={senders.includes(n)} onChange={() => toggle(n)} />
+                  {n}
+                  {senders.includes(n) && <small> ({senders.indexOf(n) + 1})</small>}
+                </label>
+              ))}
+            </fieldset>
+          </>
+        )}
         {error && (
           <p className="error-text" role="alert">
             {error}

@@ -5,15 +5,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from .. import metrics as history
 from ..dashboard import build_alerts, build_dashboard, build_nodes, hub_info
 from ..models import (
     NodePatch,
+    PowerBody,
 )
 from ..state import HubState
-from .deps import get_state, require_admin, require_writable
+from .deps import Caller, get_caller, get_state, require_admin, require_writable
 
 router = APIRouter()
 
@@ -141,3 +142,23 @@ async def test_alert(state: HubState = Depends(get_state)) -> dict[str, bool]:
     if not ok:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "ntfy did not accept the message. Check the hub's log.")
     return {"ok": True}
+
+
+@router.post(
+    "/nodes/{name}/power",
+    tags=["nodes"],
+    dependencies=[Depends(require_admin), Depends(require_writable)],
+)
+async def power_node(name: str, body: PowerBody, request: Request, state: HubState = Depends(get_state),
+                     caller: Caller = Depends(get_caller)) -> dict[str, Any]:
+    """Shut a node down or reboot it through its executor, which refuses
+    unless its config turns power control on. The answer comes before the
+    node goes down; the run is recorded with the action runs."""
+    from .. import actions
+
+    if not body.confirm:
+        raise HTTPException(422, f"Confirm the {body.action} first.")
+    try:
+        return await actions.power(state, name, body.action, who=caller.label(request))
+    except actions.ActionError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None

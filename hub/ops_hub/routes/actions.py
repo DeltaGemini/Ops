@@ -35,7 +35,7 @@ def put_action(body: ActionBody, state: HubState = Depends(get_state)) -> dict[s
     from .. import actions
 
     known = {n.name for n in state.db.list_nodes()}
-    unknown = [n for n in body.senders if n not in known]
+    unknown = [n for n in [*body.senders, *([body.node] if body.node else [])] if n not in known]
     if unknown:
         raise HTTPException(422, f"Unknown node: {', '.join(unknown)}")
     try:

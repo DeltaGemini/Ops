@@ -7,7 +7,8 @@
 // socket that only root and the agent's group can open. It accepts only
 // preview, pull_image, redeploy_stack and rollback, each for one container,
 // start_container, stop_container and restart_container when the config
-// turns them on, the read-only host_report and wake (one Wake-on-LAN packet), each signed by a hub whose public key is in
+// turns them on, the read-only host_report, wake (one Wake-on-LAN packet),
+// and shutdown and reboot when the config turns them on, each signed by a hub whose public key is in
 // its config, and it writes every command and result to a local audit log.
 //
 //	ops-executor                  run (as the systemd service does)
@@ -93,6 +94,7 @@ func main() {
 		Backend:          executor.NewBackend(cfg, executor.ExecRunner{}),
 		Host:             &hostreport.Reader{Run: hostreport.ExecRunner{}, Root: "/", Source: "executor", AsRoot: true},
 		ContainerControl: cfg.ContainerControl,
+		PowerControl:     cfg.PowerControl,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -117,6 +119,11 @@ func check(path string) int {
 	} else {
 		fmt.Println("container control: off")
 	}
+	if cfg.PowerControl {
+		fmt.Println("power control: on (shut down and reboot from the dashboard)")
+	} else {
+		fmt.Println("power control: off")
+	}
 	if cfg.Backend == "omv" && len(cfg.ComposeRoots) > 0 {
 		fmt.Printf("compose fallback: on (containers OpenMediaVault doesn't manage, under %s)\n", strings.Join(cfg.ComposeRoots, ", "))
 	}
@@ -124,11 +131,19 @@ func check(path string) int {
 	r := executor.ExecRunner{}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	for _, t := range [][]string{
+	tools := [][]string{
 		{"docker", "version", "--format", "{{.Server.Version}}"},
 		{"omv-compose-run", "--help"},
 		{"omv-rpc", "-u", "admin", "Compose", "getFileList", `{"start":0,"limit":-1}`},
-	} {
+	}
+	if cfg.Backend == "none" {
+		tools = nil
+		fmt.Println("backend: none (no containers; host report, wake, and power when turned on)")
+	}
+	if cfg.PowerControl {
+		tools = append(tools, []string{"systemctl", "--version"})
+	}
+	for _, t := range tools {
 		out, errb, err := r.Run(ctx, t[0], t[1:]...)
 		if err != nil {
 			ok = false
