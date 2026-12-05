@@ -62,7 +62,7 @@ event (the same body as `/summary`) at once and whenever something changes
 
 `GET /api/v1/actions` lists the named actions, each with `id`, `name`,
 `kind` (`wake`, `shutdown` or `reboot`), `available` and `why_not`, and for
-`shutdown` and `reboot` the `node`. `POST /api/v1/actions/{id}/run` runs one
+`shutdown` and `reboot` the `node` (for `wake`, the node it wakes, or null). `POST /api/v1/actions/{id}/run` runs one
 and answers with the result (`status` `done`, `failed` or `refused`, which
 node sent it, the executor's `note` such as "rebooting in 5 seconds", and the
 error if any). A shutdown or reboot that can't be sent at all (the node is

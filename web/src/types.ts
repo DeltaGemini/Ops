@@ -394,6 +394,8 @@ export interface NodeView {
   agent_version: string | null;
   /** The node has an executor, so containers can be changed from Ops. */
   executor?: boolean;
+  /** The wake action that names this node, so its tile can offer Wake. */
+  wake?: NodeWake | null;
   host: HostInfo | null;
   docker: DockerInfo | null;
   containers: Container[];
@@ -547,6 +549,14 @@ export interface SecuritySummary {
 }
 
 export type PowerAction = "shutdown" | "reboot";
+
+export interface NodeWake {
+  action: string;
+  name: string;
+  /** A sender's executor is online, so the wake-up packet can be sent now. */
+  available: boolean;
+  why_not: string | null;
+}
 export type ActionKind = "wake" | PowerAction;
 
 export interface ActionRun {
@@ -573,8 +583,8 @@ export interface OpsAction {
   broadcast?: string;
   /** wake: nodes whose executor may send it, tried in this order. */
   senders?: string[];
-  /** shutdown and reboot: the node. */
-  node?: string;
+  /** shutdown and reboot: the node. wake: the node it wakes, if any. */
+  node?: string | null;
   available: boolean;
   why_not: string | null;
   last_run: ActionRun | null;

@@ -43,7 +43,7 @@ writing files by hand.
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.26
+    image: ghcr.io/OWNER/ops-hub:0.27
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -171,7 +171,7 @@ services:
       - "127.0.0.1:2375:2375"   # reachable from this host only
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.26
+    image: ghcr.io/OWNER/ops-agent:0.27
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
@@ -437,7 +437,7 @@ way (same owner and mode).
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.26
+    image: ghcr.io/OWNER/ops-hub:0.27
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -691,9 +691,11 @@ answers, then about 5 seconds later runs `systemctl reboot` or
 `systemctl poweroff`. It refuses while an update runs on the node. The
 result shows on the tile and with the runs on the Actions page, and ntfy
 says so if configured. A node that is shut down stays off until its power
-button, or a Wake-on-LAN action if the machine supports it, starts it
-again; a single-board computer usually can't be woken over the network.
-If an Ops hub runs on the node, use the other hub while it is down.
+button, or Wake-on-LAN if the machine supports it, starts it again; a
+single-board computer usually can't be woken over the network. If a
+Wake-on-LAN action names the node as the one it wakes (see "Wake-on-LAN"),
+the same menu offers **Wake** while the node is off. If an Ops hub runs on
+the node, use the other hub while it is down.
 
 You can also make a named action for it (**Actions → Add action → Reboot
 a node** or **Shut down a node**), which companion apps with the actions
@@ -855,7 +857,7 @@ services:
       - ops-scanner:/scanner
 
   ops-worker:
-    image: ghcr.io/OWNER/ops-worker:0.26
+    image: ghcr.io/OWNER/ops-worker:0.27
     container_name: ops-worker
     restart: unless-stopped
     depends_on:
@@ -1092,7 +1094,10 @@ executor is online sends it. Only the hub in control runs actions.
 2. In Ops: **Actions → Add action → Wake-on-LAN**. Give it a name, the MAC
    address, the broadcast address (`255.255.255.255` works on most
    networks; your network's own broadcast address, such as `192.0.2.255`,
-   also works) and the nodes that may send it.
+   also works) and the nodes that may send it. If the machine is one of
+   your nodes, choose it under **Node it wakes**: its tile then offers
+   **Wake** in its menu (⋮) while it is off, next to Reboot and Shut down
+   while it is on.
 3. Press **Run**. The result, and every earlier run, shows on the page.
 
 The executor only sends to `255.255.255.255` or a private address, never to

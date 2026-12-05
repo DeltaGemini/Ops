@@ -11,6 +11,8 @@ The other kinds shut a node down or reboot it: the signed, audited
 `shutdown` and `reboot` commands, sent to that node's own executor, which
 refuses them unless its config turns power control on. The same commands
 can be sent from a node's tile (`power`); both are recorded with the runs.
+A wake action may name the node it wakes, so that node's tile offers Wake
+next to them (`wake_for`).
 
 Actions are a setting, so a standby has them after a takeover. Only the
 hub in control runs them, like every other command.
@@ -94,7 +96,7 @@ def put_action(db: Any, body: dict[str, Any], now: float | None = None) -> dict[
         action["node"] = body["node"]
     else:
         action.update({"mac": body["mac"], "broadcast": body.get("broadcast") or "255.255.255.255",
-                       "senders": list(dict.fromkeys(body["senders"]))})
+                       "senders": list(dict.fromkeys(body["senders"])), "node": body.get("node") or None})
     items = [action if a["id"] == action["id"] else a for a in items] if old else items + [action]
     db.set_setting(SETTING, items)
     return action
@@ -126,9 +128,8 @@ def public(action: dict[str, Any], state: Any, full: bool = True) -> dict[str, A
     sender = available_sender(state, action)
     out = {"id": action["id"], "name": action["name"], "kind": action["kind"], "icon": action.get("icon"),
            "available": sender is not None, "why_not": None if sender else why_not(state, action)}
-    if action["kind"] in POWER_KINDS:
-        out["node"] = action.get("node")  # companion apps may show which node
-    elif full:
+    out["node"] = action.get("node")  # companion apps may show which node
+    if action["kind"] not in POWER_KINDS and full:
         out.update({"mac": action["mac"], "broadcast": action["broadcast"], "senders": action["senders"]})
     last = next((r for r in runs(state.db) if r.get("action") == action["id"]), None)
     out["last_run"] = last
@@ -155,7 +156,9 @@ def why_not(state: Any, action: dict[str, Any]) -> str:
     reasons = [r for r in reasons if r]
     if reasons and all(r == reasons[0] for r in reasons) and "hub" in reasons[0]:
         return reasons[0]  # read-only hub: the same reason for every sender
-    return "; ".join(reasons) or "No sender set"
+    # The bus words its reasons for updates; only the first part fits here.
+    short = [r.split(";")[0].split(", so ")[0] for r in reasons]
+    return "; ".join(short) or "No sender set"
 
 
 class ActionError(Exception):
@@ -173,7 +176,7 @@ async def run(state: Any, action_id: str, who: str) -> dict[str, Any]:
         raise ActionError(why_not(state, action))
     if action["kind"] in POWER_KINDS:
         return await power(state, action.get("node") or "", action["kind"], who, action=action)
-    entry: dict[str, Any] = {"action": action_id, "name": action["name"], "at": time.time(), "by": who,
+    entry: dict[str, Any] = {"action": action_id, "name": action["name"], "kind": "wake", "at": time.time(), "by": who,
                              "node": None, "status": "failed", "error": None}
     tried: list[str] = []
     for node in action["senders"]:
@@ -195,6 +198,32 @@ async def run(state: Any, action_id: str, who: str) -> dict[str, Any]:
         entry["error"] = "; ".join(tried) or why_not(state, action)
     _record(state.db, entry)
     return entry
+
+
+def wake_action(db: Any, node: str) -> dict[str, Any] | None:
+    """The first wake action that names this node as the one it wakes."""
+    return next((a for a in list_actions(db) if a.get("kind") == "wake" and a.get("node") == node), None)
+
+
+def wake_for(state: Any, node: str, actions: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
+    """What a node's tile needs to offer Wake: the action, and whether a
+    sender can send it now. None when no wake action names the node."""
+    items = list_actions(state.db) if actions is None else actions
+    action = next((a for a in items if a.get("kind") == "wake" and a.get("node") == node), None)
+    if action is None:
+        return None
+    sender = available_sender(state, action)
+    return {"action": action["id"], "name": action["name"], "available": sender is not None,
+            "why_not": None if sender else why_not(state, action)}
+
+
+async def wake_node(state: Any, node: str, who: str) -> dict[str, Any]:
+    """Wake a node with the wake action that names it."""
+    action = wake_action(state.db, node)
+    if action is None:
+        raise ActionError(f"No Wake-on-LAN action wakes {node}. Add one on the Actions page "
+                          f"and choose {node} as the node it wakes.")
+    return await run(state, action["id"], who)
 
 
 def power_why_not(state: Any, node: str) -> str | None:
