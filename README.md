@@ -50,8 +50,8 @@ them back when you ask, and checks the whole setup for security problems.
 - **Companion API.** Device tokens, a compact status summary and a live
   event stream for phone apps and scripts
   ([`docs/companion-api.md`](docs/companion-api.md)).
-- **Themes.** Light, Dark, and the original sci-fi themes Jefferies and
-  Occupation, plus your own ([`docs/themes.md`](docs/themes.md)). Optional
+- **Themes.** Light, Dark, and the original sci-fi themes Jefferies,
+  Occupation and Collective, plus your own ([`docs/themes.md`](docs/themes.md)). Optional
   background image.
 
 Ops never sends telemetry and contacts nothing you haven't configured.
@@ -230,7 +230,7 @@ sudo chown 10001:10001 /srv/ops-secrets/admin_password /srv/ops-secrets/widget_s
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.27
+    image: ghcr.io/OWNER/ops-hub:0.28
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -304,7 +304,7 @@ services:
       - "127.0.0.1:2375:2375"   # reachable from this machine only
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.27
+    image: ghcr.io/OWNER/ops-agent:0.28
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
@@ -472,7 +472,7 @@ run the same image as a standby:
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.27
+    image: ghcr.io/OWNER/ops-hub:0.28
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -529,7 +529,7 @@ services:
       - ops-scanner:/scanner
 
   ops-worker:
-    image: ghcr.io/OWNER/ops-worker:0.27
+    image: ghcr.io/OWNER/ops-worker:0.28
     container_name: ops-worker
     restart: unless-stopped
     depends_on:

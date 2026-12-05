@@ -9,7 +9,7 @@ A custom theme is a JSON file such as `my-theme.json`:
 
 Token names are the design-token CSS variables without the `--ops-` prefix.
 `base` is the built-in theme it builds on: light, dark (the default),
-jefferies or occupation. See docs/themes.md for the tokens a theme can set.
+jefferies, occupation or collective. See docs/themes.md for the tokens a theme can set.
 """
 
 from __future__ import annotations
@@ -33,6 +33,10 @@ BUILTIN = [
     # 0.11.1.
     {"id": "occupation", "label": "Occupation", "builtin": True,
      "swatches": ["#000000", "#3ef2df", "#b8606f", "#f2e23c"]},
+    # Original theme of glowing nodes: neon-green rings and glows, thin gold
+    # crosshair lines, capsule shapes, beaded meters.
+    {"id": "collective", "label": "Collective", "builtin": True,
+     "swatches": ["#010402", "#8cff3c", "#e8c33a", "#3fdc6a"]},
 ]
 # Old built-in ids a custom theme may still name as its base.
 _OLD_BASES = {"console": "jefferies"}

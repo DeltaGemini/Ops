@@ -1,9 +1,10 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Custom themes
 
-Ops ships with four themes: Light, Dark, Jefferies (amber section bars, a
-column of section buttons and cut corners) and Occupation (colour blocks
-with black seams and segmented meters), both original sci-fi looks. You can add your own as JSON files in a folder the hub reads:
+Ops ships with five themes: Light, Dark, Jefferies (amber section bars, a
+column of section buttons and cut corners), Occupation (colour blocks
+with black seams and segmented meters) and Collective (glowing green
+nodes, gold lines and beaded meters), all three original sci-fi looks. You can add your own as JSON files in a folder the hub reads:
 
 ```yaml
     environment:
@@ -41,7 +42,9 @@ theme files aren't copied between hubs (the choice of theme is).
   `jefferies` (a condensed font, uppercase titles and rounded colour-blocked
   frames) or `occupation` (the same font; aqua and dusty-rose colour
   blocks with black seams, angular tiles, segmented meters and chevron
-  section bars). Your tokens override the base's. Themes written for 0.11 with the base
+  section bars) or `collective` (system fonts; neon-green rings and glows,
+  thin gold lines, capsule shapes and beaded meters). Your tokens override
+  the base's. Themes written for 0.11 with the base
   `console` get `jefferies`.
 - `swatches`: up to five colours shown in the menu.
 - `tokens`: design tokens, by their CSS variable name without `--ops-`.

@@ -479,3 +479,120 @@
   --ops-section-nav-item-height: 2.5rem;
   --ops-section-nav-text: #000000;
 }
+
+/*
+ * Collective: an original theme of glowing nodes on a dark field. Near-black
+ * green ground, neon-green glows and rings, thin gold crosshair lines, round
+ * capsule shapes, meters drawn as rows of beads, and a section head that is
+ * a gold conduit ending in a node. System fonts only.
+ */
+:root[data-theme="collective"] {
+  color-scheme: dark;
+  --ops-font-display: var(--ops-font-mono);
+  --ops-display-transform: lowercase;
+  --ops-display-weight: 600;
+  --ops-display-spacing: 0.12em;
+
+  --ops-color-bg: #010402;
+  --ops-color-surface: #04100a;
+  --ops-color-surface-2: #0a1d10;
+  --ops-color-header: #000000;
+  --ops-color-text: #dcffd2;
+  --ops-color-text-muted: #94c486;
+  --ops-color-border: #1b4a22;
+  --ops-color-accent: #8cff3c;
+  --ops-color-accent-contrast: #031200;
+  --ops-color-focus: rgba(140, 255, 60, 0.5);
+  --ops-color-healthy: #5ef06a;
+  --ops-color-healthy-bg: rgba(94, 240, 106, 0.14);
+  --ops-color-warning: #ffb627;
+  --ops-color-warning-bg: rgba(255, 182, 39, 0.16);
+  --ops-color-critical: #ff5a4a;
+  --ops-color-critical-bg: rgba(255, 90, 74, 0.2);
+  --ops-color-stopped: #8aa889;
+  --ops-color-stopped-bg: rgba(138, 168, 137, 0.14);
+  --ops-color-offline: #6f8a70;
+  --ops-color-group-frame: #e8c33a;
+  --ops-color-section-1: #8cff3c;
+  --ops-color-section-2: #e8c33a;
+  --ops-color-section-3: #3fdc6a;
+  --ops-color-section-4: #cfff6a;
+  --ops-color-section-5: #2fae4a;
+  --ops-color-section-6: #f2dc7a;
+  --ops-color-section-7: #a6ff9e;
+  --ops-color-section-8: #d4a62a;
+  --ops-color-cat-media: #cfff6a;
+  --ops-color-cat-arr: #e8c33a;
+  --ops-color-cat-downloads: #3fdc6a;
+  --ops-color-cat-network: #8cff3c;
+  --ops-color-cat-monitoring: #a6ff9e;
+  --ops-color-cat-admin: #94c486;
+  --ops-color-cat-apps: #f2dc7a;
+  --ops-color-cat-home: #ff8a5a;
+  --ops-color-cat-other: #94c486;
+  /* A soft green glow instead of a drop shadow. */
+  --ops-shadow: 0 0 14px rgba(140, 255, 60, 0.12), inset 0 0 22px rgba(140, 255, 60, 0.04);
+  --ops-color-chart-temp: #8cff3c;
+  --ops-color-chart-fan-1: #e8c33a;
+  --ops-color-chart-fan-2: #3fdc6a;
+  --ops-color-chart-fan-3: #cfff6a;
+  --ops-color-chart-fan-4: #ff8a5a;
+  --ops-color-chart-grid: #10301a;
+  --ops-color-bar-track: #123a1b;
+
+  /* Round shapes: capsule buttons and titles, soft tiles. */
+  --ops-radius-sm: 999px;
+  --ops-radius-md: 18px;
+  --ops-radius-lg: 22px;
+  --ops-tile-radius: 18px;
+  --ops-control-radius: 999px;
+  --ops-code-radius: 10px;
+  --ops-chart-radius: 12px;
+  --ops-dialog-radius-narrow: 18px;
+  --ops-border-width: 1px;
+
+  /* Each tile: a glowing node of concentric rings in the lower right, a
+     faint glow in the upper left, and a thin gold line along the top that
+     stops short of the corners. */
+  --ops-tile-bg:
+    radial-gradient(circle at calc(100% - 26px) calc(100% - 26px), #c8ff9a 0 3px, rgba(140, 255, 60, 0.55) 4px, transparent 9px, transparent 13px, rgba(140, 255, 60, 0.35) 14px 15px, transparent 16px, transparent 22px, rgba(140, 255, 60, 0.16) 23px 24px, transparent 25px),
+    radial-gradient(ellipse at 0 0, rgba(140, 255, 60, 0.1), transparent 55%),
+    #04100a;
+  --ops-tile-band: linear-gradient(90deg, transparent 0 22px, #e8c33a 22px calc(100% - 22px), transparent calc(100% - 22px));
+  --ops-tile-band-height: 2px;
+
+  /* Stats in rounded pods; meters as rows of beads. */
+  --ops-stat-bg: #0a2412;
+  --ops-stat-radius: 14px;
+  --ops-stat-value-color: #a8ff6a;
+  --ops-bar-height: 0.6rem;
+  --ops-bar-radius: 999px;
+  --ops-bar-mask: radial-gradient(circle closest-side, #000 92%, transparent) 0 50% / 0.75rem 100% repeat-x;
+
+  /* Header: a gold line that fades out at both ends. */
+  --ops-header-band: linear-gradient(90deg, transparent, #e8c33a 12%, #e8c33a 88%, transparent);
+  --ops-header-band-height: 2px;
+
+  /* Sections: a thin line down the left, a capsule title, and a conduit in
+     the section colour running from the title to a node at the far end. */
+  --ops-group-radius: 0;
+  --ops-group-frame-top: 0;
+  --ops-group-frame-left: 2px;
+  --ops-group-padding: 0 0 0 var(--ops-space-4);
+  --ops-group-title-section: 100%;
+  --ops-group-title-grow: 0 1 auto;
+  --ops-group-title-color: #031200;
+  --ops-group-title-radius: 999px;
+  --ops-group-title-padding: var(--ops-space-1) var(--ops-space-4);
+  --ops-group-head-mask:
+    radial-gradient(circle closest-side, #000 0 45%, transparent 50% 70%, #000 75% 90%, transparent 95%) right center / 1.4rem 1.4rem no-repeat,
+    linear-gradient(#000, #000) left center / calc(100% - 1.2rem) 2px no-repeat;
+  --ops-group-head-pattern-opacity: 0.85;
+  --ops-group-head-link-bg: var(--ops-color-bg);
+  --ops-section-nav: block;
+  --ops-section-nav-width: 10.5rem;
+  --ops-section-nav-gap: var(--ops-space-4);
+  --ops-section-nav-radius: 999px;
+  --ops-section-nav-item-height: 2.25rem;
+  --ops-section-nav-text: #031200;
+}
