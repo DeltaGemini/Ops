@@ -295,8 +295,11 @@ function ExportVulns({ onError }: { onError: (message: string) => void }) {
 
 function SeverityBar({ s }: { s: SecuritySummary }) {
   const total = s.open || 1;
+  const levels = (Object.keys(SEVERITY_NAMES) as Finding["severity"][]).filter((k) => s.by_severity[k]);
+  const legend = levels.map((k) => `${s.by_severity[k]} ${SEVERITY_NAMES[k].toLowerCase()}`).join(", ");
   return (
-    <div className="severity-bar" role="img" aria-label={`Open findings by severity`}>
+    <>
+    <div className="severity-bar" role="img" aria-label={`Open findings: ${legend}`}>
       {(Object.keys(SEVERITY_NAMES) as Finding["severity"][]).map((k) =>
         s.by_severity[k] ? (
           <span
@@ -310,6 +313,14 @@ function SeverityBar({ s }: { s: SecuritySummary }) {
         ) : null,
       )}
     </div>
+    <p className="severity-legend" aria-hidden="true">
+      {levels.map((k) => (
+        <span key={k} data-severity={k}>
+          <span className="legend-dot" /> {s.by_severity[k]} {SEVERITY_NAMES[k].toLowerCase()}
+        </span>
+      ))}
+    </p>
+    </>
   );
 }
 
@@ -333,10 +344,20 @@ function FindingsSection({ data }: { data: Dashboard }) {
       .catch(() => setError("Could not load the security findings."));
   }, [data.generated_at]);
 
+  // After Accept, an Undo stays on screen for a while, since accepting
+  // takes a finding out of the alerts.
+  const [undo, setUndo] = useState<Finding | null>(null);
+  useEffect(() => {
+    if (!undo) return;
+    const t = window.setTimeout(() => setUndo(null), 15000);
+    return () => window.clearTimeout(t);
+  }, [undo]);
+
   async function accept(f: Finding) {
     setError(null);
     try {
       await api.acceptFinding(f.id, !f.accepted);
+      setUndo(f.accepted ? null : f);
       setResult(await api.findings());
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not save that.");
@@ -358,6 +379,14 @@ function FindingsSection({ data }: { data: Dashboard }) {
       </div>
       <div className="panel">
         {result && result.summary.open > 0 && <SeverityBar s={result.summary} />}
+        {undo && (
+          <p className="undo-note" role="status">
+            Accepted: {undo.title}. It no longer counts in alerts.{" "}
+            <button className="link-button" onClick={() => accept({ ...undo, accepted: true })}>
+              Undo
+            </button>
+          </p>
+        )}
         <p className="muted small">
           Ops checks each running container's settings as its agent reports them (privileges, mounts, capabilities,
           published ports, user, limits), its image for known vulnerabilities, which ports of each node answer

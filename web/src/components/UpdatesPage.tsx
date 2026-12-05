@@ -48,12 +48,18 @@ function detail(u: UpdateItem): string {
   return text;
 }
 
+/** "6 hours", "hour", "90 min": how often checks run. */
+export function interval(seconds: number): string {
+  if (seconds % 3600 === 0) return seconds === 3600 ? "hour" : `${seconds / 3600} hours`;
+  return duration(seconds);
+}
+
 function scheduleText(r: UpdatesResponse, standby: boolean): string {
   const s = r.summary;
   if (standby) return "This standby hub shows the primary hub's results and never contacts registries itself.";
   if (s.interval === 0) return "Scheduled checks are off; checks run only when you press Check now.";
   if (!s.interval) return "";
-  const every = `Checks every ${duration(s.interval)}`;
+  const every = `Checks every ${interval(s.interval)}`;
   return s.next_at ? `${every}; next ${clock(s.next_at)}.` : `${every}.`;
 }
 
@@ -474,13 +480,16 @@ export function UpdatesPage({ data }: Props) {
                 or changed until you tick containers, review the preview and confirm, unless a container's policy says
                 otherwise. Add the label <code>ops.updates=off</code> to a container to skip it.
               </p>
-              <p className="muted small">
-                Policies: <strong>Manual</strong> (the default) only lists updates. <strong>Auto: patch</strong> updates
-                by itself when the container's tag names a version (such as 10.11) and that tag has a new image.{" "}
-                <strong>Auto: all</strong> also follows tags such as <code>latest</code>. Automatic updates run on the
-                primary hub after each check, only when a rollback copy can be kept, and appear in the history. They
-                never change a container's tag: moving to a newer tag is done in your deploy backend.
-              </p>
+              <details className="muted small policy-help">
+                <summary>Policies: Manual only lists updates; Auto ones update by themselves. How policies work</summary>
+                <p>
+                  <strong>Manual</strong> (the default) only lists updates. <strong>Auto: patch</strong> updates by
+                  itself when the container's tag names a version (such as 10.11) and that tag has a new image.{" "}
+                  <strong>Auto: all</strong> also follows tags such as <code>latest</code>. Automatic updates run on the
+                  primary hub after each check, only when a rollback copy can be kept, and appear in the history. They
+                  never change a container's tag: moving to a newer tag is done in your deploy backend.
+                </p>
+              </details>
               {canUpdate && selected.size === 0 && (
                 <p className="small">Tick containers below to update them from Ops.</p>
               )}
@@ -759,6 +768,8 @@ function RunningJobs({
 }) {
   const running = jobs.filter((j) => j.status === "running");
   const last = jobs.find((j) => j.status !== "running");
+  // Nothing has ever run: the History page says the same, so say nothing here.
+  if (!running.length && !last) return null;
   return (
     <section className="group">
       <div className="group-head">
@@ -771,9 +782,7 @@ function RunningJobs({
         <JobList jobs={running} canUpdate={canUpdate} onRollback={onRollback} />
       ) : (
         <p className="muted small">
-          {last
-            ? "Nothing running. Past updates, rollbacks and container actions are on the History page."
-            : "Nothing has run yet."}
+          Nothing running. Past updates, rollbacks and container actions are on the History page.
         </p>
       )}
     </section>
