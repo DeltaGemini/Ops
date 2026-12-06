@@ -43,7 +43,7 @@ writing files by hand.
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.28
+    image: ghcr.io/OWNER/ops-hub:0.29
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -143,6 +143,26 @@ the hub as well, so a copied cookie stops working. **Log out everywhere**
 ends every session on this hub. Changing the admin password file does the
 same. Sessions are per hub: sign out on each hub you use.
 
+### Install on a phone
+
+The dashboard is an installable web app. In Chrome (or another Chromium
+browser) on Android, open the dashboard and choose **Install app** or **Add
+to Home screen**; on iOS, Safari's **Share → Add to Home Screen**. It then
+opens full screen with its own icon, the status bar takes the theme's
+header colour, and long-pressing the icon offers Updates, Alerts and
+Actions.
+
+Browsers install it as a full app only from a secure origin: HTTPS with a
+certificate the phone trusts, such as one from `tailscale cert` (above).
+Over plain HTTP, or with a self-signed certificate, you get a shortcut that
+opens in a browser tab instead. Each hub is its own app (its own address);
+install the primary's, and the standby's too if you want it at hand while
+the primary is down.
+
+Notifications come from ntfy (section 6): subscribe to your topic in the
+ntfy app. Ops itself sends no push notifications and the installed app
+does no background work.
+
 ## 3. The agent (nodes with Docker)
 
 Save the node's key, readable by the agent's uid (65532):
@@ -171,7 +191,7 @@ services:
       - "127.0.0.1:2375:2375"   # reachable from this host only
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.28
+    image: ghcr.io/OWNER/ops-agent:0.29
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
@@ -437,7 +457,7 @@ way (same owner and mode).
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.28
+    image: ghcr.io/OWNER/ops-hub:0.29
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -857,7 +877,7 @@ services:
       - ops-scanner:/scanner
 
   ops-worker:
-    image: ghcr.io/OWNER/ops-worker:0.28
+    image: ghcr.io/OWNER/ops-worker:0.29
     container_name: ops-worker
     restart: unless-stopped
     depends_on:

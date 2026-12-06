@@ -12,12 +12,20 @@ export function applyTheme(themeId: string, themes: Theme[]): void {
   const theme = themes.find((t) => t.id === themeId);
   if (!theme || theme.builtin) {
     root.dataset.theme = theme ? theme.id : themeId === "light" ? "light" : "dark";
-    return;
+  } else {
+    root.dataset.theme = theme.base ?? "dark";
+    for (const [token, value] of Object.entries(theme.tokens ?? {})) {
+      const name = `--ops-${token}`;
+      root.style.setProperty(name, value);
+      applied.add(name);
+    }
   }
-  root.dataset.theme = theme.base ?? "dark";
-  for (const [token, value] of Object.entries(theme.tokens ?? {})) {
-    const name = `--ops-${token}`;
-    root.style.setProperty(name, value);
-    applied.add(name);
-  }
+  syncThemeColour();
+}
+
+/** The phone's status bar (installed app or browser) takes the header's colour. */
+function syncThemeColour(): void {
+  const colour = getComputedStyle(document.documentElement).getPropertyValue("--ops-color-header").trim();
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (meta && colour) meta.content = colour;
 }
