@@ -230,7 +230,7 @@ sudo chown 10001:10001 /srv/ops-secrets/admin_password /srv/ops-secrets/widget_s
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.28
+    image: ghcr.io/OWNER/ops-hub:0.29
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -304,7 +304,7 @@ services:
       - "127.0.0.1:2375:2375"   # reachable from this machine only
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.28
+    image: ghcr.io/OWNER/ops-agent:0.29
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
@@ -472,7 +472,7 @@ run the same image as a standby:
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.28
+    image: ghcr.io/OWNER/ops-hub:0.29
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -529,7 +529,7 @@ services:
       - ops-scanner:/scanner
 
   ops-worker:
-    image: ghcr.io/OWNER/ops-worker:0.28
+    image: ghcr.io/OWNER/ops-worker:0.29
     container_name: ops-worker
     restart: unless-stopped
     depends_on:
@@ -580,6 +580,17 @@ or over a VPN such as Tailscale; otherwise set `OPS_WEB_TLS` on the hub:
 
 Behind a reverse proxy, set `OPS_TRUSTED_PROXIES` to the proxy's address.
 See "HTTPS for the dashboard" in the deploy guide.
+
+### On your phone
+
+The dashboard can be installed as an app: open it in Chrome or another
+Chromium browser on Android (or Safari on iOS) and choose **Install app** or
+**Add to Home screen**. It opens full screen with its own icon, and long-
+pressing the icon offers Updates, Alerts and Actions. Browsers only install
+it as a full app over HTTPS with a certificate they trust (see HTTPS above,
+for example `tailscale cert`); over plain HTTP you get a home-screen
+shortcut that opens in the browser. For notifications, subscribe to your
+ntfy topic in the ntfy app.
 
 ### More
 

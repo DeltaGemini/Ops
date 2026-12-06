@@ -1,0 +1,22 @@
+{
+  "name": "Ops",
+  "short_name": "Ops",
+  "description": "Homelab dashboard, updates and security audit",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#11151c",
+  "theme_color": "#161b23",
+  "icons": [
+    { "src": "/icons/ops-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/ops-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/ops-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Updates", "url": "/#/updates" },
+    { "name": "Alerts", "url": "/#/alerts" },
+    { "name": "Actions", "url": "/#/actions" }
+  ]
+}
