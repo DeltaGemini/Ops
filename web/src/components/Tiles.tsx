@@ -157,12 +157,11 @@ export function Tile({ item, title, size, url, icon, hidden, editing, tools, cla
       <LinkBody link={item.link} title={title} icon={icon} />
     );
   // The link covers the whole tile (a "stretched" link), so buttons on the
-  // tile stay real buttons rather than sitting inside a link.
+  // tile stay real buttons rather than sitting inside a link. It opens in the
+  // same tab; middle-click or Ctrl-click opens a new one, as for any link.
   return (
     <div className={`${classes}${url && !editing ? " has-link" : ""}`}>
-      {url && !editing && (
-        <a className="tile-cover" href={url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${title}`} />
-      )}
+      {url && !editing && <a className="tile-cover" href={url} rel="noreferrer" aria-label={`Open ${title}`} />}
       {tools && <div className="tile-row">{tools}</div>}
       {body}
     </div>
