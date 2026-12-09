@@ -158,6 +158,18 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   (images named `ops-agent` or `ops-hub`): nothing could start them again
   from Ops. A stopped container stays stopped until someone starts it,
   unless its restart policy is `always`.
+- **Containers sharing a network** (`network_mode: service:X` or
+  `container:X`, such as clients behind a VPN container): when
+  `redeploy_stack` or `rollback` recreates a container, the executor first
+  lists the containers whose network mode is `container:<its id>` (`docker
+  container ls --all --quiet --no-trunc`, then `docker container inspect
+  --format ...`), and afterwards recreates each of them from its unchanged
+  definition (`up -d --no-deps --force-recreate` for that one service,
+  through the deploy backend that manages it), so they join the new
+  container's network. After `start_container` or `restart_container` it
+  restarts them (`docker container restart`). Only containers the deploy
+  backend manages are touched; the others are named in the result so you
+  can recreate them yourself. The preview of the `up` step names them.
 - **`shutdown`, `reboot`** (off unless `power_control` is true in the
   executor's config; same signature checks as every command; audited)
   answer first, then about 5 seconds later run `systemctl poweroff` or
@@ -200,8 +212,9 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   as the highest seen. Refusals are answered and logged.
 - **Deploy backend calls (OpenMediaVault):** `omv-rpc -u admin Compose
   getFileList` (to confirm the stack is one of OpenMediaVault's),
-  `Compose doServiceCommand` with the fixed commands `pull` and `up -d` for
-  that one service, `Exec getOutput` / `Exec isRunning` to follow the
+  `Compose doServiceCommand` with the fixed commands `pull`, `up -d` and,
+  for containers sharing a recreated container's network, `up -d --no-deps
+  --force-recreate` for that one service, `Exec getOutput` / `Exec isRunning` to follow the
   background job, and `omv-compose-run --dry-run` for previews.
   OpenMediaVault doesn't restrict which compose command is sent, so the
   executor builds these values itself and never takes them from a request.
@@ -209,7 +222,9 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   The executor never writes compose files.
 - **Deploy backend calls (plain Docker Compose, `"backend": "compose"`):**
   `docker compose --project-name P --project-directory D --file F…
-  [--env-file E…] pull -- SERVICE` and `… up -d -- SERVICE`, plus the same
+  [--env-file E…] pull -- SERVICE` and `… up -d -- SERVICE` (`… up -d
+  --no-deps --force-recreate -- SERVICE` for containers sharing a recreated
+  container's network), plus the same
   with `--dry-run` for previews. P, D, F, E and SERVICE come from the labels
   Docker Compose put on the container, and are accepted only when every
   folder and file lies under one of `compose_roots` in the executor's
@@ -227,8 +242,10 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   such containers are refused as before. Each container goes through the
   backend that recognised it.
 - **Docker CLI calls:** `docker container inspect` (the container's compose
-  labels and image), `docker container start|stop|restart` (container
-  control only, see above), `docker image inspect` (image IDs), and `docker image
+  labels and image, and the network mode of each container), `docker
+  container ls --all --quiet` (container IDs, to find containers sharing a
+  network), `docker container start|stop|restart` (container control only,
+  see above), `docker image inspect` (image IDs), and `docker image
   tag`: before an update replaces an image, the old one is tagged
   `ops-rollback/<container>:previous` so it isn't pruned; a rollback tags it
   back to the container's image reference and redeploys. These copies use

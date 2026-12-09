@@ -172,3 +172,30 @@ def test_stack_mode_api(state, admin):
     assert r.status_code == 200
     assert state.db.get_setting("stack_modes") == {"node-a/photos": "separate"}
     assert admin.put("/api/v1/updates/stack", json={"node": "node-a", "project": "nope", "together": True}).status_code == 404
+
+
+def test_containers_sharing_the_network_are_checked_with_it(state, monkeypatch):
+    """A VPN container's clients are recreated by the executor and count as
+    part of its update: if one doesn't come back, the update failed."""
+    _fast(monkeypatch)
+    _node(state)
+    follower = {"followers": ["other"], "note": "Also recreated other, which shares photos-ml's network."}
+    agent = Agent(state, {("redeploy_stack", "photos-ml"): follower})
+    state.connections["node-a"] = agent
+    job = asyncio.run(_run(state, keys=["container:node-a/photos-ml"]))
+    (ml,) = job["items"]
+    redeploy = next(s for s in ml["steps"] if s["command"] == "redeploy_stack")
+    assert redeploy["followers"] == ["other"] and "Also recreated other" in redeploy["note"]
+    assert ml["status"] == "done"
+
+    # The same, with the client not running afterwards: the update failed.
+    snap = state.db.list_nodes()[0].snapshot
+    for c in snap["containers"]:
+        if c["name"] == "other":
+            c["state"], c["status"] = "exited", "Exited (128) 1 second ago"
+    state.db.set_snapshot("node-a", snap)
+    agent.sent.clear()
+    job = asyncio.run(_run(state, keys=["container:node-a/photos-ml"]))
+    (ml,) = job["items"]
+    health = next(s for s in ml["steps"] if s["command"] == "health")
+    assert ml["status"] == "unhealthy" and "other is exited" in health["error"]

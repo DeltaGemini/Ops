@@ -75,6 +75,23 @@ type fakeBackend struct {
 	resolve error
 	gone    bool   // the container's image no longer exists
 	badID   string // a container running this image never becomes healthy
+	// followers share the container's network; failFollow makes recreating
+	// one of them fail.
+	followers  []string
+	failFollow string
+}
+
+func (f *fakeBackend) Followers(_ context.Context, c string) ([]string, error) {
+	f.log("followers " + c)
+	return f.followers, nil
+}
+
+func (f *fakeBackend) Recreate(_ context.Context, t Target) (string, error) {
+	f.log("recreate " + t.Container)
+	if t.Container == f.failFollow {
+		return "", fmt.Errorf("compose failed")
+	}
+	return "recreated " + t.Container, nil
 }
 
 func (f *fakeBackend) Health(context.Context, string) (string, string, error) {
@@ -93,6 +110,13 @@ func (f *fakeBackend) Resolve(_ context.Context, c string) (Target, error) {
 	f.log("resolve " + c)
 	if f.resolve != nil {
 		return Target{}, f.resolve
+	}
+	if c != f.target.Container && f.target.Container != "" {
+		for _, x := range f.followers {
+			if x == c {
+				return Target{Container: c, Stack: f.target.Stack, Service: c}, nil
+			}
+		}
 	}
 	return f.target, nil
 }
@@ -433,6 +457,17 @@ func TestOMVBackend(t *testing.T) {
 	}
 	if !strings.Contains(last[5], `"command":"up -d"`) {
 		t.Fatalf("up sent: %v", last)
+	}
+	if _, err := o.Recreate(ctx, tg); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range r.calls {
+		if c[0] == "omv-rpc" && c[4] == "doServiceCommand" {
+			last = c
+		}
+	}
+	if !strings.Contains(last[5], `"command":"up -d --no-deps --force-recreate"`) || !strings.Contains(last[5], `"service":"app"`) {
+		t.Fatalf("recreate sent: %v", last)
 	}
 
 	// A failed compose run is an error carrying OpenMediaVault's message.
@@ -845,5 +880,90 @@ func TestNoneBackendRefusesContainers(t *testing.T) {
 	cfg := &Config{Backend: "none"}
 	if NewBackend(cfg, nil).Name() != "none" {
 		t.Fatal("backend none not chosen")
+	}
+}
+
+func TestContainersSharingTheNetworkFollow(t *testing.T) {
+	h := newHub(t, "hub-a")
+	ctx := context.Background()
+
+	// The preview of the up step names them.
+	e, b, _ := setup(t, h)
+	b.followers = []string{"torrent"}
+	res := e.Handle(ctx, seal(h, payload(h, CmdPreview, "app", func(p *Payload) { p.Action = "up" })))
+	if res.Status != "done" || !strings.Contains(res.Preview, "then recreates torrent (sharing app's network)") ||
+		len(res.Followers) != 1 {
+		t.Fatalf("preview: %+v", res)
+	}
+
+	// A redeploy recreates them after the container itself.
+	b.pullTo = idNew
+	if res := e.Handle(ctx, seal(h, payload(h, CmdPull, "app"))); res.Status != "done" {
+		t.Fatalf("pull: %+v", res)
+	}
+	b.calls = nil
+	res = e.Handle(ctx, seal(h, payload(h, CmdRedeploy, "app")))
+	if res.Status != "done" || res.ImageAfter != idNew || len(res.Followers) != 1 ||
+		!strings.Contains(res.Note, "Also recreated torrent, which shares app's network.") ||
+		!strings.Contains(res.Output, "recreated torrent") {
+		t.Fatalf("redeploy: %+v", res)
+	}
+	order := strings.Join(b.calls, "|")
+	if !strings.Contains(order, "followers app|up|") || !strings.HasSuffix(order, "recreate torrent") {
+		t.Fatalf("order: %s", order)
+	}
+
+	// The rollback does the same.
+	b.calls = nil
+	res = e.Handle(ctx, seal(h, payload(h, CmdRollback, "app")))
+	if res.Status != "done" || !strings.HasSuffix(strings.Join(b.calls, "|"), "recreate torrent") {
+		t.Fatalf("rollback: %+v %v", res, b.calls)
+	}
+
+	// One that can't be recreated doesn't fail the update; the note says so.
+	e2, b2, _ := setup(t, h)
+	b2.followers, b2.failFollow = []string{"torrent", "other"}, "torrent"
+	res = e2.Handle(ctx, seal(h, payload(h, CmdRedeploy, "app")))
+	if res.Status != "done" || len(res.Followers) != 1 || res.Followers[0] != "other" ||
+		!strings.Contains(res.Note, "torrent shares app's network but couldn't be recreated") {
+		t.Fatalf("failed follower: %+v", res)
+	}
+
+	// Start and restart restart them; stop leaves them alone.
+	for cmd, want := range map[string]bool{CmdStart: true, CmdRestart: true, CmdStop: false} {
+		e3, b3, _ := setup(t, h)
+		e3.ContainerControl = true
+		b3.followers = []string{"torrent"}
+		res := e3.Handle(ctx, seal(h, payload(h, cmd, "app")))
+		got := strings.Contains(strings.Join(b3.calls, "|"), "control restart torrent")
+		if res.Status != "done" || got != want {
+			t.Fatalf("%s: %+v %v", cmd, res, b3.calls)
+		}
+	}
+}
+
+func TestDockerFollowers(t *testing.T) {
+	lead := strings.Repeat("a", 64)
+	other := strings.Repeat("b", 64)
+	r := &fakeRunner{answers: func(a []string) (string, string, error) {
+		switch {
+		case a[2] == "inspect" && a[4] == "{{.Id}}":
+			return lead + "\n", "", nil
+		case a[2] == "ls":
+			return lead + "\n" + other + "\n" + strings.Repeat("c", 64) + "\n", "", nil
+		case a[2] == "inspect":
+			return "/vpn default\n/torrent container:" + lead + "\n/elsewhere container:" + other + "\n", "", nil
+		}
+		return "", "unexpected", fmt.Errorf("unexpected %v", a)
+	}}
+	got, err := dockerFollowers(context.Background(), r, "vpn")
+	if err != nil || len(got) != 1 || got[0] != "torrent" {
+		t.Fatalf("followers: %v %v", got, err)
+	}
+	if _, err := dockerFollowers(context.Background(), r, "../x"); err == nil {
+		t.Fatal("bad name accepted")
+	}
+	if a, _ := composeArgs("recreate"); strings.Join(a, " ") != "up -d --no-deps --force-recreate" {
+		t.Fatalf("recreate args: %v", a)
 	}
 }

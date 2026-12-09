@@ -122,6 +122,10 @@ type Result struct {
 	// (the deploy backend doesn't manage it), so asking again won't help
 	// until it is recreated differently.
 	Unmanaged bool `json:"unmanaged,omitempty"`
+	// Followers are containers sharing this one's network: in a preview,
+	// those an update would recreate too; after a command, those recreated
+	// or restarted with it.
+	Followers []string `json:"followers,omitempty"`
 	// Report is host_report's answer.
 	Report *hostreport.Report `json:"report,omitempty"`
 }

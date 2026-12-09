@@ -43,7 +43,7 @@ writing files by hand.
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.29
+    image: ghcr.io/OWNER/ops-hub:0.30
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -191,7 +191,7 @@ services:
       - "127.0.0.1:2375:2375"   # reachable from this host only
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.29
+    image: ghcr.io/OWNER/ops-agent:0.30
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
@@ -457,7 +457,7 @@ way (same owner and mode).
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.29
+    image: ghcr.io/OWNER/ops-hub:0.30
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -659,6 +659,15 @@ the group. Containers in the stack without a new image aren't touched, so
 images pinned by digest (an app's database, for example) stay as they are.
 Updates that need compose changes, as some major versions do, are still
 made in your deploy backend first.
+
+Containers that share another container's network (`network_mode:
+service:vpn`, typical for apps behind a VPN container) lose their network
+when that container is recreated. The executor (0.30 or later) notices
+them, recreates them straight after it, even when they have no update of
+their own, and restarts them after a start or restart; the preview's `up`
+step names them, and the health check covers them too. With an older
+executor, recreate them yourself afterwards (in OpenMediaVault, **Down**
+then **Up** on the stack).
 
 If a stack's containers are unrelated, choose **Update this stack one at a
 time from now on** in the preview; the choice is saved on the hub (and
@@ -877,7 +886,7 @@ services:
       - ops-scanner:/scanner
 
   ops-worker:
-    image: ghcr.io/OWNER/ops-worker:0.29
+    image: ghcr.io/OWNER/ops-worker:0.30
     container_name: ops-worker
     restart: unless-stopped
     depends_on:

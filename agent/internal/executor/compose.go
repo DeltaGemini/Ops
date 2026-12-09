@@ -175,6 +175,14 @@ func (c *Compose) Up(ctx context.Context, t Target) (string, error) {
 	return c.run(ctx, t, "up", false)
 }
 
+func (c *Compose) Recreate(ctx context.Context, t Target) (string, error) {
+	return c.run(ctx, t, "recreate", false)
+}
+
+func (c *Compose) Followers(ctx context.Context, container string) ([]string, error) {
+	return dockerFollowers(ctx, c.Run, container)
+}
+
 func (c *Compose) ImageID(ctx context.Context, ref string) (string, error) {
 	return dockerImageID(ctx, c.Run, ref)
 }
@@ -249,6 +257,12 @@ func (f *Fallback) Preview(ctx context.Context, t Target, action string) (string
 }
 func (f *Fallback) Pull(ctx context.Context, t Target) (string, error) { return f.pick(t).Pull(ctx, t) }
 func (f *Fallback) Up(ctx context.Context, t Target) (string, error)   { return f.pick(t).Up(ctx, t) }
+func (f *Fallback) Recreate(ctx context.Context, t Target) (string, error) {
+	return f.pick(t).Recreate(ctx, t)
+}
+func (f *Fallback) Followers(ctx context.Context, container string) ([]string, error) {
+	return f.OMV.Followers(ctx, container)
+}
 func (f *Fallback) Control(ctx context.Context, t Target, verb string) (string, error) {
 	return f.pick(t).Control(ctx, t, verb)
 }
@@ -280,3 +294,5 @@ func (None) HasImage(context.Context, string) (bool, error)          { return fa
 func (None) Tag(context.Context, string, string) error               { return errNone }
 func (None) Control(context.Context, Target, string) (string, error) { return "", errNone }
 func (None) Health(context.Context, string) (string, string, error)  { return "", "", errNone }
+func (None) Followers(context.Context, string) ([]string, error)     { return nil, errNone }
+func (None) Recreate(context.Context, Target) (string, error)        { return "", errNone }
