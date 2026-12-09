@@ -68,13 +68,23 @@ type Backend interface {
 	// health check's status ("healthy", "starting", "unhealthy", or "" for
 	// none).
 	Health(ctx context.Context, container string) (state, health string, err error)
+	// Followers lists the containers that share this container's network
+	// (network_mode container:<its id>, which is what compose's
+	// service:<name> becomes). They lose their network when it is
+	// recreated, so they are recreated after it.
+	Followers(ctx context.Context, container string) ([]string, error)
+	// Recreate recreates a container from its unchanged definition (compose
+	// up -d --no-deps --force-recreate for its service), so it joins the
+	// current container of the service whose network it shares.
+	Recreate(ctx context.Context, t Target) (string, error)
 }
 
 var (
-	reStack   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$`)
-	reService = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
-	reImageID = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
-	reRef     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$`)
+	reStack       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$`)
+	reService     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+	reImageID     = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
+	reContainerID = regexp.MustCompile(`^[a-f0-9]{64}$`)
+	reRef         = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$`)
 )
 
 func short(b []byte, n int) string {
@@ -186,6 +196,49 @@ func dockerControl(ctx context.Context, r Runner, verb, container string) (strin
 	return text, nil
 }
 
+// dockerFollowers lists the containers (running or not) whose network mode
+// is container:<this container's id>.
+func dockerFollowers(ctx context.Context, r Runner, container string) ([]string, error) {
+	if !reContainer.MatchString(container) {
+		return nil, refuse("bad container name")
+	}
+	out, errb, err := r.Run(ctx, "docker", "container", "inspect", "--format", "{{.Id}}", "--", container)
+	if err != nil {
+		return nil, fmt.Errorf("docker container inspect: %s", short(errb, 200))
+	}
+	id := strings.TrimSpace(string(out))
+	if !reContainerID.MatchString(id) {
+		return nil, errors.New("unexpected container id from docker")
+	}
+	out, errb, err = r.Run(ctx, "docker", "container", "ls", "--all", "--quiet", "--no-trunc")
+	if err != nil {
+		return nil, fmt.Errorf("docker container ls: %s", short(errb, 200))
+	}
+	ids := strings.Fields(string(out))
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	for _, i := range ids {
+		if !reContainerID.MatchString(i) {
+			return nil, errors.New("unexpected container id from docker")
+		}
+	}
+	args := append([]string{"container", "inspect", "--format", "{{.Name}} {{.HostConfig.NetworkMode}}", "--"}, ids...)
+	out, errb, err = r.Run(ctx, "docker", args...)
+	if err != nil {
+		return nil, fmt.Errorf("docker container inspect: %s", short(errb, 200))
+	}
+	var names []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		name, mode, ok := strings.Cut(strings.TrimSpace(line), " ")
+		name = strings.TrimPrefix(name, "/")
+		if ok && mode == "container:"+id && reContainer.MatchString(name) {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
 // --- OpenMediaVault ------------------------------------------------------------
 
 // OMV deploys through OpenMediaVault's compose plugin: omv-rpc
@@ -288,13 +341,15 @@ func (o *OMV) Resolve(ctx context.Context, container string) (Target, error) {
 	}, nil
 }
 
-// composeArgs are the only two compose commands the executor ever sends.
+// composeArgs are the only compose commands the executor ever sends.
 func composeArgs(action string) ([]string, error) {
 	switch action {
 	case "pull":
 		return []string{"pull"}, nil
 	case "up":
 		return []string{"up", "-d"}, nil
+	case "recreate":
+		return []string{"up", "-d", "--no-deps", "--force-recreate"}, nil
 	}
 	return nil, refuse("unknown action %q", action)
 }
@@ -317,10 +372,8 @@ func (o *OMV) service(ctx context.Context, t Target, action string) (string, err
 	if err != nil {
 		return "", err
 	}
-	command := args[0]
-	if action == "up" {
-		command = "up -d"
-	}
+	// OpenMediaVault splits the command into words and escapes each one.
+	command := strings.Join(args, " ")
 	out, err := o.rpc(ctx, "Compose", "doServiceCommand", map[string]string{
 		"path": t.Path, "service": t.Service, "command": command, "command2": "",
 	})
@@ -382,6 +435,12 @@ func (o *OMV) follow(ctx context.Context, job string) (string, error) {
 
 func (o *OMV) Pull(ctx context.Context, t Target) (string, error) { return o.service(ctx, t, "pull") }
 func (o *OMV) Up(ctx context.Context, t Target) (string, error)   { return o.service(ctx, t, "up") }
+func (o *OMV) Recreate(ctx context.Context, t Target) (string, error) {
+	return o.service(ctx, t, "recreate")
+}
+func (o *OMV) Followers(ctx context.Context, container string) ([]string, error) {
+	return dockerFollowers(ctx, o.Run, container)
+}
 
 func (o *OMV) ImageID(ctx context.Context, ref string) (string, error) {
 	return dockerImageID(ctx, o.Run, ref)

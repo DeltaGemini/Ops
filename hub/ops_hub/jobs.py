@@ -57,6 +57,9 @@ def _step(command: str, result: dict[str, Any]) -> dict[str, Any]:
         "image_after": result.get("image_after"),
         "no_rollback": bool(result.get("no_rollback")),
         "note": result.get("note"),
+        # Containers sharing this one's network that the executor recreated
+        # or restarted with it (executors 0.30 and later).
+        "followers": [str(f) for f in result.get("followers") or []][:20],
         "at": time.time(),
     }
 
@@ -248,7 +251,7 @@ class Jobs:
             for i in items:
                 i["status"] = "checking"
             self.state.db.save_job(job)
-            checks = await asyncio.gather(*(self._health(i["node"], i["container"], one_shot[id(i)]) for i in items))
+            checks = await asyncio.gather(*(self._health_all(i, one_shot[id(i)]) for i in items))
             for i, (healthy, detail) in zip(items, checks):
                 i["steps"].append({"command": "health", "status": "done" if healthy else "failed", "error": detail,
                                    "at": time.time()})
@@ -350,7 +353,7 @@ class Jobs:
                                   "at": time.time()})
             item["status"] = "done" if stopped else "failed"
             return
-        healthy, detail = await self._health(node, name, one_shot)
+        healthy, detail = await self._health_all(item, one_shot)
         item["steps"].append({"command": "health", "status": "done" if healthy else "failed", "error": detail,
                               "at": time.time()})
         pull = next((s for s in item["steps"] if s["command"] == "pull_image"), None)
@@ -462,6 +465,18 @@ class Jobs:
                 return True, None
             await asyncio.sleep(HEALTH_POLL)
         return False, f"{name} is still {seen.get('state') if seen else 'unknown'}"
+
+    async def _health_all(self, item: dict[str, Any], one_shot: bool = False) -> tuple[bool, str | None]:
+        """The item's health check, and that of the containers sharing its
+        network that were recreated or restarted with it: a VPN container's
+        clients count as part of its update."""
+        node = item["node"]
+        followers = next((s.get("followers") for s in reversed(item["steps"]) if s.get("followers")), None) or []
+        checks = await asyncio.gather(self._health(node, item["container"], one_shot),
+                                      *(self._health(node, f) for f in followers))
+        healthy = all(ok for ok, _ in checks)
+        detail = "; ".join(d for _, d in checks if d) or None
+        return healthy, detail
 
     async def _health(self, node: str, name: str, one_shot: bool = False) -> tuple[bool, str | None]:
         """Wait until the agent reports the container running and not

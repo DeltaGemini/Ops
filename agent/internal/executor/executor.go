@@ -370,6 +370,12 @@ func (e *Executor) dispatch(ctx context.Context, p *Payload) Result {
 	case CmdPreview:
 		cmd, err := b.Preview(ctx, t, p.Action)
 		res.Preview = cmd
+		if err == nil && p.Action == "up" {
+			if fs, ferr := b.Followers(ctx, t.Container); ferr == nil && len(fs) > 0 {
+				res.Followers = fs
+				res.Preview += "\nthen recreates " + strings.Join(fs, ", ") + " (sharing " + t.Container + "'s network)"
+			}
+		}
 		if err == nil && p.Action == "pull" && !strings.Contains(t.ImageRef, "@") {
 			has, herr := b.HasImage(ctx, t.ImageID)
 			if herr != nil {
@@ -406,11 +412,12 @@ func (e *Executor) dispatch(ctx context.Context, p *Payload) Result {
 		return res
 
 	case CmdRedeploy:
+		followers := e.followers(ctx, t.Container)
 		out, err := b.Up(ctx, t)
 		if err != nil {
 			return outcome(res, out, err)
 		}
-		return e.after(ctx, res, out, t.Container)
+		return e.rejoin(ctx, e.after(ctx, res, out, t.Container), t.Container, followers, "recreate")
 
 	case CmdStart, CmdStop, CmdRestart:
 		if !e.ContainerControl {
@@ -420,7 +427,12 @@ func (e *Executor) dispatch(ctx context.Context, p *Payload) Result {
 			return outcome(res, "", refuse("Ops won't stop its own agent or hub: nothing could start it again from Ops"))
 		}
 		out, err := b.Control(ctx, t, controlVerb[p.Command])
-		return outcome(res, out, err)
+		res = outcome(res, out, err)
+		if err == nil && p.Command != CmdStop {
+			// Containers sharing its network lost it when it stopped.
+			res = e.rejoin(ctx, res, t.Container, e.followers(ctx, t.Container), "restart")
+		}
+		return res
 
 	case CmdRollback:
 		rp, ok := e.State.GetRollback(t.Container)
@@ -436,11 +448,12 @@ func (e *Executor) dispatch(ctx context.Context, p *Payload) Result {
 		if err := b.Tag(ctx, rp.ImageID, t.ImageRef); err != nil {
 			return outcome(res, "", err)
 		}
+		followers := e.followers(ctx, t.Container)
 		out, err := b.Up(ctx, t)
 		if err != nil {
 			return outcome(res, out, err)
 		}
-		return e.after(ctx, res, out, t.Container)
+		return e.rejoin(ctx, e.after(ctx, res, out, t.Container), t.Container, followers, "recreate")
 	}
 	return outcome(res, "", refuse("command %q is not allowed", p.Command))
 }
@@ -584,6 +597,58 @@ func isSelfImage(ref string) bool {
 }
 
 const noRollbackNote = "Rollback won't be possible: the image this container runs has already been removed from Docker (the container kept running on its own copy)."
+
+// followers lists the containers sharing this one's network, or none if
+// Docker can't say (the update goes ahead; rejoin can't help them then).
+func (e *Executor) followers(ctx context.Context, container string) []string {
+	fs, err := e.Backend.Followers(ctx, container)
+	if err != nil {
+		return nil
+	}
+	return fs
+}
+
+// rejoin recreates (after a recreate) or restarts (after a start or restart)
+// the containers that share the leader's network, so they join its new
+// network. The leader's own result stands; problems go into the note.
+func (e *Executor) rejoin(ctx context.Context, res Result, leader string, followers []string, how string) Result {
+	if res.Status != "done" || len(followers) == 0 {
+		return res
+	}
+	past := map[string]string{"recreate": "recreated", "restart": "restarted"}[how]
+	var done, notes []string
+	for _, f := range followers {
+		ft, err := e.Backend.Resolve(ctx, f)
+		var out string
+		if err == nil {
+			if how == "recreate" {
+				out, err = e.Backend.Recreate(ctx, ft)
+			} else {
+				out, err = e.Backend.Control(ctx, ft, "restart")
+			}
+		}
+		if out != "" && len(res.Output) < MaxOutput {
+			res.Output = strings.TrimSpace(res.Output + "\n" + out)
+		}
+		if err != nil {
+			notes = append(notes, fmt.Sprintf("%s shares %s's network but couldn't be %s (%s); %s it in your deploy tool", f, leader, past, err.Error(), how))
+			continue
+		}
+		done = append(done, f)
+	}
+	res.Followers = done
+	if len(done) > 0 {
+		notes = append([]string{fmt.Sprintf("Also %s %s, which share%s %s's network.", past, strings.Join(done, ", "), map[bool]string{true: "s", false: ""}[len(done) == 1], leader)}, notes...)
+	}
+	if res.Note != "" {
+		notes = append([]string{res.Note}, notes...)
+	}
+	res.Note = strings.Join(notes, " ")
+	if len(res.Output) > MaxOutput {
+		res.Output = res.Output[:MaxOutput]
+	}
+	return res
+}
 
 // after records which image the container runs once it was recreated.
 func (e *Executor) after(ctx context.Context, res Result, out, container string) Result {
