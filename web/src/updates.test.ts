@@ -100,6 +100,7 @@ describe("major versions", () => {
     expect(updateText(u)).toBe("17 available");
     expect(updateBadge(u)).toBe("Major");
     expect(updateBadge(upd("update"))).toBe("Update");
+    expect(updateBadge({ ...upd("newer"), newer: ["1.3"] })).toBe("New tag");
     expect(updateBadge(upd("current"))).toBeNull();
     const n = { ...nodeA, containers: [container("pg", u)] } as NodeView;
     expect(waitingUpdates([n])).toEqual([]);

@@ -751,6 +751,13 @@ newer tag, such as a new major version, is still done in your deploy
 backend. Only the primary runs them; a standby keeps the policies for a
 takeover. Ops's own agent and hub always stay manual.
 
+The same goes for updates you tick: a container whose only news is a newer
+tag (marked **New tag**, for example `11.8.10` while it uses `11.4.12`)
+can't be ticked, because updating from Ops would pull the tag it already
+uses. Change the tag in your deploy backend and redeploy there; read the
+release notes first, since a jump between release series can need extra
+steps.
+
 ### Updating Ops itself
 
 Ops's own agent and hub containers (`ops-agent`, `ops-hub`) are updated
