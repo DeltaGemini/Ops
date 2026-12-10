@@ -96,11 +96,13 @@ export function updateText(u: ContainerUpdate | null | undefined): string | null
   return null;
 }
 
-/** The badge on a tile: "Update" for what's waiting, "Major" for a major
- * version that needs a decision. */
+/** The badge on a tile: "Update" for what's waiting, "New tag" for a newer
+ * tag (changed in the deploy backend), "Major" for a major version that
+ * needs a decision. */
 export function updateBadge(u: ContainerUpdate | null | undefined): string | null {
   if (!u) return null;
   if (u.status === "major") return "Major";
+  if (u.status === "newer") return "New tag";
   return updateText(u) ? "Update" : null;
 }
 

@@ -321,6 +321,17 @@ def test_updates_list_says_why_blocked(state, admin):
         assert "offline" in (i["blocked"] or "")
 
 
+def test_a_newer_tag_alone_is_not_offered_as_an_update():
+    from ops_hub.routes.updates import tag_change
+    c = {"image": "registry.example.internal/db:1.4.12"}
+    why = tag_change(c, {"status": "newer", "tag": "1.4.12", "newer": ["1.8.10", "1.8.9"]})
+    assert why and "change the tag 1.4.12 to 1.8.10 in your deploy backend" in why
+    assert "17" in tag_change(c, {"status": "major", "tag": "1.4.12", "newer": [], "major": ["17"]})
+    # A new image for the tag it uses is a real update, even with newer tags out.
+    assert tag_change(c, {"status": "update", "tag": "1.4.12", "newer": ["1.8.10"]}) is None
+    assert tag_change(c, {"status": "current", "tag": "1.4.12", "newer": []}) is None
+
+
 def test_preview_and_steps_carry_the_no_rollback_note(state, monkeypatch):
     monkeypatch.setattr(jobs, "HEALTH_POLL", 0.01)
     _node(state)

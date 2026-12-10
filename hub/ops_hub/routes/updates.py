@@ -33,6 +33,18 @@ from .deps import get_state, need, require_admin, require_writable
 
 router = APIRouter()
 
+def tag_change(container: dict[str, Any], update: dict[str, Any]) -> str | None:
+    """Why ticking it would do nothing: only a newer tag is out, and Ops
+    never changes a container's tag, so updating would pull the same image."""
+    status = update.get("status")
+    newer = update.get("major") if status == "major" else update.get("newer")
+    if status not in ("newer", "major") or not newer:
+        return None
+    tag = update.get("tag") or str(container.get("image") or "").rsplit(":", 1)[-1]
+    return (f"To move to {newer[0]}, change the tag {tag} to {newer[0]} in your deploy backend; "
+            "Ops never changes a container's tag, so updating from here would pull the same image again.")
+
+
 @router.get("/updates", tags=["updates"], dependencies=[Depends(need("updates"))])
 def updates(state: HubState = Depends(get_state)) -> dict[str, Any]:
     """Every checked container with how its image compares with its
@@ -56,7 +68,8 @@ def updates(state: HubState = Depends(get_state)) -> dict[str, Any]:
                     "icon": c.get("icon"),
                     "state": c.get("state"),
                     # Why Ops can't update this container now, or None.
-                    "blocked": state.commands.why_not(n["name"], c) if state.commands else "not available",
+                    "blocked": (state.commands.why_not(n["name"], c) if state.commands else "not available")
+                    or tag_change(c, u),
                     # Whether that is for good (pinned by digest, not managed by
                     # the deploy backend) rather than for now (offline, standby).
                     "cannot_update": bool(state.commands and state.commands.cannot_update(c)),
