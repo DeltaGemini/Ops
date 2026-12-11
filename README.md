@@ -23,10 +23,11 @@ them back when you ask, and checks the whole setup for security problems.
 - **Dashboard.** Every container on every machine appears as a tile with
   its state, ports, CPU, memory and network use. Machine tiles show CPU,
   memory, disks, temperatures, fans and uptime, with charts and outage
-  history. Arrange tiles and sections by drag and drop (no YAML), add link
-  tiles of your own, pick icons from the common homelab icon sets, and
-  filter tiles with the search box (press `/`). Service widgets show figures
-  from apps such as AdGuard Home.
+  history. Arrange tiles and sections by drag and drop (no YAML), choose
+  how many tiles each section shows per row, add link tiles of your own,
+  pick icons from the common homelab icon sets, and filter tiles with the
+  search box (press `/`). Service widgets show figures from apps such as
+  AdGuard Home.
 - **Updates.** Ops checks the registries every 6 hours (or when you press
   **Check now**) and lists containers with newer images, with release notes.
   Tick containers, read the exact commands in a preview, confirm, and Ops
@@ -51,8 +52,8 @@ them back when you ask, and checks the whole setup for security problems.
   event stream for phone apps and scripts
   ([`docs/companion-api.md`](docs/companion-api.md)).
 - **Themes.** Light, Dark, and the original sci-fi themes Jefferies,
-  Occupation and Collective, plus your own ([`docs/themes.md`](docs/themes.md)). Optional
-  background image.
+  Occupation and Collective, plus your own ([`docs/themes.md`](docs/themes.md)). Compact
+  or comfortable tiles, and an optional background image.
 
 Ops never sends telemetry and contacts nothing you haven't configured.
 [`PERMISSIONS.md`](PERMISSIONS.md) lists every outbound destination.
@@ -379,8 +380,12 @@ journalctl -u ops-agent -n 20
 Open `http://192.0.2.10:8080` and sign in with the admin password. Each
 machine appears with its containers within a few seconds. Then:
 
-- **Edit layout** to group, reorder, resize and hide tiles. The layout is
-  stored on the hub, so every browser shows the same one.
+- **Edit** (in the header) to group, reorder, resize and hide tiles, and
+  to set how many tiles each section shows per row (Auto by default). The
+  layout is stored on the hub, so every browser shows the same one.
+- The theme menu picks the theme and the tile density: *Compact* packs
+  tiles tightly, *Comfortable* adds each container's status line, and
+  *Theme default* lets the theme decide (Jefferies is compact).
 - The **Updates** page lists containers with newer images.
 - The **Alerts** page lists outages and security findings.
 

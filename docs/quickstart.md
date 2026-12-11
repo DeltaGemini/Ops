@@ -102,7 +102,9 @@ server mode, the agent uses it instead.
 Open `http://192.0.2.10:8080` and log in. Your containers appear as tiles,
 with the machine's health on its node tile. Next steps:
 
-- **Edit layout** to group, resize and hide tiles.
+- **Edit** (in the header) to group, resize and hide tiles and set tiles per
+  row for each section; the theme menu also picks compact or comfortable
+  tiles.
 - The **Updates** page lists containers with newer images (checked every 6
   hours).
 - The **Alerts** page lists outages and security findings, such as risky
