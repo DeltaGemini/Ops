@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type {
+  Density,
   PowerAction,
   DeviceToken,
   NewDeviceToken,
@@ -172,6 +173,7 @@ export const api = {
   saveLayout: (layout: Layout) => request<Layout>("PUT", "/layout", layout),
   themes: () => request<Theme[]>("GET", "/themes"),
   setTheme: (theme: string) => request<{ theme: string }>("PUT", "/theme", { theme }),
+  setDensity: (density: Density) => request<{ density: Density }>("PUT", "/density", { density }),
   nodeMetrics: (node: string, window: string) =>
     request<ChartData>("GET", `/nodes/${encodeURIComponent(node)}/metrics?window=${encodeURIComponent(window)}`),
   patchNode: (node: string, body: Partial<Record<keyof NodePrefs | "address", unknown>>) =>

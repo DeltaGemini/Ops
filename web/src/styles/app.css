@@ -678,6 +678,15 @@ a {
   color: var(--ops-color-text);
 }
 
+.group-columns select {
+  padding: var(--ops-space-1) var(--ops-space-2);
+  border: var(--ops-border-width) solid var(--ops-color-border);
+  border-radius: var(--ops-radius-sm);
+  background: var(--ops-color-surface);
+  font-size: var(--ops-text-sm);
+  color: var(--ops-color-text);
+}
+
 .group-count {
   font-size: var(--ops-text-xs);
   color: var(--ops-color-text-muted);
@@ -686,7 +695,8 @@ a {
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(var(--ops-tile-min), 100%), 1fr));
-  gap: var(--ops-space-3);
+  --ops-grid-gap: var(--ops-space-3);
+  gap: var(--ops-grid-gap);
   min-height: 3rem;
   /* Tiles in a row share one height, and every tile is at least
      --ops-tile-height tall, so rows line up. */

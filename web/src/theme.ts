@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { Theme } from "./types";
+import type { Density, Theme } from "./types";
 
 const applied = new Set<string>();
 
@@ -21,6 +21,14 @@ export function applyTheme(themeId: string, themes: Theme[]): void {
     }
   }
   syncThemeColour();
+}
+
+/** Compact or comfortable tiles; "auto" leaves it to the theme (Jefferies is
+ * compact, the others comfortable). */
+export function applyDensity(density: Density | undefined): void {
+  const root = document.documentElement;
+  if (density === "compact" || density === "comfortable") root.dataset.density = density;
+  else delete root.dataset.density;
 }
 
 /** The phone's status bar (installed app or browser) takes the header's colour. */

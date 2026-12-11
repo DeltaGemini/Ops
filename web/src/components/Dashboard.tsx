@@ -170,7 +170,7 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
     setError(null);
     onQuery("");
     setDraft({
-      groups: groups.map(({ id, title, collapsed, items }) => ({ id, title, collapsed, items: [...items] })),
+      groups: groups.map(({ id, title, collapsed, columns, items }) => ({ id, title, collapsed, columns, items: [...items] })),
       hidden: [...data.layout.hidden],
       overrides: { ...data.layout.overrides },
       links: { ...(data.layout.links ?? {}) },
@@ -446,6 +446,12 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
                   health={sectionHealth(visible.filter((k) => !hidden.has(k)).map((k) => items.get(k)))}
                   onRename={(title) =>
                     update((d) => ({ ...d, groups: d.groups.map((g) => (g.id === group.id ? { ...g, title } : g)) }))
+                  }
+                  onColumns={(columns) =>
+                    update((d) => ({
+                      ...d,
+                      groups: d.groups.map((g) => (g.id === group.id ? { ...g, columns } : g)),
+                    }))
                   }
                   onDelete={
                     group.items.length === 0

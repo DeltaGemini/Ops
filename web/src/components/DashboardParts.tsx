@@ -93,6 +93,8 @@ export function SectionNav({
   );
 }
 
+const COLUMN_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8];
+
 export interface GroupProps {
   group: Group;
   /** Which section colour (1 to 8) the theme gives this section. */
@@ -104,6 +106,8 @@ export interface GroupProps {
   count: number;
   health: "critical" | "warning" | null;
   onRename: (title: string) => void;
+  /** Sets the most tiles on a row; null for the automatic columns. */
+  onColumns: (columns: number | null) => void;
   onDelete?: () => void;
   onAddLink: () => void;
   children: React.ReactNode;
@@ -118,10 +122,12 @@ export function GroupSection({
   count,
   health,
   onRename,
+  onColumns,
   onDelete,
   onAddLink,
   children,
 }: GroupProps) {
+  const columns = group.columns ?? null;
   const { setNodeRef } = useDroppable({ id: group.id });
   const sortable = useSortable({ id: sectionId(group.id), disabled: !editing });
   return (
@@ -161,6 +167,20 @@ export function GroupSection({
               maxLength={80}
               onChange={(e) => onRename(e.target.value)}
             />
+            <label className="group-columns" title="Most tiles on one row (fewer on narrow screens)">
+              <span className="visually-hidden">Tiles per row in {group.title || "this group"}</span>
+              <select
+                value={columns ?? ""}
+                onChange={(e) => onColumns(e.target.value ? Number(e.target.value) : null)}
+              >
+                <option value="">Auto per row</option>
+                {COLUMN_CHOICES.map((n) => (
+                  <option key={n} value={n}>
+                    {n} per row
+                  </option>
+                ))}
+              </select>
+            </label>
             <button
               className="icon-button"
               onClick={onAddLink}
@@ -209,7 +229,14 @@ export function GroupSection({
       <div
         className="grid"
         id={`grid-${group.id}`}
-        ref={setNodeRef}
+        data-columns={columns ?? undefined}
+        ref={(el) => {
+          setNodeRef(el);
+          if (el) {
+            if (columns) el.style.setProperty("--ops-section-columns", String(columns));
+            else el.style.removeProperty("--ops-section-columns");
+          }
+        }}
         hidden={collapsed}
       >
         {children}

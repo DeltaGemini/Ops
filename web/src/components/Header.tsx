@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useEffect, useRef, useState } from "react";
 import { ago } from "../format";
-import type { HubInfo, Theme } from "../types";
+import type { Density, HubInfo, Theme } from "../types";
 import { AlertsIcon, HistoryIcon, LogoutIcon, MenuIcon, PowerIcon, SearchIcon, ThemeIcon, UpdatesIcon } from "./Icons";
 import { DropMenu } from "./DropMenu";
 
@@ -13,6 +13,8 @@ interface Props {
   themes: Theme[];
   theme: string;
   onTheme?: (id: string) => void;
+  density: Density;
+  onDensity?: (density: Density) => void;
   alerts: number;
   alertsCritical: boolean;
   onAlerts?: () => void;
@@ -32,7 +34,7 @@ interface Props {
   onBackground?: () => void;
 }
 
-export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, onAlerts, alertsOpen, updates, onUpdates, updatesOpen, onHistory, historyOpen, onActions, actionsOpen, onHome, onLogout, search, onBackground }: Props) {
+export function Header({ hub, themes, theme, onTheme, density, onDensity, alerts, alertsCritical, onAlerts, alertsOpen, updates, onUpdates, updatesOpen, onHistory, historyOpen, onActions, actionsOpen, onHome, onLogout, search, onBackground }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const anchor = useRef<HTMLDivElement>(null);
   const searchBox = useRef<HTMLInputElement>(null);
@@ -167,6 +169,16 @@ export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, on
                   {t.label}
                 </button>
               ))}
+              {onDensity && (
+                <DensityItems
+                  density={density}
+                  disabled={hub ? !hub.writable : true}
+                  onDensity={(d) => {
+                    onDensity(d);
+                    setMenuOpen(false);
+                  }}
+                />
+              )}
               {onBackground && (
                 <button
                   className="menu-item"
@@ -233,6 +245,16 @@ export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, on
                     {t.label}
                   </button>
                 ))}
+                {onDensity && (
+                  <DensityItems
+                    density={density}
+                    disabled={hub ? !hub.writable : true}
+                    onDensity={(d) => {
+                      close();
+                      onDensity(d);
+                    }}
+                  />
+                )}
                 {onBackground && (
                   <button
                     className="menu-item"
@@ -387,4 +409,31 @@ function hubTitle(hub: HubInfo): string {
     parts.push(`standby ${s.name}: ${state}`);
   }
   return parts.join(" · ");
+}
+
+const DENSITIES: { id: Density; label: string }[] = [
+  { id: "auto", label: "Theme default" },
+  { id: "comfortable", label: "Comfortable" },
+  { id: "compact", label: "Compact" },
+];
+
+/** How tightly tiles are packed, under the themes in the theme menu. */
+function DensityItems({ density, disabled, onDensity }: { density: Density; disabled: boolean; onDensity: (d: Density) => void }) {
+  return (
+    <>
+      <div className="menu-label">Tiles</div>
+      {DENSITIES.map((d) => (
+        <button
+          key={d.id}
+          className="menu-item"
+          role="menuitemradio"
+          aria-checked={d.id === density}
+          disabled={disabled}
+          onClick={() => onDensity(d.id)}
+        >
+          {d.label}
+        </button>
+      ))}
+    </>
+  );
 }

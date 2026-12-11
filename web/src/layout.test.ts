@@ -115,6 +115,19 @@ describe("toLayout", () => {
     const layout = toLayout([{ id: "g", title: "G", items: ["a"] }], ["a", "a"], {});
     expect(layout).toEqual({ version: 1, groups: [{ id: "g", title: "G", collapsed: false, items: ["a"] }], hidden: ["a"], overrides: {}, links: {} });
   });
+
+  it("keeps a section's tiles per row, and leaves out the automatic setting", () => {
+    const layout = toLayout(
+      [
+        { id: "g", title: "G", columns: 3, items: [] },
+        { id: "h", title: "H", columns: null, items: [] },
+      ],
+      [],
+      {},
+    );
+    expect(layout.groups[0].columns).toBe(3);
+    expect("columns" in layout.groups[1]).toBe(false);
+  });
 });
 
 describe("links and icons", () => {
