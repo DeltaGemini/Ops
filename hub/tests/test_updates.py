@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from ops_hub import registry
 from ops_hub.app import create_apps
 from ops_hub.registry import Client, ImageRef, RegistryError, newer_tags, newer_versions, parse_ref, pick_platform
-from ops_hub.updates import SETTING, container_update, image_key
+from ops_hub.updates import SETTING, check_image, container_update, image_key
 
 from .conftest import PASSWORD
 
@@ -77,7 +77,7 @@ class FakeRegistry:
         self.repos: dict[str, dict] = {}  # "host/repo" → {"tags": {tag: digest}, "manifests": {digest: (type, body)}}
         self.calls: list[tuple[str, str]] = []
 
-    def add(self, host, repo, tag, arches, version="1", extra_tags=()):
+    def add(self, host, repo, tag, arches, version="1", extra_tags=(), variants=()):
         r = self.repos.setdefault(f"{host}/{repo}", {"tags": {}, "manifests": {}, "extra": []})
         entries, ids = [], {}
         for arch in arches:
@@ -87,6 +87,13 @@ class FakeRegistry:
             r["manifests"][digest] = (registry.MANIFEST_TYPES[0], body)
             entries.append({"digest": digest, "platform": {"os": "linux", "architecture": arch}})
             ids[arch] = {"manifest": digest, "config": f"sha256:{config}"}
+        for arch, variant in variants:  # extra builds, such as amd64 v3
+            config = registry.hashlib.sha256(f"{repo}{tag}{arch}{variant}{version}config".encode()).hexdigest()
+            body = json.dumps({"schemaVersion": 2, "config": {"digest": f"sha256:{config}"}}).encode()
+            digest = "sha256:" + registry.hashlib.sha256(body).hexdigest()
+            r["manifests"][digest] = (registry.MANIFEST_TYPES[0], body)
+            entries.append({"digest": digest, "platform": {"os": "linux", "architecture": arch, "variant": variant}})
+            ids[f"{arch}/{variant}"] = {"manifest": digest, "config": f"sha256:{config}"}
         index = json.dumps({"schemaVersion": 2, "manifests": entries}).encode()
         idx = "sha256:" + registry.hashlib.sha256(index).hexdigest()
         r["manifests"][idx] = (registry.INDEX_TYPES[0], index)
@@ -156,6 +163,28 @@ def test_client_auth_resolve_and_tags(fake):
         c.head_digest(parse_ref("ghcr.io/example/app:9.9"))
     with pytest.raises(RegistryError, match="no image for linux/riscv64"):
         c.resolve(ref, top, "riscv64")
+
+
+def test_other_variants_count_as_current(fake):
+    """Docker can pull an amd64 v3 build where the CPU supports it: a
+    container running that is up to date, not waiting for an update."""
+    ids = fake.add("docker.io", "example/game", "latest", ["amd64", "arm64"], variants=[("amd64", "v3")])
+    v3 = ids.pop("amd64/v3")
+    c = Client()
+    ref = parse_ref("example/game:latest")
+    top = c.head_digest(ref)
+    got = c.resolve(ref, top, "amd64")
+    assert got["manifest"] == ids["amd64"]["manifest"]
+    assert got["variants"] == [v3["manifest"], v3["config"]]
+    assert "variants" not in c.resolve(ref, top, "arm64")
+
+    images = {"docker.io/example/game:latest|amd64": check_image(c, ref, "amd64", {}, {})}
+    assert set(images["docker.io/example/game:latest|amd64"]["ids"]) == {"index", "manifest", "config"}
+    results = {"images": images}
+    running = {"name": "game", "image": "example/game:latest", "image_id": v3["config"]}
+    assert container_update(running, "amd64", results)["status"] == "current"
+    old = {**running, "image_id": "sha256:" + "e" * 64}
+    assert container_update(old, "amd64", results)["status"] == "update"
 
 
 def _snapshot(arch, containers):
