@@ -85,7 +85,7 @@ the SBOM attestation attached to each image.
 | Image | Used for | Source |
 |---|---|---|
 | `python:3.13-slim` (Debian) | hub image | https://hub.docker.com/_/python |
-| `gcr.io/distroless/static-debian12` | agent and scanner worker images | https://github.com/GoogleContainerTools/distroless |
+| `gcr.io/distroless/static-debian13` | agent and scanner worker images | https://github.com/GoogleContainerTools/distroless |
 
 ## External programs
 

@@ -15,10 +15,16 @@ import os
 import sys
 
 
-def fixed_versions(vuln: dict, name: str) -> list[str]:
+def fixed_versions(vuln: dict, name: str, ecosystem: str | None) -> list[str]:
+    """Fixed versions for this package in its own ecosystem. For distribution
+    packages the ecosystem names the release (such as Debian:13), so a fix
+    that only exists in a later or development release doesn't count."""
     out = []
     for aff in vuln.get("affected") or []:
-        if (aff.get("package") or {}).get("name") not in (name, None):
+        pkg = aff.get("package") or {}
+        if pkg.get("name") not in (name, None):
+            continue
+        if ecosystem and pkg.get("ecosystem") and pkg["ecosystem"] != ecosystem:
             continue
         for rng in aff.get("ranges") or []:
             out += [e["fixed"] for e in rng.get("events") or [] if "fixed" in e]
@@ -37,8 +43,9 @@ def main() -> int:
         for pkg in result.get("packages") or []:
             info = pkg.get("package") or {}
             name, version = info.get("name", "?"), info.get("version", "?")
+            ecosystem = info.get("ecosystem")
             for vuln in pkg.get("vulnerabilities") or []:
-                fixes = fixed_versions(vuln, name)
+                fixes = fixed_versions(vuln, name, ecosystem)
                 row = (vuln.get("id", "?"), name, version, ", ".join(fixes) or "no fix yet")
                 (fixable if fixes else unfixed).append(row)
     fixable, unfixed = sorted(set(fixable)), sorted(set(unfixed))
