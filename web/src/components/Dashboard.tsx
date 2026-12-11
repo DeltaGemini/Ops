@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   closestCorners,
+  pointerWithin,
   type CollisionDetection,
   DndContext,
   DragOverlay,
@@ -82,12 +83,24 @@ const NEXT_SIZE: Record<Size, Size> = { s: "m", m: "l", l: "s", strip: "s" };
 /** Node tiles also have the compact strip: s, m, l, strip, then s again. */
 const NEXT_NODE_SIZE: Record<Size, Size> = { s: "m", m: "l", l: "strip", strip: "s" };
 
-/** A dragged section only lands on sections; a dragged tile only on tiles and groups. */
-export const collide: CollisionDetection = (args) =>
-  closestCorners({
+/** A dragged section only lands on sections; a dragged tile only on tiles
+ * and groups. A tile goes where the pointer is (a tile under it before the
+ * group around it), so a small target such as an empty group can be hit;
+ * off every target, the nearest one counts. */
+export const collide: CollisionDetection = (args) => {
+  const scoped = {
     ...args,
     droppableContainers: args.droppableContainers.filter((c) => isSection(c.id) === isSection(args.active.id)),
-  });
+  };
+  if (!isSection(args.active.id)) {
+    const under = pointerWithin(scoped);
+    if (under.length) {
+      const tile = under.find((c) => scoped.droppableContainers.find((d) => d.id === c.id)?.data.current?.sortable);
+      return [tile ?? under[0]];
+    }
+  }
+  return closestCorners(scoped);
+};
 
 /** Moves a section to where another one is. Returns a new array. */
 export function moveSection(groups: Group[], from: string, to: string): Group[] {
@@ -261,6 +274,15 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
     }
     const group = findGroup(draft.groups, String(active.id));
     if (!group) return;
+    // Dropped on another section before the drag moved it there (an empty
+    // section, or within the pause after a move): it goes to that section's end
+    // or to the tile it was dropped on.
+    const target = findGroup(draft.groups, String(over.id));
+    if (target && target.id !== group.id) {
+      const at = over.id === target.id ? target.items.length : target.items.indexOf(String(over.id));
+      update((d) => ({ ...d, groups: moveItem(d.groups, String(active.id), target.id, at) }));
+      return;
+    }
     const index = over.id === group.id ? group.items.length - 1 : group.items.indexOf(String(over.id));
     if (index >= 0 && group.items.indexOf(String(active.id)) !== index) {
       update((d) => ({ ...d, groups: moveItem(d.groups, String(active.id), group.id, index) }));
