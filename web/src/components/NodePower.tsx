@@ -3,11 +3,12 @@
 // rebooting are confirmed and sent to the node's executor (which refuses
 // unless its config turns power control on); waking runs the Wake-on-LAN
 // action that names the node. All are recorded with the action runs.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { runText } from "../actions";
 import { api, ApiError } from "../api";
 import type { ActionRun, NodeView, PowerAction } from "../types";
-import { MenuIcon, PowerIcon, RestartIcon } from "./Icons";
+import { PowerIcon, RestartIcon } from "./Icons";
+import { StateChip, type ChipAction } from "./StateChip";
 import { Modal } from "./Modal";
 
 const VERB: Record<PowerAction, string> = {
@@ -38,31 +39,28 @@ export function PowerNote({ run, onDone }: { run: ActionRun | null; onDone: () =
   );
 }
 
-/** The menu button on a node tile: shut down and reboot while the node is
- * online with an executor, wake while it is off and a wake action names it. */
-export function NodePower({ node, title, onSent }: { node: NodeView; title: string; onSent: (r: ActionRun) => void }) {
-  const [open, setOpen] = useState(false);
+/** The state chip on a node tile: online or offline and, for someone who
+ * can make changes, reboot and shut down while the node is online with an
+ * executor, wake while it is off and a wake action names it. */
+export function NodePower({
+  node,
+  title,
+  summary,
+  controls,
+  onSent,
+}: {
+  node: NodeView;
+  title: string;
+  summary?: string;
+  /** Whether the actions are offered (a writable hub, not editing). */
+  controls: boolean;
+  onSent: (r: ActionRun) => void;
+}) {
   const [asking, setAsking] = useState<PowerAction | null>(null);
   const [waking, setWaking] = useState(false);
-  const anchor = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent | KeyboardEvent) => {
-      if (e instanceof KeyboardEvent ? e.key === "Escape" : !anchor.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", close);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", close);
-    };
-  }, [open]);
-
-  const power = Boolean(node.executor && node.online);
-  const wake = !node.online ? node.wake : null;
-  if (!power && !wake) return null;
-  const label = power ? "Shut down or reboot" : "Wake";
+  const power = controls && Boolean(node.executor && node.online);
+  const wake = controls && !node.online ? node.wake : null;
 
   async function sendWake() {
     setWaking(true);
@@ -82,60 +80,38 @@ export function NodePower({ node, title, onSent }: { node: NodeView; title: stri
     setWaking(false);
   }
 
+  const actions: ChipAction[] = [];
+  if (wake) {
+    actions.push({
+      key: "wake",
+      label: "Wake",
+      icon: <PowerIcon />,
+      disabled: !wake.available,
+      title: wake.why_not ?? `Send a Wake-on-LAN packet (${wake.name})`,
+      onSelect: () => void sendWake(),
+    });
+  }
+  if (power) {
+    for (const action of ["reboot", "shutdown"] as const) {
+      actions.push({
+        key: action,
+        label: `${VERB[action]}…`,
+        icon: action === "reboot" ? <RestartIcon /> : <PowerIcon />,
+        onSelect: () => setAsking(action),
+      });
+    }
+  }
+
   return (
     <>
-      <div className="menu-anchor tile-control" ref={anchor}>
-        <button
-          className="icon-button"
-          aria-label={`${label} ${title}`}
-          title={label}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            setOpen((o) => !o);
-          }}
-        >
-          <MenuIcon />
-        </button>
-        {open && (
-          <div className="menu" role="menu">
-            {wake && (
-              <button
-                className="menu-item"
-                role="menuitem"
-                disabled={!wake.available || waking}
-                title={wake.why_not ?? `Send a Wake-on-LAN packet (${wake.name})`}
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setOpen(false);
-                  void sendWake();
-                }}
-              >
-                <PowerIcon /> {waking ? "Waking…" : "Wake"}
-              </button>
-            )}
-            {power &&
-              (["reboot", "shutdown"] as const).map((action) => (
-                <button
-                  key={action}
-                  className="menu-item"
-                  role="menuitem"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setOpen(false);
-                    setAsking(action);
-                  }}
-                >
-                  {action === "reboot" ? <RestartIcon /> : <PowerIcon />} {VERB[action]}…
-                </button>
-              ))}
-          </div>
-        )}
-      </div>
+      <StateChip
+        health={node.online ? "healthy" : "offline"}
+        label={node.online ? "Online" : "Offline"}
+        summary={summary}
+        actions={actions}
+        busy={waking ? "Waking" : null}
+        menuLabel={actions.length ? `${power ? "Shut down or reboot" : "Wake"} ${title}` : undefined}
+      />
       {asking && (
         <ConfirmPower
           node={node}

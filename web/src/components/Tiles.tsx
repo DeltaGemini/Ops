@@ -46,9 +46,7 @@ function SecurityBody({ title, size, editing }: { title: string; size: Size; edi
         </span>
         <div className="tile-text">
           <p className="tile-title">{title}</p>
-          <p className="tile-sub">
-            {s ? `${s.open} open · ${s.accepted} accepted` : "No findings yet"}
-          </p>
+          <p className="tile-sub">{s ? `${s.open} open · ${s.accepted} accepted` : "No findings yet"}</p>
         </div>
         <span className="status" data-health={serious ? "critical" : alerting ? "warning" : "healthy"}>
           {alerting ? `${alerting} to review` : "Nothing to review"}
@@ -58,7 +56,12 @@ function SecurityBody({ title, size, editing }: { title: string; size: Size; edi
         <div className="severity-bar" role="img" aria-label="Open findings by severity">
           {(["critical", "high", "medium", "low"] as const).map((k) =>
             s.by_severity[k] ? (
-              <span key={k} data-severity={k} style={{ flexGrow: s.by_severity[k] / s.open }} title={`${k}: ${s.by_severity[k]}`}>
+              <span
+                key={k}
+                data-severity={k}
+                style={{ flexGrow: s.by_severity[k] / s.open }}
+                title={`${k}: ${s.by_severity[k]}`}
+              >
                 {s.by_severity[k]}
               </span>
             ) : null,
@@ -70,9 +73,7 @@ function SecurityBody({ title, size, editing }: { title: string; size: Size; edi
           {top.map((f) => (
             <li key={f.id}>
               <span className="updates-name">{f.title}</span>
-              <span className="updates-detail">
-                {findingPlace(f, " · ")}
-              </span>
+              <span className="updates-detail">{findingPlace(f, " · ")}</span>
             </li>
           ))}
         </ul>
@@ -114,17 +115,16 @@ const HEALTH_LABEL: Record<Health, string> = {
   offline: "Offline",
 };
 
-export function StatusBadge({ health, label }: { health: Health; label?: string }) {
-  return (
-    <span className="status" data-health={health}>
-      {label ?? HEALTH_LABEL[health]}
-    </span>
-  );
+/** Docker's status without the health check part, which the chip shows. */
+export function shortStatus(status: string): string {
+  return status.replace(/\s*\((healthy|unhealthy|health: starting)\)/i, "").trim();
 }
 
 function stateLabel(c: Container, health: Health): string {
+  if (health === "healthy" && c.status.toLowerCase().includes("(healthy)")) return "Healthy";
   if (health === "warning" && c.state !== "running") return c.state.charAt(0).toUpperCase() + c.state.slice(1);
-  if (health === "stopped" && c.state && c.state !== "exited") return c.state.charAt(0).toUpperCase() + c.state.slice(1);
+  if (health === "stopped" && c.state && c.state !== "exited")
+    return c.state.charAt(0).toUpperCase() + c.state.slice(1);
   return HEALTH_LABEL[health];
 }
 
@@ -141,9 +141,29 @@ interface TileProps {
   writable?: boolean;
 }
 
-export function Tile({ item, title, size, url, icon, hidden, editing, tools, className = "", writable = false }: TileProps) {
+export function Tile({
+  item,
+  title,
+  size,
+  url,
+  icon,
+  hidden,
+  editing,
+  tools,
+  className = "",
+  writable = false,
+}: TileProps) {
   const stale = (item.kind === "node" || item.kind === "container") && !item.node.online;
-  const classes = ["tile", `size-${size}`, `tile-${item.kind}`, item.kind === "link" && "link-tile", stale && "stale", hidden && "is-hidden", editing && "is-editing", className]
+  const classes = [
+    "tile",
+    `size-${size}`,
+    `tile-${item.kind}`,
+    item.kind === "link" && "link-tile",
+    stale && "stale",
+    hidden && "is-hidden",
+    editing && "is-editing",
+    className,
+  ]
     .filter(Boolean)
     .join(" ");
   const body =
@@ -259,23 +279,17 @@ function ContainerBody({
   return (
     <>
       <div className="tile-row">
-        {/* The state is a dot on the icon, so the name gets the room; the
-            word is in its tooltip and read out by screen readers. */}
-        <span className="icon-with-dot">
-          <AppIcon icon={icon} label={title} category={c.service?.category} />
-          <span className="status-dot" data-health={health} title={state} />
-        </span>
+        <AppIcon icon={icon} label={title} category={c.service?.category} />
         <div className="tile-text">
           <p className="tile-title" title={title}>
             {title}
-            <span className="visually-hidden">, {state}</span>
           </p>
           <p className="tile-sub" title={c.image}>
             <span className="node-tag">{node.name}</span>
             {title !== c.name && <span className="tile-sub-text">{c.name}</span>}
           </p>
         </div>
-        <ContainerControls node={node} container={c} title={title} />
+        <ContainerControls node={node} container={c} title={title} health={health} label={state} />
       </div>
       <ControlNote container={c} />
       <dl className="tile-meta">
@@ -288,7 +302,7 @@ function ContainerBody({
         {node.online && c.status && (
           <div>
             <dt className="visually-hidden">Status</dt>
-            <dd>{c.status}</dd>
+            <dd>{shortStatus(c.status)}</dd>
           </div>
         )}
         {ports.length > 0 && (
@@ -308,15 +322,16 @@ function ContainerBody({
           </div>
         )}
       </dl>
-      {node.online && c.state === "running" && (
-        c.widget && (["down", "auth", "error"].includes(c.widget.status ?? "") || (c.widget.stats ?? []).length > 0) ? (
+      {node.online &&
+        c.state === "running" &&
+        (c.widget &&
+        (["down", "auth", "error"].includes(c.widget.status ?? "") || (c.widget.stats ?? []).length > 0) ? (
           <WidgetBody w={c.widget} max={size === "s" ? 4 : 6} />
         ) : c.stats ? (
           <ResourceStats s={c.stats} />
         ) : c.widget ? (
           <WidgetBody w={c.widget} max={size === "s" ? 4 : 6} />
-        ) : null
-      )}
+        ) : null)}
     </>
   );
 }
@@ -337,7 +352,11 @@ function compactBytes(n: number): string {
 function ResourceStats({ s }: { s: ContainerStats }) {
   const rate = (v: number | null | undefined) => (v == null ? "–" : `${compactBytes(v)}/s`);
   const items = [
-    { label: "CPU", value: s.cpu == null ? "–" : `${s.cpu < 10 ? s.cpu.toFixed(1) : Math.round(s.cpu)} %`, title: "Percent of one core" },
+    {
+      label: "CPU",
+      value: s.cpu == null ? "–" : `${s.cpu < 10 ? s.cpu.toFixed(1) : Math.round(s.cpu)} %`,
+      title: "Percent of one core",
+    },
     {
       label: "MEM",
       value: compactBytes(s.mem_used),
@@ -374,13 +393,25 @@ function statValue(s: WidgetStat): string {
 
 function WidgetBody({ w, max }: { w: WidgetView; max: number }) {
   if (w.status === "down") {
-    return <p className="widget-note" data-tone="critical">Not responding{w.error ? ` (${w.error})` : ""}</p>;
+    return (
+      <p className="widget-note" data-tone="critical">
+        Not responding{w.error ? ` (${w.error})` : ""}
+      </p>
+    );
   }
   if (w.status === "auth") {
-    return <p className="widget-note" data-tone="warning">Credentials refused. Update them in Edit layout.</p>;
+    return (
+      <p className="widget-note" data-tone="warning">
+        Credentials refused. Update them in Edit layout.
+      </p>
+    );
   }
   if (w.status === "error") {
-    return <p className="widget-note" data-tone="warning">{w.error ?? "Unexpected response"}</p>;
+    return (
+      <p className="widget-note" data-tone="warning">
+        {w.error ?? "Unexpected response"}
+      </p>
+    );
   }
   const stats = w.stats ?? [];
   if (stats.length === 0) {
@@ -409,7 +440,8 @@ function NodeStrip({ node, title, icon }: { node: NodeView; title: string; icon?
   const m = node.metrics;
   const host = node.host;
   const cells: { key: string; value: string; label: string; fill: number; title: string }[] = [];
-  if (m?.cpu != null) cells.push({ key: "cpu", value: `${Math.round(m.cpu)} %`, label: "CPU", fill: m.cpu, title: "CPU use" });
+  if (m?.cpu != null)
+    cells.push({ key: "cpu", value: `${Math.round(m.cpu)} %`, label: "CPU", fill: m.cpu, title: "CPU use" });
   if (m?.mem_percent != null)
     cells.push({
       key: "ram",
@@ -432,7 +464,11 @@ function NodeStrip({ node, title, icon }: { node: NodeView; title: string; icon?
         <AppIcon icon={icon} label={title} small />
         <span className="node-strip-name">{title}</span>
         <span className="node-strip-up muted">
-          {node.online ? (host && host.uptime > 0 ? `up ${duration(host.uptime)}` : "online") : `offline · ${ago(node.last_seen)}`}
+          {node.online
+            ? host && host.uptime > 0
+              ? `up ${duration(host.uptime)}`
+              : "online"
+            : `offline · ${ago(node.last_seen)}`}
         </span>
       </div>
       {cells.length > 0 && (
@@ -498,8 +534,19 @@ function NodeBody({
           <p className="tile-title">{title}</p>
           <p className="tile-sub">{host?.os || "Node"}</p>
         </div>
-        <StatusBadge health={node.online ? "healthy" : "offline"} label={node.online ? "Online" : "Offline"} />
-        {writable && !editing && <NodePower node={node} title={title} onSent={setPowerRun} />}
+        <NodePower
+          node={node}
+          title={title}
+          summary={
+            node.online
+              ? host && host.uptime > 0
+                ? `Up ${duration(host.uptime)}`
+                : undefined
+              : `Last seen ${ago(node.last_seen)}`
+          }
+          controls={writable && !editing}
+          onSent={setPowerRun}
+        />
       </div>
       <PowerNote run={powerRun} onDone={clearPowerRun} />
       <dl className="tile-meta">
@@ -591,7 +638,10 @@ function NodeBody({
           {outages.open
             ? `Offline since ${ago(outages.open.started_at)}`
             : `${outages.count_7d} outage${outages.count_7d === 1 ? "" : "s"} in 7 days`}
-          {!outages.open && last && last.ended_at && ` · last ${ago(last.ended_at)}, ${duration(last.ended_at - last.started_at)}`}
+          {!outages.open &&
+            last &&
+            last.ended_at &&
+            ` · last ${ago(last.ended_at)}, ${duration(last.ended_at - last.started_at)}`}
         </p>
       )}
       {size !== "s" && !editing && m && <ChartSlot node={node} writable={writable} />}
