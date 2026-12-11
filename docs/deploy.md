@@ -43,7 +43,7 @@ writing files by hand.
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.30
+    image: ghcr.io/OWNER/ops-hub:0.31
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -163,6 +163,33 @@ Notifications come from ntfy (section 6): subscribe to your topic in the
 ntfy app. Ops itself sends no push notifications and the installed app
 does no background work.
 
+### Your own icon
+
+To use your own favicon and app icon instead of Ops's, put the files in a
+folder on the hub's host and mount it read-only, pointing
+`OPS_APP_ICONS_DIR` at it:
+
+```yaml
+    environment:
+      OPS_APP_ICONS_DIR: /app-icons
+    volumes:
+      - /path/on/host/app-icons:/app-icons:ro
+```
+
+The hub serves only these names from the folder; any you leave out keep
+Ops's own icon:
+
+| File | Used for |
+|---|---|
+| `favicon.svg` | browser tab (an SVG; it may embed a PNG) |
+| `ops-180.png` | iPhone and iPad home screen (180 × 180 px) |
+| `ops-192.png` | Android home screen (192 × 192 px) |
+| `ops-512.png` | install dialog and splash screen (512 × 512 px) |
+| `ops-maskable-512.png` | Android adaptive icon (512 × 512 px, the artwork inside the central 80 %) |
+
+Phones keep an installed app's icon: remove the app from the home screen
+and install it again to pick up a new one.
+
 ## 3. The agent (nodes with Docker)
 
 Save the node's key, readable by the agent's uid (65532):
@@ -191,7 +218,7 @@ services:
       - "127.0.0.1:2375:2375"   # reachable from this host only
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.30
+    image: ghcr.io/OWNER/ops-agent:0.31
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
@@ -457,7 +484,7 @@ way (same owner and mode).
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.30
+    image: ghcr.io/OWNER/ops-hub:0.31
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -893,7 +920,7 @@ services:
       - ops-scanner:/scanner
 
   ops-worker:
-    image: ghcr.io/OWNER/ops-worker:0.30
+    image: ghcr.io/OWNER/ops-worker:0.31
     container_name: ops-worker
     restart: unless-stopped
     depends_on:
@@ -1175,6 +1202,7 @@ Hub:
 | `OPS_DATA_DIR` | `/data` | database, keys, certificate |
 | `OPS_ADMIN_PASSWORD_FILE` | – | file holding the admin password |
 | `OPS_THEMES_DIR` | – | folder of custom theme token files (see [themes.md](themes.md)) |
+| `OPS_APP_ICONS_DIR` | – | folder with your own favicon and app icons (see "Your own icon") |
 | `OPS_ICON_CDN` | `https://cdn.jsdelivr.net` | where browsers load tile icons from: an `https://` origin serving jsDelivr's paths (for example a mirror), or `off` for letters only |
 | `OPS_OFFLINE_AFTER` | `60` | seconds of silence before a node shows offline and an outage is recorded |
 | `OPS_AGENT_INTERVAL` | `10` | seconds between agent checks |

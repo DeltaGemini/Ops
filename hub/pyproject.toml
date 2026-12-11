@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 [project]
 name = "ops-hub"
-version = "0.30.3"
+version = "0.31.0"
 description = "Ops hub: web UI, API and storage"
 license = "AGPL-3.0-or-later"
 requires-python = ">=3.12"
