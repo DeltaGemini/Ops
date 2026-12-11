@@ -11,6 +11,9 @@
    painted over the background image layer. */
 html {
   background: var(--ops-color-bg);
+  /* Nothing too wide (a long name, a big text size) may make the page
+     scroll sideways on a phone; it is cut at the screen edge instead. */
+  overflow-x: clip;
 }
 
 html,
@@ -641,6 +644,12 @@ a {
 
 .group-toggle[aria-expanded="false"] .group-chevron {
   transform: rotate(-90deg);
+}
+
+/* A long section name shortens with an ellipsis rather than widening the
+   section past the screen. */
+.group-head > .group-title {
+  min-width: 0;
 }
 
 .group-title-text {
@@ -1317,6 +1326,14 @@ button.state-chip:focus-visible {
   }
   .page {
     padding: var(--ops-space-4) var(--ops-space-3);
+  }
+}
+
+/* The narrowest phones (or a large text size): the logo gives its room to
+   the buttons, so none overlap. */
+@media (max-width: 23rem) {
+  .header .logo {
+    display: none;
   }
 }
 
