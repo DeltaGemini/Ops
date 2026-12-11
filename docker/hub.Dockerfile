@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Hub image: web UI, API and agent endpoint. Build from the repository root:
 #   docker build -f docker/hub.Dockerfile .
-# Base images are pinned by digest; update them deliberately.
+# Base images are pinned by digest; update them deliberately. Debian
+# security updates are applied on top at build time, so a release includes
+# fixes the base image doesn't have yet.
 
 # The web UI is the same on every platform, so build it once on the
 # builder's own platform.
@@ -21,8 +23,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     OPS_DATA_DIR=/data \
     OPS_WEB_DIR=/app/web
 WORKDIR /app
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/*
 COPY hub/requirements.txt hub/requirements.txt
-RUN pip install --require-hashes --only-binary=:all: -r hub/requirements.txt
+# pip is only needed to install the requirements. Removing it afterwards also
+# removes the copies of other packages it bundles (urllib3, msgpack,
+# setuptools), which scanners report and the hub never uses.
+RUN pip install --require-hashes --only-binary=:all: -r hub/requirements.txt \
+ && pip uninstall -y pip \
+ && rm -rf /usr/local/lib/python3.13/ensurepip /usr/local/bin/pip*
 COPY hub/ops_hub hub/ops_hub
 COPY --from=web /src/web/dist web
 COPY LICENSE THIRD_PARTY_NOTICES.md PERMISSIONS.md ./
