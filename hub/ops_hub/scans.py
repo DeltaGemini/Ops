@@ -376,7 +376,7 @@ def container_finding(node: str, arch: str, c: dict[str, Any], updates: dict[str
               "update the image, or ask its maintainer for one. " if fixes else
               "None of them has a fix yet; watch for an image update. ")
     running = c.get("image_id") or ref.digest or ""
-    if running and running not in {v for v in ids.values() if v}:
+    if running and running not in {v for v in ids.values() if v} | set(entry.get("variants") or []):
         detail += ("This container runs an older image than its tag now points to, and the scan is of the newer "
                    "one: update the container first. ")
     pin = pinned(c.get("image", ""), entry) if fixable.get("critical") else None

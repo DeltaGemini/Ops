@@ -353,9 +353,18 @@ class Client:
                 raise RegistryError(f"{ref.name} has no image for linux/{arch}")
             out["index"] = top
             out["manifest"] = entry["digest"]
+            # Other images for the same architecture, such as amd64 v2 and v3
+            # builds: Docker may pull one of those instead, on a CPU that
+            # supports it, so a container running one is up to date too.
+            others = [m["digest"] for m in same_arch(data.get("manifests") or [], arch) if m is not entry]
             media, data, _ = self.manifest(ref, entry["digest"])
-        config = (data.get("config") or {}).get("digest")
-        out["config"] = config if isinstance(config, str) and _DIGEST.match(config) else None
+            variants = []
+            for digest in others[:MAX_VARIANTS]:
+                _, vdata, _ = self.manifest(ref, digest)
+                variants += [digest, _config(vdata)]
+            if variants:
+                out["variants"] = [v for v in variants if v]
+        out["config"] = _config(data)
         return out
 
     def tags(self, ref: ImageRef) -> list[str]:
@@ -378,6 +387,24 @@ class Client:
                 break
             path = target.path[len(prefix) :] + (f"?{target.query}" if target.query else "")
         return found
+
+
+MAX_VARIANTS = 4  # other images of one architecture worth fetching
+
+
+def _config(manifest: dict[str, Any]) -> str | None:
+    config = (manifest.get("config") or {}).get("digest")
+    return config if isinstance(config, str) and _DIGEST.match(config) else None
+
+
+def same_arch(manifests: list[dict[str, Any]], arch: str) -> list[dict[str, Any]]:
+    """Every index entry for linux/`arch`, whatever its variant."""
+    return [
+        m for m in manifests
+        if (m.get("platform") or {}).get("os") == "linux"
+        and (m.get("platform") or {}).get("architecture") == arch
+        and _DIGEST.match(str(m.get("digest", "")))
+    ]
 
 
 _ARCH_VARIANTS = {"arm64": {"v8", ""}, "arm": {"v7", ""}, "amd64": {""}}

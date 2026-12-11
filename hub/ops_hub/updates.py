@@ -78,11 +78,15 @@ def check_image(client: Client, ref: ImageRef, arch: str, cache: dict[str, Any],
     }
     try:
         top = client.head_digest(ref)
-        ckey = f"{ref.registry}/{ref.repository}@{top}|{arch}"
+        # "|2": entries from before other variants were looked up are
+        # resolved once more.
+        ckey = f"{ref.registry}/{ref.repository}@{top}|{arch}|2"
         ids = cache.get(ckey)
         if ids is None:
             ids = client.resolve(ref, top, arch)
             cache[ckey] = ids
+        ids = dict(ids)
+        entry["variants"] = ids.pop("variants", [])
         entry["ids"] = ids
         # What the tag points to now (for a multi-platform image, its index):
         # the digest to pin to, for containers pinned by digest.
@@ -119,7 +123,7 @@ def container_update(container: dict[str, Any], arch: str, results: dict[str, An
         return {**base, "status": "unchecked", "newer": [], "major": [], "checked_at": None, "error": None}
     if entry.get("error") or not entry.get("ids"):
         return {**base, "status": "unknown", "newer": [], "major": [], "checked_at": entry.get("checked_at"), "error": entry.get("error")}
-    ids = {v for v in entry["ids"].values() if v}
+    ids = {v for v in entry["ids"].values() if v} | set(entry.get("variants") or [])
     local = container.get("image_id") or ref.digest or ""
     status = "current" if local in ids else "update"
     newer = entry.get("newer") or []

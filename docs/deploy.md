@@ -455,6 +455,10 @@ Ops comes in a later version.
 | Couldn't check | image built locally or private (registries answer both the same way), registry unreachable or rate limit reached; the reason is shown |
 | Up to date | the container runs the newest image for its tag |
 
+Some images offer more than one build for an architecture, such as amd64
+v2 and v3 builds for newer processors, and Docker pulls the one that suits
+the node. A container running any of them counts as up to date.
+
 Checks are anonymous and light: one `HEAD` request per image and node
 architecture, which Docker Hub doesn't count against its pull limit;
 manifests are fetched only when a tag moved. The standby shows the
