@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /** Pieces of the dashboard: sections with their tiles, the section nav, the tile editor and hub banners. */
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -129,6 +130,22 @@ export function GroupSection({
 }: GroupProps) {
   const columns = group.columns ?? null;
   const { setNodeRef } = useDroppable({ id: group.id });
+  // A stable ref: a new function on every render would make dnd-kit forget
+  // and re-measure the drop zone each time, which loops while dragging.
+  const grid = useRef<HTMLDivElement | null>(null);
+  const setGridRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      grid.current = el;
+      setNodeRef(el);
+    },
+    [setNodeRef],
+  );
+  useLayoutEffect(() => {
+    const el = grid.current;
+    if (!el) return;
+    if (columns) el.style.setProperty("--ops-section-columns", String(columns));
+    else el.style.removeProperty("--ops-section-columns");
+  }, [columns]);
   const sortable = useSortable({ id: sectionId(group.id), disabled: !editing });
   return (
     <section
@@ -230,13 +247,7 @@ export function GroupSection({
         className="grid"
         id={`grid-${group.id}`}
         data-columns={columns ?? undefined}
-        ref={(el) => {
-          setNodeRef(el);
-          if (el) {
-            if (columns) el.style.setProperty("--ops-section-columns", String(columns));
-            else el.style.removeProperty("--ops-section-columns");
-          }
-        }}
+        ref={setGridRef}
         hidden={collapsed}
       >
         {children}
