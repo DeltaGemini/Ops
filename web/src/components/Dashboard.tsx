@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   closestCorners,
   type CollisionDetection,
@@ -43,6 +44,8 @@ import {
 import type { Dashboard as DashboardData, Group, Layout, Link, Size } from "../types";
 import { IconCdn } from "./AppIcon";
 import { EditIcon, PlusIcon } from "./Icons";
+import { DropMenu } from "./DropMenu";
+import { HEADER_TOOLS_ID } from "./Header";
 import { SecurityData, Tile, UpdatesData } from "./Tiles";
 import { WidgetDialog } from "./WidgetDialog";
 import { useNarrow } from "../narrow";
@@ -151,6 +154,17 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
     return !!item && !hidden.has(key) && (!searching || matchesSearch(item, layout, query));
   };
   const visibleCount = editing ? 0 : shownGroups.reduce((n, g) => n + g.items.filter(shown).length, 0);
+
+  // The layout controls sit in the page header, next to the hub's name.
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setHeaderSlot(document.getElementById(HEADER_TOOLS_ID)), []);
+
+  function addWidget(key: string) {
+    update((d) => {
+      const groups = d.groups.length ? d.groups : [{ id: "g-overview", title: "Overview", items: [] }];
+      return { ...d, groups: groups.map((g, i) => (i === 0 ? { ...g, items: [key, ...g.items] } : g)) };
+    });
+  }
 
   function startEditing() {
     setError(null);
@@ -264,94 +278,119 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
             </div>
           ))}
 
-        <div className="toolbar">
-          {editing ? (
-            <>
-              <button className="button primary" onClick={save} disabled={saving}>
-                {saving ? "Saving…" : "Save layout"}
-              </button>
-              <button className="button" onClick={() => setDraft(null)} disabled={saving}>
-                Cancel
-              </button>
-              <button
-                className="button"
-                onClick={() =>
-                  update((d) => ({
-                    ...d,
-                    groups: [...d.groups, { id: `g-${Date.now().toString(36)}`, title: "New group", items: [] }],
-                  }))
-                }
-              >
-                Add group
-              </button>
-              <button className="button" onClick={() => setTileEdit({ newLinkIn: LINKS_GROUP })}>
-                <PlusIcon /> Add link
-              </button>
-              {!draft.groups.some((g) => g.items.includes(UPDATES_WIDGET)) && (
-                <button
-                  className="button"
-                  onClick={() =>
-                    update((d) => {
-                      const groups = d.groups.length ? d.groups : [{ id: "g-overview", title: "Overview", items: [] }];
-                      return {
-                        ...d,
-                        groups: groups.map((g, i) => (i === 0 ? { ...g, items: [UPDATES_WIDGET, ...g.items] } : g)),
-                      };
-                    })
+        {headerSlot &&
+          createPortal(
+            editing ? (
+              <>
+                <button className="button primary" onClick={save} disabled={saving}>
+                  {saving ? "Saving…" : "Save"}
+                </button>
+                <button className="button" onClick={() => setDraft(null)} disabled={saving}>
+                  Cancel
+                </button>
+                <DropMenu
+                  title="Add to the dashboard"
+                  buttonClassName="button"
+                  label={
+                    <>
+                      <PlusIcon /> <span className="header-tool-text">Add</span>
+                    </>
                   }
                 >
-                  <PlusIcon /> Add Updates widget
-                </button>
-              )}
-              {!draft.groups.some((g) => g.items.includes(SECURITY_WIDGET)) && (
+                  {(close) => (
+                    <>
+                      <button
+                        className="menu-item"
+                        role="menuitem"
+                        onClick={() => {
+                          close();
+                          update((d) => ({
+                            ...d,
+                            groups: [...d.groups, { id: `g-${Date.now().toString(36)}`, title: "New group", items: [] }],
+                          }));
+                        }}
+                      >
+                        Group
+                      </button>
+                      <button
+                        className="menu-item"
+                        role="menuitem"
+                        onClick={() => {
+                          close();
+                          setTileEdit({ newLinkIn: LINKS_GROUP });
+                        }}
+                      >
+                        Link…
+                      </button>
+                      {!draft.groups.some((g) => g.items.includes(UPDATES_WIDGET)) && (
+                        <button
+                          className="menu-item"
+                          role="menuitem"
+                          onClick={() => {
+                            close();
+                            addWidget(UPDATES_WIDGET);
+                          }}
+                        >
+                          Updates widget
+                        </button>
+                      )}
+                      {!draft.groups.some((g) => g.items.includes(SECURITY_WIDGET)) && (
+                        <button
+                          className="menu-item"
+                          role="menuitem"
+                          onClick={() => {
+                            close();
+                            addWidget(SECURITY_WIDGET);
+                          }}
+                        >
+                          Security widget
+                        </button>
+                      )}
+                    </>
+                  )}
+                </DropMenu>
+              </>
+            ) : (
+              <>
                 <button
                   className="button"
-                  onClick={() =>
-                    update((d) => {
-                      const groups = d.groups.length ? d.groups : [{ id: "g-overview", title: "Overview", items: [] }];
-                      return {
-                        ...d,
-                        groups: groups.map((g, i) => (i === 0 ? { ...g, items: [SECURITY_WIDGET, ...g.items] } : g)),
-                      };
-                    })
-                  }
+                  onClick={startEditing}
+                  disabled={!data.hub.writable}
+                  title={data.hub.writable ? "Edit layout" : "Edit the layout on the primary hub"}
+                  aria-label="Edit layout"
                 >
-                  <PlusIcon /> Add Security widget
+                  <EditIcon /> <span className="header-tool-text">Edit</span>
                 </button>
-              )}
+                {hidden.size > 0 && <span className="header-tool-note">{hidden.size} hidden</span>}
+              </>
+            ),
+            headerSlot,
+          )}
+
+        {(editing || narrow || searching || error) && (
+          <div className="toolbar">
+            {editing && (
               <span className="group-count">
                 Drag tiles and sections by their handles. Hidden tiles are shown faded while editing.
               </span>
-            </>
-          ) : (
-            <>
-              <button
-                className="button"
-                onClick={startEditing}
-                disabled={!data.hub.writable}
-                title={data.hub.writable ? undefined : "Edit the layout on the primary hub"}
-              >
-                <EditIcon /> Edit layout
+            )}
+            {!editing && narrow && (
+              <button className="button" aria-pressed={details} onClick={() => setDetails(!details)}>
+                {details ? "Fewer details" : "More details"}
               </button>
-              {narrow && (
-                <button className="button" aria-pressed={details} onClick={() => setDetails(!details)}>
-                  {details ? "Fewer details" : "More details"}
-                </button>
-              )}
-              {hidden.size > 0 && <span className="group-count">{hidden.size} hidden</span>}
-              {searching && (
-                <span className="group-count" aria-live="polite">
-                  {visibleCount} {visibleCount === 1 ? "match" : "matches"} for “{query.trim()}”
-                </span>
-              )}
-            </>
-          )}
-          {error && (
-            <span className="error-text" role="alert">
-              {error}
-            </span>
-          )}
-        </div>
+            )}
+            {!editing && searching && (
+              <span className="group-count" aria-live="polite">
+                {visibleCount} {visibleCount === 1 ? "match" : "matches"} for “{query.trim()}”
+              </span>
+            )}
+            {error && (
+              <span className="error-text" role="alert">
+                {error}
+              </span>
+            )}
+          </div>
+        )}
 
         {items.size === 0 ? (
           <div className="empty">

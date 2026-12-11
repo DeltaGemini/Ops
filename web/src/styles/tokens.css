@@ -318,7 +318,7 @@
   --ops-section-nav: block;
   --ops-section-nav-width: 11rem;
   --ops-section-nav-gap: var(--ops-space-4);
-  --ops-section-nav-radius: 4px 999px 999px 4px;
+  --ops-section-nav-radius: 999px;
   --ops-section-nav-item-height: 2.5rem;
   --ops-section-nav-text: #000000;
 

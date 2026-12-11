@@ -43,7 +43,7 @@ writing files by hand.
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.32
+    image: ghcr.io/OWNER/ops-hub:0.33
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -218,7 +218,7 @@ services:
       - "127.0.0.1:2375:2375"   # reachable from this host only
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.32
+    image: ghcr.io/OWNER/ops-agent:0.33
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
@@ -293,7 +293,8 @@ journalctl -u ops-agent -n 20
 ## 5. Check
 
 Open `http://hub-a.example.internal:8080`, log in with the admin password,
-and each node appears with its containers. Use **Edit layout** to group,
+and each node appears with its containers. Use **Edit** (in the header,
+next to the hub's name) to group,
 reorder, resize and hide tiles; the layout is stored on the hub, so every
 device shows the same one.
 
@@ -301,10 +302,17 @@ The resize button cycles a tile through small, medium and large. Node tiles
 have a fourth size, **strip**: one slim tile per node with CPU, RAM,
 temperature and uptime, for a row of nodes across the top of a dashboard.
 
-Every section uses the same columns, so a tile of a given size is the same
-width in every section, and stays that width while you edit the layout
-(hidden tiles showing there don't change it). The last row of a section
-may be partly filled.
+Every section uses the same columns: six on a desktop, then four, two and
+one as the screen narrows. A small tile takes one column, a medium one two
+(node tiles start medium, so three nodes share a row) and a large one three
+(a whole row at four columns). So a tile of a given size is the same width
+in every section, and stays that width while you edit the layout. The last
+row of a section may be partly filled.
+
+While editing, the header holds **Save**, **Cancel** and **Add** (a group, a
+link, the Updates or Security widget). On a phone, Actions, History, the
+theme and Log out are in the ⋮ menu next to Updates and Alerts. A page left
+open after the hub is updated says so and offers **Reload**.
 
 To see what an agent would report without connecting to a hub:
 
@@ -391,7 +399,7 @@ maximum. Use **Send a test alert** on the Alerts page to check.
 
 **Service widgets.** Every discovered service gets a reachability check.
 For Jellyfin, Immich, AdGuard Home, Sonarr, Radarr, Lidarr, Readarr and
-Prowlarr, open **Edit layout**, press the key button on the tile and paste
+Prowlarr, open **Edit**, press the key button on the tile and paste
 an API key (AdGuard Home: its username and password). The hub must be able
 to reach each service at the address shown; set another one on the tile if
 not. Credentials are stored encrypted and never shown again.
@@ -434,7 +442,7 @@ primary's results, copied with the setup, and never contacts registries.
 - Change the schedule with `OPS_UPDATE_INTERVAL` (seconds; `0` for Check
   now only).
 - Skip a container with the label `ops.updates=off`.
-- Show a summary on the dashboard: **Edit layout**, then **Add Updates
+- Show a summary on the dashboard: **Edit**, then **Add** → **Updates
   widget**. Container tiles show an **Update** badge either way.
 - **Release notes** appear when the image says where its source lives (the
   `org.opencontainers.image.source` label). For GitHub projects they open
@@ -483,7 +491,7 @@ way (same owner and mode).
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.32
+    image: ghcr.io/OWNER/ops-hub:0.33
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -876,7 +884,7 @@ badge and send one ntfy alert when they first appear; medium and low ones
 wait on the Alerts page for review. **Review by type** groups the open
 findings by kind, so you can accept every finding of one kind at once (for
 example every container without limits) after a confirm. The **Security**
-widget (Edit layout → Add Security widget) shows the counts and the worst
+widget (Edit → Add → Security widget) shows the counts and the worst
 findings on the dashboard.
 
 ### Image vulnerabilities (scanner worker, optional)
@@ -920,7 +928,7 @@ services:
       - ops-scanner:/scanner
 
   ops-worker:
-    image: ghcr.io/OWNER/ops-worker:0.32
+    image: ghcr.io/OWNER/ops-worker:0.33
     container_name: ops-worker
     restart: unless-stopped
     depends_on:
@@ -1277,8 +1285,8 @@ dashboards use, so names from an existing dashboard config work unchanged:
 Each container gets a default icon from the service Ops recognised or its
 image name; nodes get one from their operating system. A tile shows its
 first letter when no icon by that name exists. To change a tile's name, icon
-or the address it opens, use **Edit layout** and the pencil button on the
-tile. **Add link** (or the + beside a group's name) creates a link tile with
+or the address it opens, use **Edit** and the pencil button on the
+tile. **Add** → **Link** (or the + beside a group's name) creates a link tile with
 a name, address, optional description and icon. Links are saved with the
 layout, so the standby shows them too.
 

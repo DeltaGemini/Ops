@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { staleVersion, WEB_VERSION } from "./version";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "./api";
 import { ActionsPage } from "./components/ActionsPage";
@@ -184,6 +185,16 @@ export function App() {
       )}
       {data && status !== "login" && (
         <>
+          {staleVersion(data.hub.version) && (
+            <div className="page page-notice">
+              <div className="banner" data-tone="warning" role="status">
+                This hub now runs Ops {data.hub.version}; this page is still {WEB_VERSION}.
+                <button className="button" onClick={() => window.location.reload()}>
+                  Reload
+                </button>
+              </div>
+            </div>
+          )}
           {error && (
             <div className="page">
               <div className="banner" data-tone="critical" role="alert">
@@ -211,3 +222,4 @@ export function App() {
     </>
   );
 }
+

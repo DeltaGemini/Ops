@@ -114,6 +114,42 @@ a {
   flex: 1;
 }
 
+/* A page's own controls (the dashboard's Edit, or Save, Cancel and Add
+   while editing), next to the hub's name. */
+.header-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--ops-space-2);
+  min-width: 0;
+}
+
+.header-tools:empty {
+  display: none;
+}
+
+.header-tools .button {
+  min-height: 2rem;
+  padding-block: 0;
+}
+
+.header-tool-note {
+  font-size: var(--ops-text-xs);
+  color: var(--ops-color-text-muted);
+  white-space: nowrap;
+}
+
+.menu-item svg {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+/* On wide screens every header button shows; narrow ones fold Actions,
+   History, Theme and Log out into one menu next to Updates and Alerts. */
+.header-more {
+  display: none;
+}
+
 .icon-button {
   position: relative;
   display: inline-grid;
@@ -231,6 +267,11 @@ a {
   max-width: 110rem;
   margin: 0 auto;
   padding: var(--ops-space-5) var(--ops-space-4) var(--ops-space-6);
+}
+
+/* A notice above the page itself, such as "this hub runs a newer Ops". */
+.page.page-notice {
+  padding-bottom: 0;
 }
 
 .banner {
@@ -643,7 +684,6 @@ a {
 }
 
 .grid {
-  container-type: inline-size;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(var(--ops-tile-min), 100%), 1fr));
   gap: var(--ops-space-3);
@@ -926,19 +966,32 @@ button.state-chip:focus-visible {
   flex: 1;
 }
 
-.size-wrap-m {
-  grid-column: span 2;
+/* Every section has the same columns, set by its width: 6 on a desktop,
+   then 4, 2 and 1. Small tiles take one column, medium two (node tiles by
+   default, so three fit on a row), large three (a whole row at 4 columns). */
+.group {
+  container: group / inline-size;
 }
 
-.size-wrap-l {
-  grid-column: span 3;
+.group .grid {
+  --ops-grid-columns: 1;
+  grid-template-columns: repeat(var(--ops-grid-columns), minmax(0, 1fr));
 }
 
-@container (max-width: 40rem) {
+@container group (min-width: 34rem) {
+  .group .grid { --ops-grid-columns: 2; }
   .size-wrap-m,
-  .size-wrap-l {
-    grid-column: span 1;
-  }
+  .size-wrap-l { grid-column: span 2; }
+}
+
+@container group (min-width: 52rem) {
+  .group .grid { --ops-grid-columns: 4; }
+  .size-wrap-l { grid-column: span 4; }
+}
+
+@container group (min-width: 84rem) {
+  .group .grid { --ops-grid-columns: 6; }
+  .size-wrap-l { grid-column: span 3; }
 }
 
 /* The compact node tile takes one column at most widths. */
@@ -999,12 +1052,6 @@ button.state-chip:focus-visible {
 .node-strip-label {
   font-size: var(--ops-text-xs);
   color: var(--ops-color-text-muted);
-}
-
-@container (min-width: 40.01rem) and (max-width: 62rem) {
-  .size-wrap-l {
-    grid-column: span 2;
-  }
 }
 
 .tile.stale {
@@ -1195,6 +1242,12 @@ button.state-chip:focus-visible {
 /* Narrow screens: the header search folds into a button, and opens over
    the header's left side when used. */
 @media (max-width: 48rem) {
+  .header-wide {
+    display: none;
+  }
+  .header-more {
+    display: block;
+  }
   .header-search .search-icon,
   .header-search input {
     display: none;
@@ -1205,7 +1258,7 @@ button.state-chip:focus-visible {
   .header-search.open {
     position: absolute;
     inset: 0 auto 0 var(--ops-space-3);
-    right: calc(var(--ops-space-4) + 2.25rem + var(--ops-space-3));
+    right: var(--ops-space-3);
     z-index: 2;
     background: var(--ops-color-header);
   }
@@ -1224,6 +1277,10 @@ button.state-chip:focus-visible {
 
 @media (max-width: 36rem) {
   .hub-chip .hub-name {
+    display: none;
+  }
+  .header-tool-text,
+  .header-tool-note {
     display: none;
   }
   /* Room for every header button: tighter spacing, and the hub chip only
@@ -2578,4 +2635,12 @@ select {
 /* The status line lines up with the name, not the icon. */
 .tile-row:has(> .avatar):has(> .state-chip-anchor) ~ .tile-meta {
   padding-left: calc(3rem + var(--ops-space-3));
+}
+
+/* On the narrowest tiles the container's own name has no room beside the
+   node tag and the chip; it is still in the tile's settings. */
+@container tile (max-width: 15rem) {
+  .tile-row:has(> .state-chip-anchor) .tile-sub-text {
+    display: none;
+  }
 }
