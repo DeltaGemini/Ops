@@ -53,9 +53,10 @@ jobs:
       - name: Python and npm lockfiles (OSV-Scanner)
         run: |
           set -uo pipefail
+          code=0
           osv-scanner scan source --format json --output-file "$RUNNER_TEMP/deps.json" \
-            -L hub/requirements.txt -L web/package-lock.json
-          code=$?
+            -L hub/requirements.txt -L web/package-lock.json \
+            || code=$?
           # 0: nothing found, 1: findings (judged below), anything else: the scan failed.
           if [ "$code" -gt 1 ]; then echo "osv-scanner failed with exit code $code"; exit "$code"; fi
           python3 scripts/fixable-vulns.py "$RUNNER_TEMP/deps.json" "Dependencies"
@@ -88,8 +89,9 @@ jobs:
       - name: Scan the image
         run: |
           set -uo pipefail
-          osv-scanner scan image --archive --format json --output-file "$RUNNER_TEMP/image.json" "$RUNNER_TEMP/image.tar"
-          code=$?
+          code=0
+          osv-scanner scan image --archive --format json --output-file "$RUNNER_TEMP/image.json" "$RUNNER_TEMP/image.tar" \
+            || code=$?
           if [ "$code" -gt 1 ]; then echo "osv-scanner failed with exit code $code"; exit "$code"; fi
           # Fails only on findings with a fix available; the rest are listed.
           python3 scripts/fixable-vulns.py "$RUNNER_TEMP/image.json" "${{ matrix.image }} image"
