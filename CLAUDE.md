@@ -125,5 +125,11 @@ Ops never sends telemetry or phones home.
 - Never remove or change someone's existing services on your own initiative.
   Explain the trade-off briefly and let the owner decide.
 - Keep each build phase usable on its own.
+- Check for known vulnerabilities in everything Ops ships: its Go, Python and
+  npm dependencies and its hub, agent and worker images. The
+  `Vulnerabilities` workflow does this on every pull request and weekly; it
+  fails on any finding with a fix available. Treat a failure as work to do
+  (update the dependency or rebuild), never as something to silence. Before
+  proposing a release, make sure the latest run on `main` is green.
 - Install hooks once per clone:
   `pre-commit install --hook-type pre-commit --hook-type commit-msg`

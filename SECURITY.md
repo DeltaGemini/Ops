@@ -3,6 +3,16 @@
 Ops manages other software on your machines, so security reports are
 welcome and taken seriously.
 
+## Known vulnerabilities in dependencies
+
+The `Vulnerabilities` workflow checks Ops's Go, Python and npm dependencies
+(OSV-Scanner and govulncheck) and its container images on every pull request
+and once a week. It fails on any finding with a fixed version available.
+Findings in the base images that their distribution hasn't fixed yet are
+listed in the run's summary; each release picks up their fixes once
+published, because the hub image applies Debian's security updates when it
+is built.
+
 ## Reporting a vulnerability
 
 Please report vulnerabilities **privately** through GitHub: open the
