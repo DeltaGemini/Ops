@@ -46,16 +46,19 @@ export function App() {
 
   // Each page has its own title, and moving to another page moves the
   // keyboard and screen reader focus to its heading.
-  const firstView = useRef(true);
   useEffect(() => {
     const label = { dashboard: "Dashboard", alerts: "Alerts", updates: "Updates", history: "History", actions: "Actions" }[view];
     document.title = status === "login" ? "Log in · Ops" : `${label} · ${hub?.name ? `${hub.name} · ` : ""}Ops`;
-    if (firstView.current) {
-      firstView.current = false;
-      return;
-    }
-    requestAnimationFrame(() => document.querySelector<HTMLElement>("main h1")?.focus({ preventScroll: true }));
   }, [view, status, hub?.name]);
+
+  // Only a move to another page moves the focus, not the first load or
+  // signing in (the dashboard then gives the search box the focus).
+  const shownView = useRef(view);
+  useEffect(() => {
+    if (shownView.current === view) return;
+    shownView.current = view;
+    requestAnimationFrame(() => document.querySelector<HTMLElement>("main h1")?.focus({ preventScroll: true }));
+  }, [view]);
 
   function go(next: View) {
     window.location.hash = next === "dashboard" ? "" : `#/${next}`;
