@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   closestCorners,
@@ -96,6 +96,10 @@ export function moveSection(groups: Group[], from: string, to: string): Group[] 
   if (a < 0 || b < 0 || a === b) return groups;
   return arrayMove(groups, a, b);
 }
+
+/** After a tile moves to another section while dragging, the next move to
+ * a section waits this long, so the sections' new sizes settle first. */
+const SECTION_MOVE_PAUSE_MS = 250;
 
 /** Section colours repeat after this many sections. */
 const SECTION_COLOURS = 8;
@@ -223,7 +227,11 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
     setDraft((d) => (d ? fn(d) : d));
   }
 
+  // When a tile last moved to another section during this drag.
+  const movedAt = useRef(0);
+
   function onDragStart(e: DragStartEvent) {
+    movedAt.current = 0;
     setActiveId(String(e.active.id));
   }
 
@@ -232,6 +240,12 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
     const from = findGroup(draft.groups, String(active.id));
     const to = findGroup(draft.groups, String(over.id));
     if (!from || !to || from.id === to.id) return;
+    // Moving a tile to another section changes both sections' heights, which
+    // can put the pointer back over the first one; without a pause the tile
+    // would flip between them until React gives up.
+    const now = performance.now();
+    if (now - movedAt.current < SECTION_MOVE_PAUSE_MS) return;
+    movedAt.current = now;
     const index = over.id === to.id ? to.items.length : to.items.indexOf(String(over.id));
     update((d) => ({ ...d, groups: moveItem(d.groups, String(active.id), to.id, index) }));
   }
