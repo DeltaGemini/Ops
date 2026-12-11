@@ -449,7 +449,7 @@ Ops comes in a later version.
 | Status | Meaning |
 |---|---|
 | Update: new image for this tag | the tag (for example `latest` or `0.3`) now points to a newer image than the one the container runs |
-| Update: `1.29` available | the container runs the newest `1.27`, and a higher version tag of the same shape exists (`1.29`, not `1.29-alpine` or `latest`) |
+| New tag: `1.29` available | the container runs the newest `1.27`, and a higher version tag of the same shape exists (`1.29`, not `1.29-alpine` or `latest`). Listed under **Newer tags available** and not counted as waiting: Ops can't change a tag, so you move to it in your deploy backend |
 | Major: `17` available | only a higher **major** version exists (the first number changed, for example a database from 14 to 17). Listed separately and not counted as waiting: major upgrades often need steps of their own, such as a data migration |
 | Update: pulled, not recreated | a newer image was pulled but the container still runs the old one: recreate it (in OpenMediaVault, **Up** on the stack) |
 | Couldn't check | image built locally or private (registries answer both the same way), registry unreachable or rate limit reached; the reason is shown |

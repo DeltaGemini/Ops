@@ -215,10 +215,10 @@ def test_checker_end_to_end(state, admin, fake):
     assert by_name["jellyfin"]["status"] == "current"
     assert by_name["local"]["status"] == "unknown" and "built locally" in by_name["local"]["error"]
     assert [i["container"] for i in data["items"]][:3] == ["ops", "stale", "web"]
-    assert data["summary"]["waiting"] == 3 and data["summary"]["interval"] == 21600
+    assert data["summary"]["waiting"] == 2 and data["summary"]["interval"] == 21600
 
     dash = admin.get("/api/v1/dashboard").json()
-    assert dash["updates"]["waiting"] == 3
+    assert dash["updates"]["waiting"] == 2  # a newer tag is shown, not counted
     web = next(c for n in dash["nodes"] for c in n["containers"] if c["name"] == "web")
     assert web["update"]["status"] == "newer"
 

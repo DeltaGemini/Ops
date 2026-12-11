@@ -212,9 +212,11 @@ export function matchesSearch(item: Item, layout: Layout, query: string): boolea
   return words.every((w) => hay.includes(w));
 }
 
-const WAITING_STATUSES = new Set(["update", "newer", "untagged"]);
+// A newer tag or major version is changed in the deploy backend, so it is not
+// counted as waiting.
+const WAITING_STATUSES = new Set(["update", "untagged"]);
 
-/** Containers with an update waiting, for the Updates widget. */
+/** Containers with an update Ops can apply, for the Updates widget. */
 export function waitingUpdates(nodes: NodeView[]): { node: NodeView; container: Container }[] {
   return nodes.flatMap((node) =>
     node.containers.filter((c) => WAITING_STATUSES.has(c.update?.status ?? "")).map((container) => ({ node, container })),

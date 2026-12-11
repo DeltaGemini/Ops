@@ -42,8 +42,8 @@ const nodeA = {
 } as unknown as NodeView;
 
 describe("waitingUpdates", () => {
-  it("lists containers with a new image, a newer version or a stale tag", () => {
-    expect(waitingUpdates([nodeA]).map((w) => w.container.name)).toEqual(["web", "cache", "old"]);
+  it("lists containers with a new image or a stale tag, not a newer tag", () => {
+    expect(waitingUpdates([nodeA]).map((w) => w.container.name)).toEqual(["web", "old"]);
   });
 });
 

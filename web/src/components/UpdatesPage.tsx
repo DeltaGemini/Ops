@@ -159,7 +159,8 @@ export function UpdatesPage({ data }: Props) {
   const items = result?.items ?? [];
   const fixed = items.filter((u) => u.cannot_update && u.status !== "current");
   const open = items.filter((u) => !(u.cannot_update && u.status !== "current"));
-  const waiting = open.filter((u) => u.status === "update" || u.status === "untagged" || u.status === "newer");
+  const waiting = open.filter((u) => u.status === "update" || u.status === "untagged");
+  const newer = open.filter((u) => u.status === "newer");
   const major = open.filter((u) => u.status === "major");
   const failed = open.filter((u) => u.status === "unknown" || u.status === "unchecked");
   const current = items.filter((u) => u.status === "current");
@@ -242,6 +243,13 @@ export function UpdatesPage({ data }: Props) {
             title="Waiting"
             items={waiting}
             empty="Every checked container runs the newest image for its tag."
+            onNotes={setNotesFor}
+            selection={selection}
+            onPolicy={onPolicy}
+          />
+          <Section
+            title="Newer tags available"
+            items={newer}
             onNotes={setNotesFor}
             selection={selection}
             onPolicy={onPolicy}
