@@ -654,7 +654,10 @@ a {
   grid-auto-rows: minmax(var(--ops-tile-height), auto);
 }
 
+/* The dashed frame sits outside the tiles, so they keep the width they
+   have outside edit mode. */
 .editing .grid {
+  margin-inline: calc(-1 * (var(--ops-space-2) + var(--ops-border-width)));
   padding: var(--ops-space-2);
   border: var(--ops-border-width) dashed var(--ops-color-group-frame);
   border-radius: var(--ops-group-radius);
@@ -941,17 +944,6 @@ button.state-chip:focus-visible {
 /* The compact node tile takes one column at most widths. */
 .size-wrap-strip {
   grid-column: span 1;
-}
-
-/* Balanced rows: the section sets its own column count (all its tiles are
-   one size), so every tile takes one column, and a tile left alone on the
-   last row spans it. */
-.grid.balanced > .sortable {
-  grid-column: auto;
-}
-
-.grid.balanced.lone > .sortable:last-child {
-  grid-column: 1 / -1;
 }
 
 .grid:has(> .size-wrap-strip) {

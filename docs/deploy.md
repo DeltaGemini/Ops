@@ -301,11 +301,10 @@ The resize button cycles a tile through small, medium and large. Node tiles
 have a fourth size, **strip**: one slim tile per node with CPU, RAM,
 temperature and uptime, for a row of nodes across the top of a dashboard.
 
-Rows stay balanced: when every tile in a section has the same width (small
-and strip count as one), the section picks a column count that fills its
-rows evenly, so three tiles show as a row of three, never two and then one.
-When a row can only hold two, a tile left over on the last row spans it.
-Sections that mix sizes keep the normal flowing grid.
+Every section uses the same columns, so a tile of a given size is the same
+width in every section, and stays that width while you edit the layout
+(hidden tiles showing there don't change it). The last row of a section
+may be partly filled.
 
 To see what an agent would report without connecting to a hub:
 

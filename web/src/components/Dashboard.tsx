@@ -414,10 +414,6 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
                       : undefined
                   }
                   onAddLink={() => setTileEdit({ newLinkIn: group.id })}
-                  sizes={visible.flatMap((k) => {
-                    const it = items.get(k);
-                    return it ? [sizeOf(it, layout)] : [];
-                  })}
                 >
                   <SortableContext items={visible} strategy={rectSortingStrategy}>
                     {visible.map((key) => {
