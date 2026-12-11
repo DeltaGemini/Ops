@@ -5,6 +5,10 @@ import type { Density, HubInfo, Theme } from "../types";
 import { AlertsIcon, HistoryIcon, LogoutIcon, MenuIcon, PowerIcon, SearchIcon, ThemeIcon, UpdatesIcon } from "./Icons";
 import { DropMenu } from "./DropMenu";
 
+/** Screens where the search box takes the focus when the dashboard opens:
+ * wider than the folded header (48rem) and with a mouse or trackpad. */
+const SEARCH_AUTOFOCUS_QUERY = "(min-width: 48.0625rem) and (hover: hover) and (pointer: fine)";
+
 /** Where a page puts its own controls, next to the hub's name (the dashboard's Edit). */
 export const HEADER_TOOLS_ID = "header-tools";
 
@@ -40,6 +44,22 @@ export function Header({ hub, themes, theme, onTheme, density, onDensity, alerts
   const searchBox = useRef<HTMLInputElement>(null);
   // On narrow screens the box folds into a button until it is opened.
   const [searchOpen, setSearchOpen] = useState(false);
+
+  // When the dashboard first opens, the search box has the focus so typing
+  // filters straight away. Only with a mouse and a wide screen: on a phone or
+  // tablet it would pop up the on-screen keyboard. Never takes the focus from
+  // something already focused.
+  const autoFocused = useRef(false);
+  useEffect(() => {
+    if (!search || autoFocused.current) return;
+    autoFocused.current = true;
+    if (!window.matchMedia?.(SEARCH_AUTOFOCUS_QUERY).matches) return;
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body) return;
+      searchBox.current?.focus({ preventScroll: true });
+    });
+  }, [search]);
 
   // "/" jumps to the search box, as on many sites.
   useEffect(() => {

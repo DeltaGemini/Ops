@@ -1,6 +1,6 @@
 {
   "name": "ops-web",
-  "version": "0.34.3",
+  "version": "0.34.4",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "type": "module",
