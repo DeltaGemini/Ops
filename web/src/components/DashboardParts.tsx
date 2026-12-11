@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /** Pieces of the dashboard: sections with their tiles, the section nav, the tile editor and hub banners. */
-import { useState } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useBalancedColumns } from "../balance";
 import { ago } from "../format";
 import { TakeOverButton, TakeoverBanner } from "./ControlBanners";
 import { displayName, iconOf, isBuiltIn, urlOf, type Item } from "../layout";
-import type { Dashboard as DashboardData, Group, ItemOverride, Layout, Link, Size } from "../types";
+import type { Dashboard as DashboardData, Group, ItemOverride, Layout, Link } from "../types";
 import { EditIcon, EyeIcon, GripIcon, KeyIcon, PlusIcon, ResizeIcon, TrashIcon, ChevronIcon } from "./Icons";
 import { LinkDialog, TileSettingsDialog } from "./TileDialog";
 import { Tile } from "./Tiles";
@@ -108,8 +106,6 @@ export interface GroupProps {
   onRename: (title: string) => void;
   onDelete?: () => void;
   onAddLink: () => void;
-  /** Sizes of the tiles shown, for balanced rows. */
-  sizes: Size[];
   children: React.ReactNode;
 }
 
@@ -124,14 +120,9 @@ export function GroupSection({
   onRename,
   onDelete,
   onAddLink,
-  sizes,
   children,
 }: GroupProps) {
   const { setNodeRef } = useDroppable({ id: group.id });
-  const [gridEl, setGridEl] = useState<HTMLDivElement | null>(null);
-  const columns = useBalancedColumns(collapsed ? null : gridEl, sizes);
-  // A lone tile left over on the last row spans the whole row.
-  const lone = columns != null && columns > 1 && sizes.length % columns === 1;
   const sortable = useSortable({ id: sectionId(group.id), disabled: !editing });
   return (
     <section
@@ -216,14 +207,10 @@ export function GroupSection({
         )}
       </div>
       <div
-        className={`grid${columns != null ? " balanced" : ""}${lone ? " lone" : ""}`}
+        className="grid"
         id={`grid-${group.id}`}
-        ref={(el) => {
-          setNodeRef(el);
-          setGridEl(el);
-        }}
+        ref={setNodeRef}
         hidden={collapsed}
-        style={columns != null ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}
       >
         {children}
       </div>
