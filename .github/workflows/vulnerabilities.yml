@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: Vulnerabilities
+
+# Known vulnerabilities in Ops's own dependencies and container images.
+# Runs on every pull request and push to main, and weekly, so a newly
+# published vulnerability shows up even when nothing changed here.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vulnerabilities-${{ github.ref }}
+  cancel-in-progress: true
+
+# Actions are pinned to full commit SHAs and tools to exact versions. The Go
+# tools are installed with `go install`, which checks them against the Go
+# checksum database.
+env:
+  GO_VERSION: "1.27.5"
+  OSV_SCANNER_VERSION: "v2.7.1"
+  GOVULNCHECK_VERSION: "v1.11.0"
+
+jobs:
+  dependencies:
+    name: Dependencies (Go, Python, npm)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Install scanners
+        run: |
+          set -euo pipefail
+          go install "github.com/google/osv-scanner/v2/cmd/osv-scanner@${OSV_SCANNER_VERSION}"
+          go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
+      - name: Go code (govulncheck, including the Go standard library)
+        working-directory: agent
+        run: govulncheck ./...
+      # Go modules are left to govulncheck above: it checks them and the
+      # standard library of the Go version the binaries are built with, whereas
+      # OSV-Scanner would read the minimum version in go.mod as the one in use.
+      - name: Python and npm lockfiles (OSV-Scanner)
+        run: |
+          set -uo pipefail
+          code=0
+          osv-scanner scan source --format json --output-file "$RUNNER_TEMP/deps.json" \
+            -L hub/requirements.txt -L web/package-lock.json \
+            || code=$?
+          # 0: nothing found, 1: findings (judged below), anything else: the scan failed.
+          if [ "$code" -gt 1 ]; then echo "osv-scanner failed with exit code $code"; exit "$code"; fi
+          python3 scripts/fixable-vulns.py "$RUNNER_TEMP/deps.json" "Dependencies"
+
+  images:
+    name: Container image (${{ matrix.image }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [hub, agent, worker]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Install OSV-Scanner
+        run: go install "github.com/google/osv-scanner/v2/cmd/osv-scanner@${OSV_SCANNER_VERSION}"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/${{ matrix.image }}.Dockerfile
+          platforms: linux/amd64
+          push: false
+          outputs: type=docker,dest=${{ runner.temp }}/image.tar
+      - name: Scan the image
+        run: |
+          set -uo pipefail
+          code=0
+          osv-scanner scan image --archive --format json --output-file "$RUNNER_TEMP/image.json" "$RUNNER_TEMP/image.tar" \
+            || code=$?
+          if [ "$code" -gt 1 ]; then echo "osv-scanner failed with exit code $code"; exit "$code"; fi
+          # Fails only on findings with a fix available; the rest are listed.
+          python3 scripts/fixable-vulns.py "$RUNNER_TEMP/image.json" "${{ matrix.image }} image"
