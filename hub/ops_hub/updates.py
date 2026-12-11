@@ -144,7 +144,10 @@ def container_update(container: dict[str, Any], arch: str, results: dict[str, An
     return out
 
 
-WAITING = ("update", "newer", "untagged")
+# What counts as waiting: things Ops can update. A newer tag ("newer") or a
+# new major version needs a change in the deploy backend, so it is listed
+# separately and not counted.
+WAITING = ("update", "untagged")
 
 
 @dataclass
