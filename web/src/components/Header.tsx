@@ -2,7 +2,11 @@
 import { useEffect, useRef, useState } from "react";
 import { ago } from "../format";
 import type { HubInfo, Theme } from "../types";
-import { AlertsIcon, HistoryIcon, LogoutIcon, PowerIcon, SearchIcon, ThemeIcon, UpdatesIcon } from "./Icons";
+import { AlertsIcon, HistoryIcon, LogoutIcon, MenuIcon, PowerIcon, SearchIcon, ThemeIcon, UpdatesIcon } from "./Icons";
+import { DropMenu } from "./DropMenu";
+
+/** Where a page puts its own controls, next to the hub's name (the dashboard's Edit). */
+export const HEADER_TOOLS_ID = "header-tools";
 
 interface Props {
   hub: HubInfo | null;
@@ -77,9 +81,10 @@ export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, on
           <strong>{roleText(hub)}</strong>
         </span>
       )}
+      <div className="header-tools" id={HEADER_TOOLS_ID} />
       <span className="spacer" />
       <button
-        className="icon-button"
+        className="icon-button header-wide"
         title="Actions"
         aria-label="Actions"
         aria-pressed={actionsOpen}
@@ -104,7 +109,7 @@ export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, on
         )}
       </button>
       <button
-        className="icon-button"
+        className="icon-button header-wide"
         title="History"
         aria-label="History"
         aria-pressed={historyOpen}
@@ -129,7 +134,7 @@ export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, on
         )}
       </button>
       {onTheme && themes.length > 0 && (
-        <div className="menu-anchor" ref={anchor}>
+        <div className="menu-anchor header-wide" ref={anchor}>
           <button
             className="icon-button"
             aria-label="Theme"
@@ -178,6 +183,89 @@ export function Header({ hub, themes, theme, onTheme, alerts, alertsCritical, on
           )}
         </div>
       )}
+      <DropMenu className="header-more" title="More: actions, history, theme, log out" label={<MenuIcon />}>
+        {(close) => (
+          <>
+            {onActions && (
+              <button
+                className="menu-item"
+                role="menuitem"
+                onClick={() => {
+                  close();
+                  onActions();
+                }}
+              >
+                <PowerIcon /> Actions
+              </button>
+            )}
+            {onHistory && (
+              <button
+                className="menu-item"
+                role="menuitem"
+                onClick={() => {
+                  close();
+                  onHistory();
+                }}
+              >
+                <HistoryIcon /> History
+              </button>
+            )}
+            {onTheme && themes.length > 0 && (
+              <>
+                <div className="menu-label">Theme{hub && !hub.writable ? " (change it on the primary)" : ""}</div>
+                {themes.map((t) => (
+                  <button
+                    key={t.id}
+                    className="menu-item"
+                    role="menuitemradio"
+                    aria-checked={t.id === theme}
+                    disabled={hub ? !hub.writable : true}
+                    onClick={() => {
+                      close();
+                      onTheme(t.id);
+                    }}
+                  >
+                    <span className="swatches">
+                      {t.swatches.map((c, i) => (
+                        <span key={i} className="swatch" ref={(el) => el?.style.setProperty("background", c)} />
+                      ))}
+                    </span>
+                    {t.label}
+                  </button>
+                ))}
+                {onBackground && (
+                  <button
+                    className="menu-item"
+                    role="menuitem"
+                    onClick={() => {
+                      close();
+                      onBackground();
+                    }}
+                  >
+                    Background image…
+                  </button>
+                )}
+              </>
+            )}
+            {onLogout && (
+              <>
+                <div className="menu-label">Signed in</div>
+                <button className="menu-item" role="menuitem" onClick={() => onLogout(false)}>
+                  <LogoutIcon /> Log out
+                </button>
+                <button
+                  className="menu-item"
+                  role="menuitem"
+                  title="Every browser and phone signed in to this hub has to sign in again"
+                  onClick={() => onLogout(true)}
+                >
+                  Log out everywhere
+                </button>
+              </>
+            )}
+          </>
+        )}
+      </DropMenu>
       {search && (
         <div className={`search header-search${searchOpen || search.query ? " open" : ""}`} role="search">
           <button
@@ -242,7 +330,7 @@ function LogoutMenu({ onLogout }: { onLogout: (everywhere?: boolean) => void }) 
     };
   }, [open]);
   return (
-    <div className="menu-anchor" ref={anchor}>
+    <div className="menu-anchor header-wide" ref={anchor}>
       <button
         className="icon-button"
         aria-label="Log out"
