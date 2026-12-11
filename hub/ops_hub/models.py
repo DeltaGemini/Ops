@@ -226,6 +226,9 @@ class Group(Strict):
     id: Annotated[str, StringConstraints(min_length=1, max_length=64)]
     title: Annotated[str, StringConstraints(max_length=80)] = ""
     collapsed: bool = False
+    # Most tiles on one row of this section; none means the automatic
+    # columns (6, 4, 2 or 1 by width). Narrow screens show fewer.
+    columns: Annotated[int, Field(ge=1, le=8)] | None = None
     items: list[ItemKey] = Field(default_factory=list, max_length=2000)
 
 
@@ -333,6 +336,13 @@ class NodePatch(Strict):
 
 class OpacityBody(Strict):
     opacity: Annotated[float, Field(ge=0, le=1)]
+
+
+Density = Literal["auto", "comfortable", "compact"]
+
+
+class DensityBody(Strict):
+    density: Density
 
 
 class ThemeBody(Strict):

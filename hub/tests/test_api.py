@@ -95,6 +95,17 @@ def test_layout_validation(admin):
     bad_url = {"overrides": {"k": {"url": "javascript:alert(1)"}}}
     assert admin.put("/api/v1/layout", json=bad_url).status_code == 422
     assert admin.put("/api/v1/layout", json={"groups": [{"id": "", "items": []}]}).status_code == 422
+    for columns in (0, 9, 2.5):
+        body = {"groups": [{"id": "a", "columns": columns, "items": []}]}
+        assert admin.put("/api/v1/layout", json=body).status_code == 422
+
+
+def test_section_columns(admin):
+    body = {"groups": [{"id": "a", "title": "A", "columns": 3, "items": []}, {"id": "b", "items": []}]}
+    assert admin.put("/api/v1/layout", json=body).status_code == 200
+    groups = admin.get("/api/v1/layout").json()["groups"]
+    assert groups[0]["columns"] == 3
+    assert groups[1].get("columns") is None
 
 
 def test_theme(admin):
@@ -104,6 +115,13 @@ def test_theme(admin):
     assert admin.put("/api/v1/theme", json={"theme": "light"}).status_code == 200
     assert admin.get("/api/v1/dashboard").json()["theme"] == "light"
     assert admin.put("/api/v1/theme", json={"theme": "nope"}).status_code == 404
+
+
+def test_density(admin):
+    assert admin.get("/api/v1/dashboard").json()["density"] == "auto"
+    assert admin.put("/api/v1/density", json={"density": "compact"}).status_code == 200
+    assert admin.get("/api/v1/dashboard").json()["density"] == "compact"
+    assert admin.put("/api/v1/density", json={"density": "tiny"}).status_code == 422
 
 
 def test_custom_theme_loaded_and_sanitised(make_state, tmp_path):

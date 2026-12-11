@@ -93,7 +93,13 @@ export function toLayout(
 ): Layout {
   return {
     version: 1,
-    groups: groups.map(({ id, title, collapsed, items }) => ({ id, title, collapsed: !!collapsed, items })),
+    groups: groups.map(({ id, title, collapsed, columns, items }) => ({
+      id,
+      title,
+      collapsed: !!collapsed,
+      ...(columns ? { columns } : {}),
+      items,
+    })),
     hidden: [...new Set(hidden)],
     overrides,
     links: links ?? {},

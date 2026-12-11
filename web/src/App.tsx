@@ -11,8 +11,8 @@ import { HistoryPage } from "./components/History";
 import { Login } from "./components/Login";
 import { UpdatesPage } from "./components/UpdatesPage";
 import { overlay, useLive } from "./live";
-import { applyTheme } from "./theme";
-import type { Dashboard as DashboardData, HubInfo, Layout, Theme } from "./types";
+import { applyDensity, applyTheme } from "./theme";
+import type { Dashboard as DashboardData, Density, HubInfo, Layout, Theme } from "./types";
 
 const REFRESH_MS = 10_000;
 
@@ -100,6 +100,20 @@ export function App() {
     if (data) applyTheme(data.theme, themes);
   }, [data?.theme, themes]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    applyDensity(data?.density);
+  }, [data?.density]);
+
+  async function chooseDensity(density: Density) {
+    const previous = data?.density;
+    setData((d) => (d ? { ...d, density } : d));
+    try {
+      await api.setDensity(density);
+    } catch {
+      setData((d) => (d ? { ...d, density: previous } : d));
+    }
+  }
+
   async function chooseTheme(id: string) {
     const previous = data?.theme;
     setData((d) => (d ? { ...d, theme: id } : d));
@@ -128,6 +142,8 @@ export function App() {
         themes={themes}
         theme={data?.theme ?? "dark"}
         onTheme={status === "ready" ? chooseTheme : undefined}
+        density={data?.density ?? "auto"}
+        onDensity={status === "ready" ? chooseDensity : undefined}
         alerts={alerts.length + (data?.security?.alerting ?? 0)}
         alertsCritical={
           alerts.some((a) => a.severity === "critical") ||

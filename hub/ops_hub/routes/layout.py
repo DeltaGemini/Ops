@@ -11,6 +11,7 @@ from ..dashboard import saved_layout
 from ..models import (
     OpacityBody,
     Layout,
+    DensityBody,
     ThemeBody,
     WidgetConfigBody,
 )
@@ -179,3 +180,10 @@ def put_theme(body: ThemeBody, state: HubState = Depends(get_state)) -> dict[str
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such theme")
     state.db.set_setting("theme", body.theme)
     return {"theme": body.theme}
+
+
+@router.put("/density", tags=["theme"], dependencies=[Depends(require_admin), Depends(require_writable)])
+def put_density(body: DensityBody, state: HubState = Depends(get_state)) -> dict[str, str]:
+    """How tightly tiles are packed: "auto" leaves it to the theme."""
+    state.db.set_setting("density", body.density)
+    return {"density": body.density}

@@ -296,7 +296,7 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
 - **Docker socket and root:** none. The hub never touches Docker and runs as a
   non-root user (uid 10001 in the image).
 - **Data directory** (`OPS_DATA_DIR`, `/data` in the image):
-  - `ops.db`: SQLite database: layout, theme, the optional background
+  - `ops.db`: SQLite database: layout, theme, tile density, the optional background
     image you upload (PNG, JPEG or WebP, at most 3 MB, copied to a standby
     with the setup), tile icons you upload (PNG or WebP only, checked by
     content, at most 256 KB each and 3 MB in all, copied to a standby with
@@ -367,7 +367,7 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
     the last takeover copy it took in, out. The primary records when each
     standby last checked in. If the standby reports that it took over with
     a higher term, the primary becomes read-only (see Takeover below).
-  - `GET /peer/v1/setup`: the **setup**: settings (layout, links, theme,
+  - `GET /peer/v1/setup`: the **setup**: settings (layout, links, theme, tile density,
     the latest image update results, update policies),
     node registrations (name, key hash so the standby can accept agents,
     address, chart settings) and widget settings with their credentials

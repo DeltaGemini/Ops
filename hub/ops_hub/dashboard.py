@@ -244,5 +244,6 @@ def build_dashboard(state: HubState) -> dict[str, Any]:
         "alerts": build_alerts(nodes, hub),
         "layout": saved_layout(state),
         "theme": state.db.get_setting("theme") or DEFAULT_THEME,
+        "density": state.db.get_setting("density") or "auto",
         "background": background.summary(state.db),
     }

@@ -14,6 +14,7 @@ const WINDOWS = [
 ];
 const REFRESH_MS = 60_000;
 const FAN_CLASSES = 4;
+const LEGEND_SHORT = 3;
 
 const SOURCE_NOTE: Partial<Record<MaxSource, string>> = {
   default: "typical maximum",
@@ -39,6 +40,8 @@ export function NodeChart({ node, writable }: Props) {
   const [data, setData] = useState<ChartData | null>(null);
   const [failed, setFailed] = useState(false);
   const [settings, setSettings] = useState(false);
+  // Compact tiles show the first three lines of the legend until asked.
+  const [allLegend, setAllLegend] = useState(false);
 
   const load = useCallback(() => {
     api
@@ -115,22 +118,27 @@ export function NodeChart({ node, writable }: Props) {
           <span key={i}>{t.label}</span>
         ))}
       </div>
-      <figcaption className="legend">
+      <figcaption className={`legend${allLegend ? " legend-all" : ""}`}>
         {data.temp && (
-          <span>
+          <span title={SOURCE_NOTE[data.temp.max_source]}>
             <Swatch className="line-temp" />
             {sensorName("temp", data.temp.label, node.prefs)}: <strong>{Math.round(data.temp.current)} °C</strong> / {Math.round(data.temp.max)} °C
             {SOURCE_NOTE[data.temp.max_source] && <em> ({SOURCE_NOTE[data.temp.max_source]})</em>}
           </span>
         )}
         {data.fans.map((f, i) => (
-          <span key={f.label}>
+          <span key={f.label} title={SOURCE_NOTE[f.max_source]}>
             <Swatch className={`line-fan-${(i % FAN_CLASSES) + 1}`} />
             {sensorName("fan", f.label, node.prefs)}: <strong>{fanValue(f.current, f.unit)}</strong>
             {f.max ? ` / ${fanValue(f.max, f.unit)}` : ""}
             {SOURCE_NOTE[f.max_source] && <em> ({SOURCE_NOTE[f.max_source]})</em>}
           </span>
         ))}
+        {(data.temp ? 1 : 0) + data.fans.length > LEGEND_SHORT && (
+          <button className="link-button legend-more" onClick={() => setAllLegend((a) => !a)}>
+            {allLegend ? "Fewer" : `+${(data.temp ? 1 : 0) + data.fans.length - LEGEND_SHORT} more`}
+          </button>
+        )}
         {usage && (
           <>
             <span>

@@ -409,10 +409,15 @@ export interface NodeView {
 /** Tile sizes; "strip" is the compact node tile (nodes only). */
 export type Size = "s" | "m" | "l" | "strip";
 
+/** How tightly tiles are packed; "auto" leaves it to the theme. */
+export type Density = "auto" | "comfortable" | "compact";
+
 export interface Group {
   id: string;
   title: string;
   collapsed?: boolean;
+  /** Most tiles on one row; absent means the automatic columns. */
+  columns?: number | null;
   items: string[];
 }
 
@@ -447,6 +452,7 @@ export interface Dashboard {
   updates?: UpdateSummary;
   layout: Layout;
   theme: string;
+  density?: Density;
   /** The owner's background image, if any: its version and how strongly it shows (0 to 1). */
   background?: { version: string; opacity: number } | null;
   security?: SecuritySummary;

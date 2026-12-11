@@ -43,7 +43,7 @@ writing files by hand.
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.33
+    image: ghcr.io/OWNER/ops-hub:0.34
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -218,7 +218,7 @@ services:
       - "127.0.0.1:2375:2375"   # reachable from this host only
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.33
+    image: ghcr.io/OWNER/ops-agent:0.34
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
@@ -302,12 +302,27 @@ The resize button cycles a tile through small, medium and large. Node tiles
 have a fourth size, **strip**: one slim tile per node with CPU, RAM,
 temperature and uptime, for a row of nodes across the top of a dashboard.
 
-Every section uses the same columns: six on a desktop, then four, two and
-one as the screen narrows. A small tile takes one column, a medium one two
-(node tiles start medium, so three nodes share a row) and a large one three
-(a whole row at four columns). So a tile of a given size is the same width
-in every section, and stays that width while you edit the layout. The last
-row of a section may be partly filled.
+By default every section uses the same columns: six on a desktop, then
+four, two and one as the screen narrows. A small tile takes one column, a
+medium one two (node tiles start medium, so three nodes share a row) and a
+large one three (a whole row at four columns). So a tile of a given size is
+the same width in every section, and stays that width while you edit the
+layout. The last row of a section may be partly filled.
+
+A section can instead set its own number of tiles per row (1 to 8): while
+editing, choose it in the menu next to the section's name ("Auto per row"
+is the default above). Its tiles then share the row equally, a medium tile
+still takes two columns and a large tile the whole row. On a narrow screen
+the section shows fewer per row, so tiles never get too small to read.
+
+**Tile density.** The theme menu has a **Tiles** choice: *Compact* packs
+tiles tightly, with small icons, names in Title Case, the state on the name
+line, boxed stats and a short chart legend (*+N more* shows the rest). The
+container's status and ports move to the tooltip on its name, and a widget
+that doesn't answer shows a bar where its stats go, with the reason in its
+tooltip. *Comfortable* is the roomier layout with the status line. *Theme
+default* leaves it to the theme: Jefferies is compact, the others are
+comfortable. The choice is stored on the hub, like the theme.
 
 While editing, the header holds **Save**, **Cancel** and **Add** (a group, a
 link, the Updates or Security widget). On a phone, Actions, History, the
@@ -491,7 +506,7 @@ way (same owner and mode).
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.33
+    image: ghcr.io/OWNER/ops-hub:0.34
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -928,7 +943,7 @@ services:
       - ops-scanner:/scanner
 
   ops-worker:
-    image: ghcr.io/OWNER/ops-worker:0.33
+    image: ghcr.io/OWNER/ops-worker:0.34
     container_name: ops-worker
     restart: unless-stopped
     depends_on:

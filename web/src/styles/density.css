@@ -1,0 +1,154 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/* --- tiles per row, set per section ----------------------------------------
+   A section can set the most tiles on one row (1 to 8). Each column is
+   then a share of the row, but never narrower than --ops-section-tile-min,
+   so narrow screens show fewer. Medium tiles still take two columns and
+   large tiles the whole row. */
+.group .grid[data-columns] {
+  --ops-section-tile-min: 11rem;
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(
+      min(
+        100%,
+        max(
+          var(--ops-section-tile-min),
+          calc((100% - (var(--ops-section-columns) - 1) * var(--ops-grid-gap)) / var(--ops-section-columns) - 0.1px)
+        )
+      ),
+      1fr
+    )
+  );
+}
+
+.group .grid[data-columns="1"] > .size-wrap-m,
+.group .grid[data-columns="1"] > .size-wrap-l {
+  grid-column: auto;
+}
+
+@container group (min-width: 34rem) {
+  .group .grid[data-columns]:not([data-columns="1"]) > .size-wrap-l {
+    grid-column: 1 / -1;
+  }
+}
+
+/* --- compact tiles -----------------------------------------------------------
+   Chosen in the theme menu (Tiles: Compact), or the theme's default:
+   Jefferies is compact unless Comfortable is chosen. Smaller icons and
+   names, the status tag on the name line, no status line (it moves to the
+   name's tooltip), boxed stats, and problems shown where the stats go, so
+   tiles in a row keep one height. */
+:root:is([data-density="compact"], [data-theme="jefferies"]:not([data-density])) {
+  --ops-tile-height: 0px;
+
+  &[data-theme="jefferies"] {
+    --ops-group-frame-left: 14px;
+    --ops-group-elbow: 12px;
+    --ops-group-radius: 22px 0 0 0;
+    --ops-group-padding: 0 0 0 var(--ops-space-3);
+    --ops-group-head-padding: 0.1rem var(--ops-space-3);
+    --ops-group-head-inset: var(--ops-space-3);
+    --ops-section-nav-item-height: 1.9rem;
+  }
+
+  .section-nav ul { gap: 0.35rem; }
+  .section-nav-item { align-items: center; padding: 0.2rem 0.75rem; font-size: 0.8rem; }
+
+  .group { margin-bottom: 0.6rem; }
+  .group-head { margin-bottom: 0.4rem; }
+  .group-title-text { font-size: 0.85rem; }
+  .group .grid { --ops-grid-gap: 0.4rem; grid-auto-rows: auto; }
+
+  .tile {
+    gap: 0.35rem;
+    padding: calc(0.45rem + var(--ops-tile-band-height)) 0.6rem 0.5rem;
+    border-left: 3px solid var(--ops-section-colour, var(--ops-color-border));
+  }
+  .tile-row { gap: 0.5rem; align-items: center; }
+  .avatar { width: 2rem; height: 2rem; font-size: 0.95rem; }
+  .tile-text { min-height: 2rem; gap: 0; }
+  .tile-title { font-size: 0.9rem; text-transform: capitalize; }
+  .tile-sub { font-size: 0.7rem; }
+  .node-tag { padding: 0; background: none; color: var(--ops-color-text-muted); }
+
+  .state-chip-anchor { align-self: center; }
+  .state-chip { gap: 0.25rem; height: 1rem; padding: 0 0.35rem; border-color: transparent; font-size: 0.56rem; }
+  .state-chip-dot { display: none; }
+  .state-chip-caret { width: 0.5rem; height: 0.5rem; opacity: 0; }
+  .tile:hover .state-chip-caret,
+  .state-chip:focus-visible .state-chip-caret,
+  .state-chip[aria-expanded="true"] .state-chip-caret { opacity: 1; }
+
+  /* The status line goes; what else it holds (an update, last seen) stays. */
+  .tile-meta-status,
+  .tile-meta-ports { display: none; }
+  .tile-meta:not(:has(> :not(.tile-meta-status, .tile-meta-ports))) { display: none; }
+  .tile-row:has(> .avatar):has(> .state-chip-anchor) ~ .tile-meta { padding-left: 0; }
+
+  .widget-stats { gap: 0.3rem; }
+  .widget-stats div {
+    padding: 0.25rem 0.1rem 0.2rem;
+    background: color-mix(in srgb, var(--ops-stat-bg), var(--ops-color-text) 6%);
+  }
+  .widget-stats dd { font-size: 0.75rem; }
+  .widget-stats dt { font-size: 0.56rem; }
+
+  .widget-problem {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    min-height: 2.05rem;
+    margin-top: auto;
+    border-radius: var(--ops-stat-radius);
+    background: color-mix(in srgb, var(--ops-stat-bg), var(--ops-color-text) 6%);
+    font-family: var(--ops-font-display);
+    font-size: 0.62rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .widget-problem::before {
+    content: "";
+    width: 0.4rem;
+    height: 0.4rem;
+    border-radius: var(--ops-radius-pill);
+    background: currentColor;
+  }
+  .widget-problem-detail { display: none; }
+
+  /* Node tiles: smaller text, a shorter chart, a short legend. */
+  .tile-node .tile-meta { font-size: 0.7rem; }
+  .tile-node .usage { gap: 0.15rem; }
+  .tile-node .usage-row { grid-template-columns: minmax(3rem, 6.5rem) 1fr auto; font-size: 0.7rem; }
+  .tile-node .outage-line { font-size: 0.68rem; }
+  .tile-node .chart-plot svg { height: 4.5rem; }
+  .tile-node .chart-ticks { font-size: 0.6rem; }
+  .tile-node .segmented button,
+  .tile-node .chart-bar .link-button { font-size: 0.68rem; }
+  .tile-node .legend { gap: 0.05rem 0.9rem; font-size: 0.68rem; }
+  .tile-node .legend em { display: none; }
+  .tile-node .legend:not(.legend-all) > span:nth-of-type(n + 4) { display: none; }
+
+  @container tile (max-width: 18rem) {
+    .tile-row:has(> .state-chip-anchor) {
+      grid-template-areas:
+        "icon title chip"
+        "icon sub sub";
+      column-gap: 0.5rem;
+      row-gap: 0;
+    }
+    .tile-row:has(> .state-chip-anchor) > :first-child,
+    .tile-row:has(> .state-chip-anchor) > .state-chip-anchor { align-self: center; }
+  }
+}
+
+/* Comfortable tiles show the whole legend, so there is nothing to expand. */
+:root:not(:is([data-density="compact"], [data-theme="jefferies"]:not([data-density]))) .legend-more {
+  display: none;
+}
+
+.legend-more {
+  font-size: inherit;
+}

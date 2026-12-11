@@ -276,12 +276,16 @@ function ContainerBody({
   const update = updateText(c.update);
   const ports = c.ports.filter((p) => p.public).map((p) => `${p.public}${p.type === "udp" ? "/udp" : ""}`);
   const state = stateLabel(c, health);
+  // Compact tiles hide the status line; its text stays in the name's tooltip.
+  const detail = [node.online && c.status ? shortStatus(c.status) : null, ports.length ? `Ports ${ports.join(", ")}` : null]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <>
       <div className="tile-row">
         <AppIcon icon={icon} label={title} category={c.service?.category} />
         <div className="tile-text">
-          <p className="tile-title" title={title}>
+          <p className="tile-title" title={detail ? `${title}\n${detail}` : title}>
             {title}
           </p>
           <p className="tile-sub" title={c.image}>
@@ -300,13 +304,13 @@ function ContainerBody({
           </div>
         )}
         {node.online && c.status && (
-          <div>
+          <div className="tile-meta-status">
             <dt className="visually-hidden">Status</dt>
             <dd>{shortStatus(c.status)}</dd>
           </div>
         )}
         {ports.length > 0 && (
-          <div>
+          <div className="tile-meta-ports">
             <dt>Ports</dt>
             <dd>{ports.slice(0, 4).join(", ")}</dd>
           </div>
@@ -394,21 +398,23 @@ function statValue(s: WidgetStat): string {
 function WidgetBody({ w, max }: { w: WidgetView; max: number }) {
   if (w.status === "down") {
     return (
-      <p className="widget-note" data-tone="critical">
-        Not responding{w.error ? ` (${w.error})` : ""}
+      <p className="widget-note widget-problem" data-tone="critical" title={w.error ?? undefined}>
+        Not responding
+        {w.error && <span className="widget-problem-detail"> ({w.error})</span>}
       </p>
     );
   }
   if (w.status === "auth") {
     return (
-      <p className="widget-note" data-tone="warning">
-        Credentials refused. Update them in Edit layout.
+      <p className="widget-note widget-problem" data-tone="warning" title="Update them in the tile's settings">
+        Credentials refused
+        <span className="widget-problem-detail">. Update them in the tile's settings.</span>
       </p>
     );
   }
   if (w.status === "error") {
     return (
-      <p className="widget-note" data-tone="warning">
+      <p className="widget-note widget-problem" data-tone="warning" title={w.error ?? undefined}>
         {w.error ?? "Unexpected response"}
       </p>
     );
