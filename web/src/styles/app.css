@@ -132,6 +132,16 @@ a {
   padding-block: 0;
 }
 
+/* Tile details on a phone: lit in the accent colour while on. */
+.icon-button.details-toggle {
+  border-radius: var(--ops-radius-pill);
+}
+
+.header .icon-button.details-toggle[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--ops-color-accent) 20%, transparent);
+  color: var(--ops-color-accent);
+}
+
 .header-tool-note {
   font-size: var(--ops-text-xs);
   color: var(--ops-color-text-muted);
@@ -483,7 +493,7 @@ a {
     top: var(--ops-header-height);
     margin: 0 calc(-1 * var(--ops-space-3)) var(--ops-space-3);
     padding: var(--ops-space-2) var(--ops-space-3);
-    background: var(--ops-color-bg);
+    background: transparent;
   }
 
   .section-nav ul {
@@ -2559,7 +2569,7 @@ select {
 }
 
 /* Phones: container tiles show their name, state and any update, unless
-   "More details" is on; node charts wait behind a button. */
+   tile details (the chart button in the header) are on; node charts wait behind a button. */
 @media (max-width: 36rem) {
   .dashboard-page:not(.details) .tile-container .tile-meta > div:not(.tile-update),
   .dashboard-page:not(.details) .tile-container .widget-stats {
