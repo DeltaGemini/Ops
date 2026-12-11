@@ -44,7 +44,7 @@ import {
 } from "../layout";
 import type { Dashboard as DashboardData, Group, Layout, Link, Size } from "../types";
 import { IconCdn } from "./AppIcon";
-import { EditIcon, PlusIcon } from "./Icons";
+import { ChartIcon, EditIcon, PlusIcon } from "./Icons";
 import { DropMenu } from "./DropMenu";
 import { HEADER_TOOLS_ID } from "./Header";
 import { SecurityData, Tile, UpdatesData } from "./Tiles";
@@ -398,22 +398,28 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
                   <EditIcon /> <span className="header-tool-text">Edit</span>
                 </button>
                 {hidden.size > 0 && <span className="header-tool-note">{hidden.size} hidden</span>}
+                {narrow && (
+                  <button
+                    className="icon-button details-toggle"
+                    aria-pressed={details}
+                    onClick={() => setDetails(!details)}
+                    title={details ? "Hide tile details" : "Show tile details"}
+                    aria-label="Tile details"
+                  >
+                    <ChartIcon off={!details} />
+                  </button>
+                )}
               </>
             ),
             headerSlot,
           )}
 
-        {(editing || narrow || searching || error) && (
+        {(editing || searching || error) && (
           <div className="toolbar">
             {editing && (
               <span className="group-count">
                 Drag tiles and sections by their handles. Hidden tiles are shown faded while editing.
               </span>
-            )}
-            {!editing && narrow && (
-              <button className="button" aria-pressed={details} onClick={() => setDetails(!details)}>
-                {details ? "Fewer details" : "More details"}
-              </button>
             )}
             {!editing && searching && (
               <span className="group-count" aria-live="polite">

@@ -326,8 +326,12 @@ comfortable. The choice is stored on the hub, like the theme.
 
 While editing, the header holds **Save**, **Cancel** and **Add** (a group, a
 link, the Updates or Security widget). On a phone, Actions, History, the
-theme and Log out are in the ⋮ menu next to Updates and Alerts. A page left
-open after the hub is updated says so and offers **Reload**.
+theme and Log out are in the ⋮ menu next to Updates and Alerts, and
+container tiles show only their name and state until you turn on tile
+details with the chart button next to **Edit** (lit while on, crossed out
+while off; remembered per browser). The section chips scroll along over
+the tiles on a see-through bar. A page left open after the hub is updated
+says so and offers **Reload**.
 
 To see what an agent would report without connecting to a hub:
 

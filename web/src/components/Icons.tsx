@@ -169,3 +169,14 @@ export const ChevronIcon = () => (
     <path d="m6 9 6 6 6-6" />
   </svg>
 );
+
+/** Bars of a chart; crossed out when details are off. */
+export const ChartIcon = ({ off = false }: { off?: boolean }) => (
+  <Svg>
+    <path d="M4 20h16" />
+    <path d="M7 16v-4" />
+    <path d="M12 16V7" />
+    <path d="M17 16v-6" />
+    {off && <path d="m3 3 18 18" />}
+  </Svg>
+);
