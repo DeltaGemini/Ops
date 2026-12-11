@@ -86,17 +86,41 @@ def create_web_app(state: HubState) -> FastAPI:
         if (web_dir / "assets").is_dir():
             app.mount("/assets", StaticFiles(directory=web_dir / "assets"), name="assets")
         index = web_dir / "index.html"
+        icons_dir: Path | None = state.settings.app_icons_dir
 
         @app.get("/{path:path}", include_in_schema=False)
         def spa(path: str):
             if path.startswith("api/"):
                 return JSONResponse({"detail": "Not Found"}, status_code=404)
+            mine = own_icon(icons_dir, path)
+            if mine:
+                return FileResponse(mine, headers={"Cache-Control": "no-cache"})
             candidate = (web_dir / path).resolve()
             if path and candidate.is_file() and web_dir.resolve() in candidate.parents:
                 return FileResponse(candidate)
             return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
     return app
+
+
+# The built-in favicon and app icons an owner can replace with files of the
+# same name in OPS_APP_ICONS_DIR (URL path -> file name).
+APP_ICONS = {
+    "favicon.svg": "favicon.svg",
+    "icons/ops-180.png": "ops-180.png",
+    "icons/ops-192.png": "ops-192.png",
+    "icons/ops-512.png": "ops-512.png",
+    "icons/ops-maskable-512.png": "ops-maskable-512.png",
+}
+
+
+def own_icon(icons_dir: Path | None, path: str) -> Path | None:
+    """The owner's replacement for a built-in icon, if they provided one."""
+    name = APP_ICONS.get(path)
+    if not icons_dir or not name:
+        return None
+    candidate = icons_dir / name
+    return candidate if candidate.is_file() else None
 
 
 def create_apps(state: HubState) -> tuple[FastAPI, FastAPI]:

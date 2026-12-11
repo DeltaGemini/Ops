@@ -39,6 +39,8 @@ class Settings:
     data_dir: Path = Path("/data")
     web_dir: Path | None = None
     themes_dir: Path | None = None
+    # Owner's own favicon and app icons, replacing the built-in ones.
+    app_icons_dir: Path | None = None
     # Where the browser loads tile icons from; None: no icons, letters only.
     icon_cdn: str | None = "https://cdn.jsdelivr.net"
     admin_password_file: Path | None = None
@@ -175,6 +177,7 @@ class Settings:
             data_dir=path("OPS_DATA_DIR") or Path("/data"),
             web_dir=path("OPS_WEB_DIR"),
             themes_dir=path("OPS_THEMES_DIR"),
+            app_icons_dir=path("OPS_APP_ICONS_DIR"),
             icon_cdn=_icon_cdn(env.get("OPS_ICON_CDN", "https://cdn.jsdelivr.net")),
             admin_password_file=path("OPS_ADMIN_PASSWORD_FILE"),
             offline_after=float(env.get("OPS_OFFLINE_AFTER", "60")),

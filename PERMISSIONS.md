@@ -353,6 +353,11 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   each check, never logged or stored; the device list it returns is kept as
   a setting and copied to the standby) and, on a standby, its peer key
   (`OPS_PEER_KEY_FILE`).
+- **Own icons (optional):** with `OPS_APP_ICONS_DIR` set, the hub reads
+  five fixed file names from that folder (`favicon.svg`, `ops-180.png`,
+  `ops-192.png`, `ops-512.png`, `ops-maskable-512.png`) and serves them in
+  place of its own icons. Nothing else in the folder is read or served;
+  mount it read-only.
 - **Setup copies (primary → standby):** the primary serves two endpoints on
   its agent endpoint to hubs registered with `ops-hub add-peer`, each with
   its own key, at most one request per peer and endpoint every 5 s:
