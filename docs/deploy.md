@@ -43,7 +43,7 @@ writing files by hand.
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.31
+    image: ghcr.io/OWNER/ops-hub:0.32
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -218,7 +218,7 @@ services:
       - "127.0.0.1:2375:2375"   # reachable from this host only
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.31
+    image: ghcr.io/OWNER/ops-agent:0.32
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
@@ -484,7 +484,7 @@ way (same owner and mode).
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.31
+    image: ghcr.io/OWNER/ops-hub:0.32
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -718,8 +718,9 @@ systemctl restart ops-executor && ops-executor check
 ```
 
 `check` then says `container control: on`. Each container tile on that
-node gets a menu (⋮) with **Start**, **Stop** or **Restart**, depending on
-its state. Each one asks you to confirm, runs `docker container start`,
+node shows its state as a chip in the top right corner (such as
+**Running** or **Healthy**); press it for **Start**, **Stop** or **Restart**,
+depending on its state. Each one asks you to confirm, runs `docker container start`,
 `stop` or `restart` for that one container (nothing is pulled or
 recreated, and the compose file isn't touched), waits for the container to
 be healthy (or stopped), and appears on the History page. Only containers
@@ -741,8 +742,8 @@ Off by default. To turn it on for a node, add one line to its
 systemctl restart ops-executor && ops-executor check
 ```
 
-`check` then says `power control: on`. The node's tile gets a menu (⋮)
-with **Reboot** and **Shut down**. Each asks you to confirm; the executor
+`check` then says `power control: on`. The state chip on the node's tile
+(**Online**) then opens **Reboot** and **Shut down**. Each asks you to confirm; the executor
 answers, then about 5 seconds later runs `systemctl reboot` or
 `systemctl poweroff`. It refuses while an update runs on the node. The
 result shows on the tile and with the runs on the Actions page, and ntfy
@@ -920,7 +921,7 @@ services:
       - ops-scanner:/scanner
 
   ops-worker:
-    image: ghcr.io/OWNER/ops-worker:0.31
+    image: ghcr.io/OWNER/ops-worker:0.32
     container_name: ops-worker
     restart: unless-stopped
     depends_on:
@@ -1159,7 +1160,7 @@ executor is online sends it. Only the hub in control runs actions.
    networks; your network's own broadcast address, such as `192.0.2.255`,
    also works) and the nodes that may send it. If the machine is one of
    your nodes, choose it under **Node it wakes**: its tile then offers
-   **Wake** in its menu (⋮) while it is off, next to Reboot and Shut down
+   **Wake** from its state chip (**Offline**) while it is off, next to Reboot and Shut down
    while it is on.
 3. Press **Run**. The result, and every earlier run, shows on the page.
 

@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Start, stop and restart a container from its tile. Each action is
 // confirmed, runs on the node's executor as a job, and shows in History.
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, ApiError } from "../api";
 import { CONTROL_VERBS, itemText } from "../jobs";
 import type { Container, ControlAction, NodeView, UpdateJob } from "../types";
-import { MenuIcon, PlayIcon, RestartIcon, StopIcon } from "./Icons";
+import type { Health } from "../layout";
+import { PlayIcon, RestartIcon, StopIcon } from "./Icons";
+import { StateChip, type ChipAction } from "./StateChip";
 import { Modal } from "./Modal";
 
 const POLL_MS = 2_000;
@@ -102,70 +104,48 @@ export function ControlProvider({ enabled, children }: { enabled: boolean; child
 
 const ICONS: Record<ControlAction, typeof PlayIcon> = { start: PlayIcon, stop: StopIcon, restart: RestartIcon };
 
-/** The menu button on a container tile, and the progress of its last action. */
-export function ContainerControls({ node, container, title }: { node: NodeView; container: Container; title: string }) {
+/** The state chip on a container tile: its state, and start, stop and
+ * restart when its node has an executor and is online. */
+export function ContainerControls({
+  node,
+  container,
+  title,
+  health,
+  label,
+}: {
+  node: NodeView;
+  container: Container;
+  title: string;
+  health: Health;
+  label: string;
+}) {
   const ctl = useContext(ControlContext);
-  const [open, setOpen] = useState(false);
-  const anchor = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent | KeyboardEvent) => {
-      if (e instanceof KeyboardEvent ? e.key === "Escape" : !anchor.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", close);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", close);
-    };
-  }, [open]);
-
-  if (!ctl || !node.executor || !node.online) return null;
-  const busy = ctl.running[container.key]?.job.status === "running";
+  const r = ctl?.running[container.key];
+  const busy = r?.job.status === "running" ? CONTROL_VERBS[r.action].doing : null;
+  const actions: ChipAction[] =
+    ctl && node.executor && node.online
+      ? actionsFor(container).map((action) => {
+          const Icon = ICONS[action];
+          const blocked = controlBlocked(container.image, action);
+          return {
+            key: action,
+            label: `${CONTROL_VERBS[action].verb}…`,
+            icon: <Icon />,
+            disabled: !!blocked,
+            title: blocked ?? undefined,
+            onSelect: () => ctl.ask(node, container, title, action),
+          };
+        })
+      : [];
   return (
-    <div className="menu-anchor tile-control" ref={anchor}>
-      <button
-        className="icon-button"
-        aria-label={`Start, stop or restart ${title}`}
-        title="Start, stop or restart"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        disabled={busy}
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          setOpen((o) => !o);
-        }}
-      >
-        <MenuIcon />
-      </button>
-      {open && (
-        <div className="menu" role="menu">
-          {actionsFor(container).map((action) => {
-            const Icon = ICONS[action];
-            const blocked = controlBlocked(container.image, action);
-            return (
-              <button
-                key={action}
-                className="menu-item"
-                role="menuitem"
-                disabled={!!blocked}
-                title={blocked ?? undefined}
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setOpen(false);
-                  ctl.ask(node, container, title, action);
-                }}
-              >
-                <Icon /> {CONTROL_VERBS[action].verb}…
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
+    <StateChip
+      health={health}
+      label={label}
+      summary={node.online ? container.status || undefined : undefined}
+      actions={actions}
+      busy={busy}
+      menuLabel={actions.length ? `Start, stop or restart ${title}` : undefined}
+    />
   );
 }
 
@@ -228,7 +208,11 @@ function ConfirmControl({
       </p>
       <p className="muted small">{EXPLAIN[action]}</p>
       <p className="muted small">
-        Runs on {node.name}'s executor as <code>docker container {action} {container.name}</code> and appears in History.
+        Runs on {node.name}'s executor as{" "}
+        <code>
+          docker container {action} {container.name}
+        </code>{" "}
+        and appears in History.
       </p>
       {error && (
         <p className="banner" data-tone="warning" role="status">
