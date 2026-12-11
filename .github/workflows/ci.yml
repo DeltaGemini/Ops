@@ -1,5 +1,8 @@
 name: CI
 
+# Jobs are few, with their steps in sequence, on purpose: Actions bills each
+# job rounded up to a whole minute, so many short parallel jobs cost far
+# more than a few longer ones. Every check still runs.
 on:
   pull_request:
   push:
@@ -26,36 +29,32 @@ env:
   NODE_VERSION: "24"
 
 jobs:
-  secrets:
-    name: Secret scan (gitleaks)
+  checks:
+    name: Secrets, private terms, licences
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Install gitleaks
+      - name: Install gitleaks and syft
         run: |
           set -euo pipefail
-          # Download outside the checkout so the SBOM scan never sees the tool itself.
+          # Download outside the checkout so the SBOM scan never sees the tools.
           cd "$RUNNER_TEMP"
           f="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           curl -sSfLO "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${f}"
           echo "${GITLEAKS_SHA256}  ${f}" | sha256sum -c -
           tar -xzf "${f}" gitleaks
           sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
-      - name: Scan full history
+          f="syft_${SYFT_VERSION}_linux_amd64.tar.gz"
+          curl -sSfLO "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/${f}"
+          echo "${SYFT_SHA256}  ${f}" | sha256sum -c -
+          tar -xzf "${f}" syft
+          sudo install -m 0755 syft /usr/local/bin/syft
+      - name: Secret scan, full history
         run: gitleaks git --config .gitleaks.toml --redact --verbose .
-
-  private-terms:
-    name: Private terms and licence headers
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Check files and commit messages
+      - name: Private terms in files and commit messages
         env:
           # Repository secret holding the private terms list. When it is not
           # set (for example on forks) the check is skipped with a warning.
@@ -71,23 +70,6 @@ jobs:
           fi
       - name: SPDX licence headers
         run: scripts/check-spdx.sh
-
-  licences:
-    name: SBOM and licence check
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install syft
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          f="syft_${SYFT_VERSION}_linux_amd64.tar.gz"
-          curl -sSfLO "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/${f}"
-          echo "${SYFT_SHA256}  ${f}" | sha256sum -c -
-          tar -xzf "${f}" syft
-          sudo install -m 0755 syft /usr/local/bin/syft
       - name: Test the licence checker
         run: python3 -m unittest discover -s scripts/tests -v
       - name: Generate SBOM (CycloneDX)
@@ -102,12 +84,9 @@ jobs:
           path: ${{ runner.temp }}/sbom.cdx.json
           if-no-files-found: ignore
 
-  hub:
-    name: Hub tests (Python)
+  tests:
+    name: Tests (hub, agent, web)
     runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: hub
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -115,71 +94,68 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-      - name: Install locked dependencies
-        run: python -m pip install --require-hashes -r requirements-test.txt
-      - name: Run tests
-        run: python -m pytest -q
-
-  agent:
-    name: Agent tests (Go)
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: agent
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: agent/go.sum
-      - name: Format
-        run: test -z "$(gofmt -l .)" || { gofmt -l .; echo "run gofmt -w"; exit 1; }
-      - name: Vet
-        run: go vet ./...
-      - name: Test
-        run: go test -race ./...
-      - name: Build static binaries
-        run: |
-          for arch in amd64 arm64; do
-            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -o /dev/null ./cmd/ops-agent ./cmd/ops-worker
-          done
-
-  web:
-    name: Web UI tests (TypeScript)
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: web
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
+      - name: Hub (Python)
+        working-directory: hub
+        run: |
+          python -m pip install --require-hashes -r requirements-test.txt
+          python -m pytest -q
+      - name: Agent (Go) format and vet
+        working-directory: agent
+        run: |
+          test -z "$(gofmt -l .)" || { gofmt -l .; echo "run gofmt -w"; exit 1; }
+          go vet ./...
+      - name: Agent (Go) tests
+        working-directory: agent
+        run: go test -race ./...
+      - name: Agent (Go) static binaries
+        working-directory: agent
+        run: |
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -o /dev/null ./cmd/ops-agent ./cmd/ops-worker
+          done
+      - name: Web UI (TypeScript)
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run typecheck
+          npm test
+          npm run build
 
   images:
     name: Container images build (no push)
     runs-on: ubuntu-24.04
-    strategy:
-      matrix:
-        image: [hub, agent, worker]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - name: Hub image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: docker/${{ matrix.image }}.Dockerfile
+          file: docker/hub.Dockerfile
+          platforms: linux/amd64
+          push: false
+      - name: Agent image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/agent.Dockerfile
+          platforms: linux/amd64
+          push: false
+      - name: Worker image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/worker.Dockerfile
           platforms: linux/amd64
           push: false
