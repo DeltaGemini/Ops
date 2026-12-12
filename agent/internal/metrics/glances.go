@@ -3,7 +3,9 @@
 package metrics
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"sort"
 	"strings"
@@ -11,12 +13,40 @@ import (
 )
 
 // Glances reads CPU, memory, load, disks and sensors from a Glances web
-// server's REST API (version 4, falling back to version 3).
+// server's REST API (version 5, falling back to versions 4 and 3).
 type Glances struct {
 	BaseURL string // for example http://127.0.0.1:61208
 
 	mu      sync.Mutex
-	version string // "4" or "3" once detected
+	version string // "5", "4" or "3" once detected
+}
+
+// API versions to try, newest first.
+var glancesVersions = []string{"5", "4", "3"}
+
+// glancesList reads a plugin that lists things (fs, sensors): a bare JSON
+// list up to API version 4, an object with the list under "data" from
+// version 5.
+type glancesList[T any] []T
+
+func (l *glancesList[T]) UnmarshalJSON(b []byte) error {
+	b = bytes.TrimSpace(b)
+	if len(b) > 0 && b[0] == '{' {
+		var wrapped struct {
+			Data []T `json:"data"`
+		}
+		if err := json.Unmarshal(b, &wrapped); err != nil {
+			return err
+		}
+		*l = wrapped.Data
+		return nil
+	}
+	var bare []T
+	if err := json.Unmarshal(b, &bare); err != nil {
+		return err
+	}
+	*l = bare
+	return nil
 }
 
 func (g *Glances) Name() string { return "glances" }
@@ -60,7 +90,7 @@ func (g *Glances) fetch(ctx context.Context, plugin string, v any) error {
 		return getJSON(ctx, g.url(version, plugin), v)
 	}
 	var lastErr error
-	for _, candidate := range []string{"4", "3"} {
+	for _, candidate := range glancesVersions {
 		err := getJSON(ctx, g.url(candidate, plugin), v)
 		if err == nil {
 			g.mu.Lock()
@@ -107,12 +137,12 @@ func (g *Glances) Collect(ctx context.Context, m *Metrics) error {
 		m.Load1 = ptr(round(*load.Min1, 2))
 	}
 
-	var fs []glancesFS
+	var fs glancesList[glancesFS]
 	if err := g.fetch(ctx, "fs", &fs); err == nil {
 		m.Disks = append(m.Disks, filterDisks(fs)...)
 	}
 
-	var sensors []glancesSensor
+	var sensors glancesList[glancesSensor]
 	if err := g.fetch(ctx, "sensors", &sensors); err == nil {
 		temps, fans := splitSensors(sensors)
 		m.Temps = append(m.Temps, temps...)

@@ -368,11 +368,15 @@ readable by the agent's user, so mount no more than you want charted. An
 agent running directly on the host (section 4) sees every mount.
 
 If Glances runs on the node in web server mode (`glances -w`, port 61208),
-check it answers:
+check it answers (`/api/5` is Glances 5; use `/api/4` on Glances 4):
 
 ```bash
-curl -s http://127.0.0.1:61208/api/4/sensors
+curl -s http://127.0.0.1:61208/api/5/sensors
 ```
+
+Glances 5 listens on `127.0.0.1` only by default. In a container with a
+published port that means nothing answers from outside it; add
+`-B 0.0.0.0` to its options (for example `GLANCES_OPT=-w -B 0.0.0.0`).
 
 If Glances runs in a container with the host's root mounted at `/rootfs`,
 `/hostfs`, `/host` or `/mnt/root`, the agent shows host paths (`/srv/data`
