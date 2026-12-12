@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../api";
 import { ago, clock, duration } from "../format";
-import type { Alert, Dashboard, Outage } from "../types";
+import type { Alert, Dashboard, NotificationKind, Outage } from "../types";
 import { FindingsSection } from "./Findings";
 
 interface Props {
@@ -34,6 +34,8 @@ export function AlertsPage({ data }: Props) {
   const [sends, setSends] = useState(false);
   const [node, setNode] = useState("");
   const [testState, setTestState] = useState<string | null>(null);
+  const [kinds, setKinds] = useState<NotificationKind[]>([]);
+  const [kindError, setKindError] = useState<string | null>(null);
 
   useEffect(() => {
     api.outages(30).then(setOutages).catch(() => setOutages([]));
@@ -42,12 +44,25 @@ export function AlertsPage({ data }: Props) {
       .then((a) => {
         setNtfy(a.ntfy);
         setSends(a.sends_alerts);
+        setKinds(a.kinds ?? []);
       })
       .catch(() => undefined);
   }, [data.generated_at]);
 
   const shown = useMemo(() => (outages ?? []).filter((o) => !node || o.node === node), [outages, node]);
   const live = data.alerts ?? [];
+
+  async function toggleKind(id: string, on: boolean) {
+    const before = kinds;
+    setKinds((ks) => ks.map((k) => (k.id === id ? { ...k, on } : k)));
+    setKindError(null);
+    try {
+      setKinds(await api.setAlertKinds({ [id]: on }));
+    } catch (err) {
+      setKinds(before);
+      setKindError(err instanceof ApiError ? err.message : "Could not save.");
+    }
+  }
 
   async function test() {
     setTestState("Sending…");
@@ -103,6 +118,30 @@ export function AlertsPage({ data }: Props) {
                   </button>{" "}
                   <span role="status">{testState}</span>
                 </p>
+              )}
+              {kinds.length > 0 && (
+                <div className="form">
+                  <fieldset className="switches">
+                    <legend>Send a notification when</legend>
+                    {kinds.map((k) => (
+                      <label key={k.id} className="check">
+                        <input
+                          type="checkbox"
+                          checked={k.on}
+                          disabled={!data.hub.writable}
+                          onChange={(e) => void toggleKind(k.id, e.target.checked)}
+                        />
+                        {k.label}
+                      </label>
+                    ))}
+                  </fieldset>
+                  {!data.hub.writable && <small className="muted">Change these on the hub in control.</small>}
+                  {kindError && (
+                    <p className="banner" data-tone="critical" role="alert">
+                      {kindError}
+                    </p>
+                  )}
+                </div>
               )}
             </>
           ) : (

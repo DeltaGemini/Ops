@@ -10,6 +10,7 @@ import type {
   ActionsResponse,
   OpsAction,
   Alert,
+  NotificationKind,
   ChartData,
   ControlAction,
   ControlStatus,
@@ -180,7 +181,13 @@ export const api = {
     request<{ ok: boolean; prefs: NodePrefs }>("PATCH", `/nodes/${encodeURIComponent(node)}`, body),
   outages: (days = 30) => request<Outage[]>("GET", `/outages?days=${days}`),
   alerts: () =>
-    request<{ live: Alert[]; ntfy: { configured: boolean; server: string | null }; sends_alerts: boolean }>("GET", "/alerts"),
+    request<{
+      live: Alert[];
+      ntfy: { configured: boolean; server: string | null };
+      sends_alerts: boolean;
+      kinds?: NotificationKind[];
+    }>("GET", "/alerts"),
+  setAlertKinds: (kinds: Record<string, boolean>) => request<NotificationKind[]>("PUT", "/alerts/kinds", { kinds }),
   testAlert: () => request<{ ok: boolean }>("POST", "/alerts/test"),
   widgetTypes: () => request<WidgetType[]>("GET", "/widgets/types"),
   saveWidget: (body: Record<string, unknown>) =>

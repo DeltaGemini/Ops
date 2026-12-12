@@ -401,6 +401,13 @@ class ConfirmBody(Strict):
     confirm: bool = False
 
 
+class NotificationKinds(Strict):
+    """Which kinds of ntfy notification to send: {kind: on}. Kinds left
+    out keep their current choice."""
+
+    kinds: dict[str, bool] = Field(default_factory=dict, max_length=50)
+
+
 class PolicyBody(Strict):
     key: ContainerKey
     policy: Literal["manual", "auto-patch", "auto-all"]

@@ -318,7 +318,8 @@ class Jobs:
             done = [i for i in job["items"] if i["status"] == "done"]
             if done:
                 names = ", ".join(f"{i['container']} on {i['node']}" for i in done[:5])
-                await self.state.notifier.send("Updated automatically", f"{names}.", priority="low", tags=["package"])
+                await self.state.notifier.send("Updated automatically", f"{names}.", priority="low", tags=["package"],
+                                               kind="auto_update")
         if bad and self.state.notifier.configured:
             names = ", ".join(f"{i['container']} on {i['node']}" for i in bad[:5])
             what = {"update": "Update", "rollback": "Rollback", "start": "Start", "stop": "Stop",
@@ -328,6 +329,7 @@ class Jobs:
                 f"{names}: see the Updates page.",
                 priority="high",
                 tags=["warning"],
+                kind="job_failed",
             )
 
     async def _item(self, job: dict[str, Any], item: dict[str, Any]) -> None:

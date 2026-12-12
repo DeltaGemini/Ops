@@ -9,7 +9,7 @@ from typing import Any
 
 from .config import Settings
 from .db import Database
-from .ntfy import Notifier
+from .ntfy import KINDS_SETTING, Notifier
 from .secretbox import SecretBox
 from .security import AdminPassword, LoginThrottle, Sessions, load_or_create_secret
 
@@ -61,7 +61,8 @@ class HubState:
             db=db,
             sessions=Sessions(secret, store=settings.data_dir / "sessions.json", password=password.current),
             password=password,
-            notifier=Notifier(settings.ntfy_url, settings.ntfy_topic, settings.ntfy_token_file),
+            notifier=Notifier(settings.ntfy_url, settings.ntfy_topic, settings.ntfy_token_file,
+                              choices=lambda: db.get_setting(KINDS_SETTING)),
             # An explicitly configured key file must exist; the default one is
             # created on first start.
             secrets=SecretBox(settings.secret_key_path, create=settings.secret_key_file is None),

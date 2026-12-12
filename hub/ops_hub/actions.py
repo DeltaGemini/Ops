@@ -276,5 +276,5 @@ async def power(state: Any, node: str, command: str, who: str,
     notifier = getattr(state, "notifier", None)
     if entry["status"] == "done" and notifier is not None and notifier.configured:
         doing = "shutting down" if command == "shutdown" else "rebooting"
-        await notifier.send(f"{node} is {doing}", f"{verb} sent from Ops by {who}.", tags=["electric_plug"])
+        await notifier.send(f"{node} is {doing}", f"{verb} sent from Ops by {who}.", tags=["electric_plug"], kind="power")
     return entry
