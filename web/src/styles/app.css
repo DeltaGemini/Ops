@@ -492,11 +492,17 @@ a {
   .section-nav {
     display: block;
     grid-column: 1;
-    z-index: 1;
+    /* Above the tiles' own layers (up to 3) so they pass under the bar,
+       below the header (10) and open menus. */
+    z-index: 5;
     top: var(--ops-header-height);
     margin: 0 calc(-1 * var(--ops-space-3)) var(--ops-space-3);
     padding: var(--ops-space-2) var(--ops-space-3);
-    background: transparent;
+    /* Translucent, with a blur, so the chips stay readable over the tiles
+       scrolling under them while the background image still shows. */
+    background: color-mix(in srgb, var(--ops-color-bg) 60%, transparent);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
   }
 
   .section-nav ul {

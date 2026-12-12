@@ -330,7 +330,8 @@ theme and Log out are in the ⋮ menu next to Updates and Alerts, and
 container tiles show only their name and state until you turn on tile
 details with the chart button next to **Edit** (lit while on, crossed out
 while off; remembered per browser). The section chips scroll along over
-the tiles on a see-through bar. A page left open after the hub is updated
+the tiles on a frosted, translucent bar, so the tiles and background stay
+faintly visible behind them. A page left open after the hub is updated
 says so and offers **Reload**. On a computer the search box has the focus
 when the dashboard opens, so you can type a name straight away (`/` jumps
 back to it later).
