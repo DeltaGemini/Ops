@@ -1,10 +1,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Custom themes
 
-Ops ships with five themes: Light, Dark, Jefferies (amber section bars, a
+Ops ships with six themes: Light, Dark, Jefferies (amber section bars, a
 column of section buttons and cut corners), Occupation (colour blocks
 with black seams and segmented meters) and Collective (glowing green
-nodes, gold lines and beaded meters), all three original sci-fi looks. You can add your own as JSON files in a folder the hub reads:
+nodes, gold lines and beaded meters), all three original sci-fi looks,
+and Island Base (a light 1960s seaside-modern look: sand and cream,
+lagoon teal, coral and palm green, pill-shaped section bars and striped
+bands). You can add your own as JSON files in a folder the hub reads:
 
 ```yaml
     environment:
@@ -43,7 +46,8 @@ theme files aren't copied between hubs (the choice of theme is).
   frames) or `occupation` (the same font; aqua and dusty-rose colour
   blocks with black seams, angular tiles, segmented meters and chevron
   section bars) or `collective` (system fonts; neon-green rings and glows,
-  thin gold lines, capsule shapes and beaded meters). Your tokens override
+  thin gold lines, capsule shapes and beaded meters) or `island` (Light's
+  layout in sand, cream, teal and coral, with striped bands). Your tokens override
   the base's. Themes written for 0.11 with the base
   `console` get `jefferies`.
 - `swatches`: up to five colours shown in the menu.
