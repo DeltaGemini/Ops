@@ -323,6 +323,13 @@ export interface Metrics {
   errors?: string[];
 }
 
+/** A kind of ntfy notification the owner can turn on or off. */
+export interface NotificationKind {
+  id: string;
+  label: string;
+  on: boolean;
+}
+
 export interface Outage {
   id: number;
   node: string;

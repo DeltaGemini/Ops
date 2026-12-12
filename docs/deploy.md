@@ -43,7 +43,7 @@ writing files by hand.
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.35
+    image: ghcr.io/OWNER/ops-hub:0.36
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -218,7 +218,7 @@ services:
       - "127.0.0.1:2375:2375"   # reachable from this host only
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.35
+    image: ghcr.io/OWNER/ops-agent:0.36
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
@@ -416,8 +416,28 @@ default route were up. Both appear on the Alerts page.
 **Alerts.** Point the hub at your own [ntfy](https://ntfy.sh) server with
 `OPS_NTFY_URL` and `OPS_NTFY_TOPIC`. If the server needs an access token,
 put it in a file and set `OPS_NTFY_TOKEN_FILE`. Only the primary hub sends
-alerts: node offline, node back, and a node within 5 % of its temperature
-maximum. Use **Send a test alert** on the Alerts page to check.
+alerts (a standby only while it can't reach the primary). Use **Send a test
+alert** on the Alerts page to check.
+
+Under **Send a notification when** on the Alerts page, tick the kinds you
+want. The standby follows the same choices.
+
+| Kind | Default |
+|---|---|
+| A node goes offline (for about a minute) or comes back | on |
+| A hub goes offline or comes back | on |
+| A hub takes over or hands control back | on |
+| A node is within 5 % of its temperature maximum | on |
+| New security findings of medium severity or worse | on |
+| An update or container action fails | on |
+| Containers are updated automatically | on |
+| A shutdown or reboot is sent from Ops | on |
+| New updates are waiting (ones Ops can apply and won't apply by itself) | off |
+| A new major version is available | off |
+
+Each waiting update and major version is announced once. When you turn
+either on, what is already waiting isn't announced again: only what turns up
+after that.
 
 **Service widgets.** Every discovered service gets a reachability check.
 For Jellyfin, Immich, AdGuard Home, Sonarr, Radarr, Lidarr, Readarr and
@@ -517,7 +537,7 @@ way (same owner and mode).
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.35
+    image: ghcr.io/OWNER/ops-hub:0.36
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -954,7 +974,7 @@ services:
       - ops-scanner:/scanner
 
   ops-worker:
-    image: ghcr.io/OWNER/ops-worker:0.35
+    image: ghcr.io/OWNER/ops-worker:0.36
     container_name: ops-worker
     restart: unless-stopped
     depends_on:

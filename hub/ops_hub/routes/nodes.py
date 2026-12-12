@@ -11,8 +11,10 @@ from .. import metrics as history
 from ..dashboard import build_alerts, build_dashboard, build_nodes, hub_info
 from ..models import (
     NodePatch,
+    NotificationKinds,
     PowerBody,
 )
+from ..ntfy import KIND_IDS, KINDS_SETTING, kinds_view
 from ..state import HubState
 from .deps import Caller, get_caller, get_state, require_admin, require_writable
 
@@ -124,7 +126,24 @@ def alerts(state: HubState = Depends(get_state)) -> dict[str, Any]:
         "live": build_alerts(build_nodes(state), hub_info(state)),
         "ntfy": {"configured": state.notifier.configured, "server": state.notifier.server},
         "sends_alerts": state.writable,
+        "kinds": kinds_view(state.db.get_setting(KINDS_SETTING)),
     }
+
+
+@router.put(
+    "/alerts/kinds",
+    tags=["alerts"],
+    dependencies=[Depends(require_admin), Depends(require_writable)],
+)
+def set_alert_kinds(body: NotificationKinds, state: HubState = Depends(get_state)) -> list[dict[str, Any]]:
+    """Turn kinds of ntfy notification on or off. The standby gets the
+    choices with the setup copy."""
+    unknown = sorted(set(body.kinds) - KIND_IDS)
+    if unknown:
+        raise HTTPException(422, f"Unknown notification kind: {', '.join(unknown)}")
+    chosen = {**(state.db.get_setting(KINDS_SETTING) or {}), **body.kinds}
+    state.db.set_setting(KINDS_SETTING, chosen)
+    return kinds_view(chosen)
 
 
 @router.post(

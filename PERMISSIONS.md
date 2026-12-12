@@ -523,8 +523,13 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
 - **Alerts:** a primary hub posts to ntfy (`OPS_NTFY_URL`, `OPS_NTFY_TOPIC`)
   when a node goes offline for about a minute, comes back, or runs within
   5 % of its temperature maximum, when new security findings appear, when its standby stops copying the
-  database, and when you press "Send a test alert". A standby posts only
-  when it can't reach the primary, and when the primary is back.
+  database, when an update or container action fails or containers are
+  updated automatically, for a takeover or hand-back, for a shutdown or
+  reboot sent from Ops, and when you press "Send a test alert". If you turn
+  them on, it also posts when new updates are waiting and when a new major
+  version appears (both off by default). Each kind can be turned off on the
+  Alerts page. A standby posts only when it can't reach the primary, and
+  when the primary is back.
 - **Login:** one local admin. Sessions are signed, `HttpOnly`,
   `SameSite=Lax` cookies (`Secure` over HTTPS) valid for 90 days and renewed,
   at most once a day, while they are used; with "Keep me signed in" unticked

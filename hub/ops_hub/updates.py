@@ -235,6 +235,12 @@ class UpdateChecker:
         finally:
             self.running = False
         try:
+            from .update_alerts import notify  # imports this module
+
+            await notify(self.state)
+        except Exception:  # noqa: BLE001 - keep the schedule going
+            log.exception("update notifications failed")
+        try:
             from .policies import run_automatic  # policies imports this module
 
             await run_automatic(self.state)

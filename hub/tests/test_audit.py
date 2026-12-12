@@ -137,7 +137,7 @@ def test_new_findings_alert_once_and_not_on_first_run(state, monkeypatch):
     class Notifier:
         configured = True
 
-        async def send(self, title, message, priority="default", tags=None):
+        async def send(self, title, message, priority="default", tags=None, kind=None):
             sent.append((title, message, priority))
 
     monkeypatch.setattr(state, "notifier", Notifier())

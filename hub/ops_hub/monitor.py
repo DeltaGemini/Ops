@@ -58,10 +58,11 @@ class Monitor:
         rep = self.state.replicator
         return self.state.writable or (rep is not None and not rep.reachable(now))
 
-    async def alert(self, title: str, message: str, priority: str, tags: list[str], from_standby: bool = False) -> None:
+    async def alert(self, title: str, message: str, priority: str, tags: list[str], from_standby: bool = False,
+                    kind: str | None = None) -> None:
         if not from_standby and not self.sends_alerts():
             return
-        await self.state.notifier.send(title, message, priority, tags)
+        await self.state.notifier.send(title, message, priority, tags, kind=kind)
 
     async def tick(self, now: float | None = None) -> None:
         now = time.time() if now is None else now
@@ -98,6 +99,7 @@ class Monitor:
             "\n".join(lines) + "\nSee the Alerts page; accept a finding to stop alerts about it.",
             "high" if worst in ("critical", "high") else "default",
             ["shield"],
+            kind="findings",
         )
 
     async def check_peers(self, now: float) -> None:
@@ -121,12 +123,14 @@ class Monitor:
                     f"No check-in for {duration(now - peer['last_seen'])}.",
                     "default",
                     ["orange_circle"],
+                    kind="hubs",
                 )
             elif online and current is not None:
                 db.close_outage(current["id"], now)
                 lasted = duration(now - current["started_at"])
                 log.info("standby hub %s is back after %s", peer["name"], lasted)
-                await self.alert(f"Standby hub {peer['name']} is back", f"Offline for {lasted}.", "low", ["green_circle"])
+                await self.alert(f"Standby hub {peer['name']} is back", f"Offline for {lasted}.", "low", ["green_circle"],
+                                 kind="hubs")
 
     async def check_primary(self, now: float) -> None:
         """Standby: record (and alert) when the primary can't be reached."""
@@ -150,6 +154,7 @@ class Monitor:
                 "high",
                 ["red_circle"],
                 from_standby=True,
+                kind="hubs",
             )
         elif reachable and current is not None and rep.last_ok and rep.last_ok > current["started_at"]:
             db.close_outage(current["id"], now)
@@ -161,6 +166,7 @@ class Monitor:
                 "default",
                 ["green_circle"],
                 from_standby=True,
+                kind="hubs",
             )
 
     async def check_outages(self, now: float) -> None:
@@ -181,12 +187,14 @@ class Monitor:
                     f"No contact for {duration(now - node.last_seen)}.",
                     "high",
                     ["red_circle"],
+                    kind="nodes",
                 )
             elif online and current is not None:
                 db.close_outage(current["id"], now)
                 lasted = duration(now - current["started_at"])
                 log.info("node %s is back after %s", node.name, lasted)
-                await self.alert(f"{node.name} is back", f"Offline for {lasted}.", "default", ["green_circle"])
+                await self.alert(f"{node.name} is back", f"Offline for {lasted}.", "default", ["green_circle"],
+                                 kind="nodes")
 
     async def check_temperatures(self) -> None:
         for node in self.state.db.list_nodes():
@@ -202,6 +210,7 @@ class Monitor:
                     f"{sensor['label']}: {value:.0f} °C (maximum {limit:.0f} °C).",
                     "high",
                     ["thermometer"],
+                    kind="hot",
                 )
             elif node.name in self.hot and value < limit * TEMP_CLEAR_AT:
                 self.hot.discard(node.name)

@@ -24,7 +24,8 @@ def get_control(state: HubState = Depends(get_state)) -> dict[str, Any]:
 
 async def _control_alert(state: HubState, title: str, message: str) -> None:
     if state.notifier.configured:
-        await state.notifier.send(title, message, priority="high", tags=["arrows_counterclockwise"])
+        await state.notifier.send(title, message, priority="high", tags=["arrows_counterclockwise"],
+                                    kind="control")
 
 
 @router.post("/control/take-over", tags=["control"], dependencies=[Depends(require_admin)])

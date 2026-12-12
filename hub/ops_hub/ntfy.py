@@ -13,12 +13,46 @@ import logging
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 log = logging.getLogger("ops.ntfy")
 
 PRIORITIES = {"min": 1, "low": 2, "default": 3, "high": 4, "urgent": 5}
+
+# Which kinds of notification the owner wants, as {kind: on}. A setting, so
+# a standby that sends alerts while the primary is down follows the same
+# choices.
+KINDS_SETTING = "ntfy_kinds"
+
+# Every kind of notification Ops sends: id, label, on unless turned off.
+# New kinds that could be noisy start off.
+KINDS: list[tuple[str, str, bool]] = [
+    ("nodes", "A node goes offline or comes back", True),
+    ("hubs", "A hub goes offline or comes back", True),
+    ("control", "A hub takes over or hands control back", True),
+    ("hot", "A node is running hot", True),
+    ("findings", "There are new security findings", True),
+    ("job_failed", "An update or container action needs attention", True),
+    ("auto_update", "Containers are updated automatically", True),
+    ("power", "A shutdown or reboot is sent from Ops", True),
+    ("updates", "New updates are waiting", False),
+    ("majors", "A new major version is available", False),
+]
+KIND_IDS = frozenset(k for k, _, _ in KINDS)
+
+
+def kinds_view(chosen: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Every kind with whether it is on, for the API."""
+    chosen = chosen or {}
+    return [{"id": k, "label": label, "on": bool(chosen.get(k, default))} for k, label, default in KINDS]
+
+
+def kind_on(chosen: dict[str, Any] | None, kind: str) -> bool:
+    default = next((d for k, _, d in KINDS if k == kind), True)
+    return bool((chosen or {}).get(kind, default))
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -34,6 +68,17 @@ class Notifier:
     url: str | None = None
     topic: str | None = None
     token_file: Path | None = None
+    # Returns the owner's choices ({kind: on}); None sends every kind.
+    choices: Callable[[], dict[str, Any] | None] | None = field(default=None, compare=False)
+
+    def wants(self, kind: str | None) -> bool:
+        if kind is None or self.choices is None:
+            return True
+        try:
+            return kind_on(self.choices(), kind)
+        except Exception:  # noqa: BLE001 - never lose an alert to a settings read
+            log.exception("could not read the notification choices")
+            return True
 
     @property
     def configured(self) -> bool:
@@ -80,7 +125,12 @@ class Notifier:
             return False
         return ok
 
-    async def send(self, title: str, message: str, priority: str = "default", tags: list[str] | None = None) -> bool:
+    async def send(self, title: str, message: str, priority: str = "default", tags: list[str] | None = None,
+                   kind: str | None = None) -> bool:
+        """Send unless the owner turned this kind of notification off.
+        Messages without a kind (the test alert) always go."""
+        if not self.configured or not self.wants(kind):
+            return False
         return await asyncio.to_thread(self.send_sync, title, message, priority, tags)
 
 
