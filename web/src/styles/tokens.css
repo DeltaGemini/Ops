@@ -134,7 +134,7 @@
   --ops-transition: 120ms ease;
 }
 
-:root[data-theme="light"] {
+:root:is([data-theme="light"], [data-theme="island"]) {
   color-scheme: light;
   --ops-color-bg: #f6f7f9;
   --ops-color-surface: #ffffff;
@@ -196,6 +196,51 @@
   --ops-section-nav-gap: var(--ops-space-4);
   --ops-section-nav-radius: var(--ops-radius-sm);
   --ops-section-nav-text: #ffffff;
+}
+
+/*
+ * Island Base: an original light theme in a 1960s seaside-modern mood. It
+ * builds on Light (above): warm sand background, cream tiles, lagoon teal,
+ * coral, palm green and sunshine yellow, pill-shaped section bars, and
+ * three-colour stripes along the header and the top of every tile.
+ */
+:root[data-theme="island"] {
+  --ops-color-bg: #f3ead6;
+  --ops-color-surface: #fffaf0;
+  --ops-color-surface-2: #efe4cc;
+  --ops-color-header: #fffaf0;
+  --ops-color-text: #1d2a30;
+  --ops-color-text-muted: #5b6a6e;
+  --ops-color-border: #ddcfb2;
+  --ops-color-accent: #127f86;
+  --ops-color-accent-contrast: #ffffff;
+  --ops-color-focus: rgba(18, 127, 134, 0.35);
+  --ops-color-group-frame: #ddcfb2;
+  --ops-color-bar-track: #e9dcc0;
+  --ops-color-chart-grid: #e6d9bd;
+  --ops-color-section-1: #127f86;
+  --ops-color-section-2: #e35d3d;
+  --ops-color-section-3: #2f8a49;
+  --ops-color-section-4: #2f74c0;
+  --ops-color-section-5: #c98a0b;
+  --ops-color-section-6: #8a4fb0;
+  --ops-color-section-7: #4f6b73;
+  --ops-color-section-8: #b8434f;
+  --ops-radius-md: 16px;
+  --ops-radius-lg: 24px;
+  --ops-tile-radius: 18px;
+  --ops-stat-radius: 12px;
+  --ops-group-frame-left: 6px;
+  --ops-group-title-section: 100%;
+  --ops-group-title-color: #ffffff;
+  --ops-group-title-radius: var(--ops-radius-pill);
+  --ops-group-title-padding: 0.3rem 1rem;
+  --ops-section-nav-radius: var(--ops-radius-pill);
+  --ops-section-nav-text: #ffffff;
+  --ops-tile-band: linear-gradient(90deg, #127f86 0 40%, #f0b429 40% 60%, #e35d3d 60%);
+  --ops-tile-band-height: 4px;
+  --ops-header-band: linear-gradient(90deg, #f0b429 0 33%, #e35d3d 33% 66%, #2f8a49 66%);
+  --ops-header-band-height: 5px;
 }
 
 :root[data-theme="dark"] {

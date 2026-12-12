@@ -43,7 +43,7 @@ writing files by hand.
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.34
+    image: ghcr.io/OWNER/ops-hub:0.35
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -218,7 +218,7 @@ services:
       - "127.0.0.1:2375:2375"   # reachable from this host only
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.34
+    image: ghcr.io/OWNER/ops-agent:0.35
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
@@ -517,7 +517,7 @@ way (same owner and mode).
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.34
+    image: ghcr.io/OWNER/ops-hub:0.35
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -954,7 +954,7 @@ services:
       - ops-scanner:/scanner
 
   ops-worker:
-    image: ghcr.io/OWNER/ops-worker:0.34
+    image: ghcr.io/OWNER/ops-worker:0.35
     container_name: ops-worker
     restart: unless-stopped
     depends_on:
