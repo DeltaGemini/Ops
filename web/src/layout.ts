@@ -216,9 +216,17 @@ export function matchesSearch(item: Item, layout: Layout, query: string): boolea
 // counted as waiting.
 const WAITING_STATUSES = new Set(["update", "untagged"]);
 
+/** Whether an update counts as waiting: the hub decides (it also knows
+ * which containers Ops can't update at all); older hubs only send the
+ * status. */
+export function isWaiting(u: Container["update"]): boolean {
+  if (!u) return false;
+  return u.waiting ?? WAITING_STATUSES.has(u.status);
+}
+
 /** Containers with an update Ops can apply, for the Updates widget. */
 export function waitingUpdates(nodes: NodeView[]): { node: NodeView; container: Container }[] {
   return nodes.flatMap((node) =>
-    node.containers.filter((c) => WAITING_STATUSES.has(c.update?.status ?? "")).map((container) => ({ node, container })),
+    node.containers.filter((c) => isWaiting(c.update)).map((container) => ({ node, container })),
   );
 }

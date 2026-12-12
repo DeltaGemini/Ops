@@ -198,18 +198,26 @@ class CommandBus:
         """Why this container can't be updated from Ops now, or None."""
         return self.cannot_update(container) or self.can_send(node)
 
-    def cannot_update(self, container: dict[str, Any] | None) -> str | None:
+    def cannot_update(self, container: dict[str, Any] | None,
+                      unmanaged: dict[str, Any] | None = None) -> str | None:
         """Why this container can't be updated from Ops at all (pinned by
         digest, or not managed by the deploy backend), as opposed to not
-        right now (node offline, standby hub)."""
+        right now (node offline, standby hub). `unmanaged` is the stored
+        list, for callers that check many containers at once."""
         c = container or {}
         if "@sha256:" in str(c.get("image")):
             return DIGEST_REASON
-        known = (self.state.db.get_setting(UNMANAGED_SETTING) or {}).get(c.get("key"))
+        if unmanaged is None:
+            unmanaged = self.unmanaged()
+        known = unmanaged.get(c.get("key"))
         if (known and c.get("id") and known.get("id") == c.get("id")
                 and time.time() - float(known.get("at") or 0) < UNMANAGED_TTL):
             return known.get("reason")
         return None
+
+    def unmanaged(self) -> dict[str, Any]:
+        """Containers the executors said they can't update, by key."""
+        return self.state.db.get_setting(UNMANAGED_SETTING) or {}
 
     def forget_unmanaged(self) -> None:
         """Ask the executors again (Check now)."""
@@ -238,9 +246,14 @@ class CommandBus:
             if self.state.settings.role == "primary":
                 return "This hub is read-only after a takeover; updates run from the hub in control."
             return "This hub is a standby; updates run from the primary."
+        row = next((n for n in self.state.db.list_nodes() if n.name == node), None)
         if node not in self.state.connections:
+            if row and self.state.is_online(node, row.last_seen):
+                # Reporting recently (to another hub, or between check-ins),
+                # but commands need a live connection to this hub.
+                return f"{node}'s agent isn't connected to this hub right now; try again in a minute"
             return f"{node} is offline; it can be updated once its agent is back"
-        info = next((n.agent_info for n in self.state.db.list_nodes() if n.name == node), None) or {}
+        info = (row.agent_info if row else None) or {}
         if not info.get("executor"):
             return f"No executor on {node}, so Ops can't update it (see the executor in the deploy guide)"
         return None

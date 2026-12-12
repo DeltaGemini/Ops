@@ -729,6 +729,12 @@ a {
   grid-auto-rows: minmax(var(--ops-tile-height), auto);
 }
 
+/* A node tile with its chart is much taller than a container tile; tiles
+   sharing its row keep their own height instead of stretching to it. */
+.grid:has(.chart) {
+  align-items: start;
+}
+
 /* The dashed frame sits outside the tiles, so they keep the width they
    have outside edit mode. */
 .editing .grid {
@@ -2685,5 +2691,13 @@ select {
 @container tile (max-width: 15rem) {
   .tile-row:has(> .state-chip-anchor) .tile-sub-text {
     display: none;
+  }
+}
+
+/* Four stat boxes don't fit their figures in a narrow tile: two per row. */
+@container tile (max-width: 18rem) {
+  .widget-stats:has(> :nth-child(4)) {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
