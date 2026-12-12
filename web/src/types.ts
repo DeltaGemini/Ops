@@ -117,6 +117,9 @@ export interface ContainerUpdate {
   error: string | null;
   /** Pinned by digest: the reference with the digest its tag points to now. */
   pin?: string;
+  /** Counted as waiting: something Ops can apply to a container it can
+   * update (the hub decides; missing from hubs before 0.35.1). */
+  waiting?: boolean;
 }
 
 export interface UpdateSummary {

@@ -79,7 +79,7 @@ def test_nobody_can_send(state):
     _nodes(state, "node-a")
     action = _wake(state, ["node-a"])
     entry = asyncio.run(actions.run(state, action["id"], who="test"))
-    assert entry["status"] == "failed" and "offline" in entry["error"]
+    assert entry["status"] == "failed" and ("offline" in entry["error"] or "isn't connected" in entry["error"])
     assert not actions.public(action, state)["available"]
 
 
@@ -134,7 +134,7 @@ def test_reboot_action_goes_to_that_nodes_executor(state):
     action = actions.put_action(state.db, ActionBody(name="Reboot node-a", kind="reboot", node="node-a").model_dump())
     assert action["node"] == "node-a" and "mac" not in action
     assert not actions.public(action, state)["available"]
-    assert actions.public(action, state)["why_not"] == "node-a is offline"
+    assert "isn't connected" in actions.public(action, state)["why_not"]
     agent = WakeAgent(state, {"status": "done", "note": "rebooting in 5 seconds"})
     state.connections["node-a"] = agent
     state.connections["node-b"] = WakeAgent(state)
@@ -176,7 +176,7 @@ def test_power_api(admin, state):
     assert admin.post("/api/v1/nodes/node-a/power", json={"action": "reboot"}).status_code == 422
     assert admin.post("/api/v1/nodes/node-a/power", json={"action": "halt", "confirm": True}).status_code == 422
     r = admin.post("/api/v1/nodes/node-a/power", json={"action": "reboot", "confirm": True})
-    assert r.status_code == 409 and "offline" in r.json()["detail"]
+    assert r.status_code == 409 and "connected" in r.json()["detail"]
     state.connections["node-a"] = WakeAgent(state, {"status": "done", "note": "shutting down in 5 seconds"})
     r = admin.post("/api/v1/nodes/node-a/power", json={"action": "shutdown", "confirm": True})
     assert r.status_code == 200 and r.json()["status"] == "done" and r.json()["by"].startswith("admin")

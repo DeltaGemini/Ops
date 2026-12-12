@@ -100,6 +100,9 @@ def test_signing_key_cli(state, capsys, monkeypatch):
 def test_why_commands_cannot_be_sent(state, make_state):
     assert "offline" in state.commands.can_send("node-a")
     _node(state, executor=False)
+    # Seen recently (for example by the other hub) but not connected here.
+    state.db.touch_node("node-a")
+    assert "isn't connected to this hub" in state.commands.can_send("node-a")
     state.connections["node-a"] = FakeAgent(state)
     assert "No executor" in state.commands.can_send("node-a")
     state.db.set_agent_info("node-a", {"executor": True})
@@ -285,7 +288,7 @@ def test_api_rejects_unknown_containers_and_unconfirmed(state, admin):
 def test_api_apply_refuses_offline_node(state, admin):
     _node(state)
     r = admin.post("/api/v1/updates/apply", json={"keys": [CONTAINER], "confirm": True})
-    assert r.status_code == 409 and "offline" in r.json()["detail"]
+    assert r.status_code == 409 and "connected" in r.json()["detail"]
 
 
 def test_api_jobs(state, admin):
@@ -318,7 +321,7 @@ def test_updates_list_says_why_blocked(state, admin):
     _node(state)
     items = admin.get("/api/v1/updates").json()["items"]
     for i in items:
-        assert "offline" in (i["blocked"] or "")
+        assert "connected" in (i["blocked"] or "")
 
 
 def test_a_newer_tag_alone_is_not_offered_as_an_update():
@@ -495,7 +498,7 @@ def test_api_container_control(state, admin, monkeypatch):
     assert admin.post("/api/v1/containers/control", json=body).status_code == 422  # not confirmed
     assert admin.post("/api/v1/containers/control", json={**body, "action": "remove", "confirm": True}).status_code == 422
     r = admin.post("/api/v1/containers/control", json={**body, "confirm": True})
-    assert r.status_code == 409 and "offline" in r.json()["detail"]
+    assert r.status_code == 409 and "connected" in r.json()["detail"]
     state.connections["node-a"] = FakeAgent(state)
     r = admin.post("/api/v1/containers/control", json={**body, "confirm": True})
     assert r.status_code == 202, r.text
@@ -554,3 +557,9 @@ def test_cannot_update_is_listed_apart_and_not_counted(state, admin):
     db = items["container:node-a/db"]
     assert db["status"] == "update" and db["cannot_update"] and db["pin"] == "example/db:9@" + new
     assert admin.get("/api/v1/updates").json()["summary"]["waiting"] == 0
+    # The dashboard says the same per container, so the Updates widget and
+    # the companion app count it the same way as the header badge.
+    dash = admin.get("/api/v1/dashboard").json()
+    c = next(c for n in dash["nodes"] for c in n["containers"] if c["key"] == "container:node-a/db")
+    assert c["update"]["status"] == "update" and c["update"]["waiting"] is False
+    assert dash["updates"]["waiting"] == 0

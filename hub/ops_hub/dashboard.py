@@ -108,6 +108,7 @@ def build_nodes(state: HubState, now: float | None = None, with_widgets: bool = 
     from .actions import list_actions, wake_for
 
     all_actions = list_actions(state.db)
+    unmanaged = state.commands.unmanaged() if state.commands else {}
     nodes = []
     for row in state.db.list_nodes():
         snapshot = row.snapshot or {}
@@ -121,6 +122,13 @@ def build_nodes(state: HubState, now: float | None = None, with_widgets: bool = 
             hit = (key, _containers(row, address, update_results))
             known[row.name] = hit
         containers = [dict(c) for c in hit[1]]
+        # Whether each update counts as waiting, decided here once so the
+        # header badge, the Updates widget and the companion app agree:
+        # something Ops can apply, on a container it can update at all.
+        for c in containers:
+            if c.get("update"):
+                c["update"] = {**c["update"], "waiting": c["update"].get("status") in WAITING
+                               and not (state.commands and state.commands.cannot_update(c, unmanaged))}
         if with_widgets:
             for c in containers:
                 c["widget"] = widget_view(c, configs, cache)
@@ -219,11 +227,9 @@ def saved_layout(state: HubState) -> dict[str, Any]:
 def update_summary(state: HubState, nodes: list[dict[str, Any]]) -> dict[str, Any]:
     """For the header badge and the Updates widget. On a standby the
     results are the primary's, copied with the setup."""
-    # Containers Ops can't update at all (pinned by digest, not managed by
-    # the deploy backend) are listed, but not counted.
-    blocked = state.commands.cannot_update if state.commands else (lambda c: None)
-    waiting = sum(1 for n in nodes for c in n["containers"]
-                  if (c.get("update") or {}).get("status") in WAITING and not blocked(c))
+    # build_nodes decides what counts (see there): containers Ops can't
+    # update at all are listed, but not counted.
+    waiting = sum(1 for n in nodes for c in n["containers"] if (c.get("update") or {}).get("waiting"))
     if state.updates is not None:
         status = state.updates.status()
     else:

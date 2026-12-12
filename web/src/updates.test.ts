@@ -42,6 +42,10 @@ const nodeA = {
 } as unknown as NodeView;
 
 describe("waitingUpdates", () => {
+  it("follows the hub's waiting flag when it sends one", () => {
+    const node = { ...nodeA, containers: [container("pinned", { ...upd("update"), waiting: false }), container("ok", { ...upd("update"), waiting: true })] } as unknown as NodeView;
+    expect(waitingUpdates([node]).map((w) => w.container.name)).toEqual(["ok"]);
+  });
   it("lists containers with a new image or a stale tag, not a newer tag", () => {
     expect(waitingUpdates([nodeA]).map((w) => w.container.name)).toEqual(["web", "old"]);
   });

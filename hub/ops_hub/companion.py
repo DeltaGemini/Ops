@@ -18,7 +18,6 @@ from typing import Any
 
 from . import audit
 from .dashboard import build_alerts, build_nodes, hub_info, update_summary
-from .updates import WAITING
 
 EVENT_EVERY = 5.0  # seconds between checks for a changed summary
 HEARTBEAT = 25.0  # seconds between keep-alive comments
@@ -57,13 +56,13 @@ def summary(state: Any, containers: bool = False, now: float | None = None) -> d
                 "running": sum(1 for c in cs if c.get("state") == "running"),
                 "unhealthy": sum(1 for c in cs if _health(c) == "unhealthy"),
             },
-            "updates": sum(1 for c in cs if (c.get("update") or {}).get("status") in WAITING),
+            "updates": sum(1 for c in cs if (c.get("update") or {}).get("waiting")),
             "alerts": sum(1 for a in alerts if a.get("node") == n["name"]),
         }
         if containers:
             entry["container_list"] = [
                 {"name": c.get("name"), "state": c.get("state"), "health": _health(c),
-                 "update": (c.get("update") or {}).get("status") in WAITING}
+                 "update": bool((c.get("update") or {}).get("waiting"))}
                 for c in cs
             ]
         out_nodes.append(entry)

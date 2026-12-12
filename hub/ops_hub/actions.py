@@ -235,11 +235,14 @@ def power_why_not(state: Any, node: str) -> str | None:
         return "This hub can't sign commands"
     if not state.writable:
         return bus.can_send(node)
-    if node not in {n.name for n in state.db.list_nodes()}:
+    row = next((n for n in state.db.list_nodes() if n.name == node), None)
+    if row is None:
         return f"No node called {node}"
     if node not in state.connections:
+        if state.is_online(node, row.last_seen):
+            return f"{node}'s agent isn't connected to this hub right now; try again in a minute"
         return f"{node} is offline"
-    info = next((n.agent_info for n in state.db.list_nodes() if n.name == node), None) or {}
+    info = row.agent_info or {}
     if not info.get("executor"):
         return f"No executor on {node}, so Ops can't shut it down or reboot it (see the executor in the deploy guide)"
     return bus.can_send(node)
