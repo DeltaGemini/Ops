@@ -50,8 +50,8 @@ Runs on every node. **Read-only**: it never changes anything on the node.
     `/sys/class/thermal/thermal_zone*`, and calls `statfs` on each mount
     under `OPS_HOST_ROOT` for its size. Read only; no programs run.
   - **Glances** REST API at `OPS_GLANCES_URL` (default
-    `http://127.0.0.1:61208`, `off` to disable): `GET /api/4/{cpu,mem,load,fs,sensors}`
-    (or `/api/3/…` on older Glances). Reported: CPU %, memory, load,
+    `http://127.0.0.1:61208`, `off` to disable): `GET /api/5/{cpu,mem,load,fs,sensors}`
+    (or `/api/4/…` and `/api/3/…` on older Glances). Reported: CPU %, memory, load,
     filesystem usage per mount (pseudo and container filesystems dropped),
     temperatures and fan speeds.
   - **Custom HTTP sources** listed in `OPS_METRIC_SOURCES` (JSON), for

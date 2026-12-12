@@ -23,6 +23,9 @@ func fakeGlances(version string, sensors string) *httptest.Server {
 		]`,
 		"sensors": sensors,
 	}
+	if version == "5" {
+		pages["fs"] = `{"_key": "mnt_point", "_levels": {"/": {}}, "data": ` + pages["fs"] + `, "free_space": false}`
+	}
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		prefix := "/api/" + version + "/"
 		if r.Method != http.MethodGet || !strings.HasPrefix(r.URL.Path, prefix) {
@@ -107,6 +110,20 @@ func TestHostMount(t *testing.T) {
 		if got := hostMount(in); got != want {
 			t.Errorf("hostMount(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestGlancesV5(t *testing.T) {
+	// Version 5 wraps list plugins: {"_key": ..., "data": [...]}.
+	srv := fakeGlances("5", `{"_key": "label", "_levels": {}, "data": `+sensorsJSON+`}`)
+	defer srv.Close()
+	g := &Glances{BaseURL: srv.URL}
+	var m Metrics
+	if err := g.Collect(context.Background(), &m); err != nil {
+		t.Fatal(err)
+	}
+	if g.version != "5" || m.CPU == nil || len(m.Disks) != 2 || len(m.Temps) != 2 || len(m.Fans) != 1 {
+		t.Fatalf("version %q, cpu %v, disks %+v, temps %+v, fans %+v", g.version, m.CPU, m.Disks, m.Temps, m.Fans)
 	}
 }
 
