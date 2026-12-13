@@ -258,6 +258,8 @@ export function GroupSection({
 
 export interface SortableTileProps {
   item: Item;
+  /** The node whose own tile is in the same section. */
+  homeNode?: string;
   layout: Layout;
   editing: boolean;
   hidden: boolean;
@@ -269,7 +271,7 @@ export interface SortableTileProps {
   onRemove?: () => void;
 }
 
-export function SortableTile({ item, layout, editing, hidden, writable, onToggleHidden, onResize, onConfigure, onEdit, onRemove }: SortableTileProps) {
+export function SortableTile({ item, homeNode, layout, editing, hidden, writable, onToggleHidden, onResize, onConfigure, onEdit, onRemove }: SortableTileProps) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: item.key,
     disabled: !editing,
@@ -290,6 +292,7 @@ export function SortableTile({ item, layout, editing, hidden, writable, onToggle
     >
       <Tile
         item={item}
+        homeNode={homeNode}
         title={title}
         size={sizeOf(item, layout)}
         writable={writable}

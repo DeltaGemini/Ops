@@ -2015,10 +2015,36 @@ select {
 .updates-table th:nth-child(1) { width: 28%; }
 .updates-table th:nth-child(2) { width: 30%; }
 
+/* Phones: each container is a card. Name (and why it's blocked) on top,
+   then its status, with the policy beside it; the image is left out. */
 @media (max-width: 40rem) {
-  .updates-table th:nth-child(2),
-  .updates-table td:nth-child(2) { display: none; }
-  .updates-table th:nth-child(1) { width: 45%; }
+  .updates-table,
+  .updates-table thead,
+  .updates-table tbody,
+  .updates-table tr,
+  .updates-table th,
+  .updates-table td {
+    display: block;
+    width: auto;
+  }
+  .updates-table thead th:not(:first-child) { display: none; }
+  .updates-table thead th:first-child { width: auto; }
+  .updates-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--ops-space-1) var(--ops-space-3);
+    padding: var(--ops-space-3);
+    border-top: 1px solid var(--ops-color-border);
+  }
+  .updates-table tbody td {
+    padding: 0;
+    border: 0;
+    overflow-wrap: break-word;
+  }
+  .updates-table tbody td:nth-child(1) { grid-column: 1 / -1; }
+  .updates-table tbody td:nth-child(2) { display: none; }
+  .updates-table tbody td:nth-child(3) { grid-column: 1; }
+  .updates-table tbody td:nth-child(4) { grid-column: 2; align-self: start; }
 }
 
 .update-badge[data-kind="major"] {

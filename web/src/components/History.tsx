@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { api, ApiError } from "../api";
 import { useLatest, usePoll } from "../polling";
-import { clock } from "../format";
+import { clock, when } from "../format";
 import {
   canRollback,
   isControl,
@@ -176,7 +176,9 @@ export function JobList({
               <span className="job-status" data-status={job.status}>
                 {jobStatusText(job)}
               </span>
-              <span className="muted small">{clock(job.created_at)}</span>
+              <time className="muted small" title={clock(job.created_at)}>
+                {when(job.created_at)}
+              </time>
             </header>
             {job.status === "running" && <JobBar job={job} />}
             <ul className="job-items">

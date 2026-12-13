@@ -474,6 +474,10 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
             {shownGroups.map((group, index) => {
               const visible = editing ? group.items : group.items.filter(shown);
               if (!editing && visible.length === 0) return null;
+              // A section holding one node's own tile: its container tiles
+              // needn't repeat the node's name.
+              const nodeTiles = visible.map((k) => items.get(k)).filter((i) => i?.kind === "node");
+              const homeNode = nodeTiles.length === 1 && nodeTiles[0]?.kind === "node" ? nodeTiles[0].node.name : undefined;
               return (
                 <GroupSection
                   key={group.id}
@@ -510,6 +514,7 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
                         <SortableTile
                           key={key}
                           item={item}
+                          homeNode={homeNode}
                           layout={layout}
                           editing={editing}
                           hidden={hidden.has(key)}

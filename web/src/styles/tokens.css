@@ -145,7 +145,7 @@
   --ops-color-border: #d9dde5;
   --ops-color-accent: #2f6fde;
   --ops-color-accent-contrast: #ffffff;
-  --ops-color-focus: rgba(47, 111, 222, 0.35);
+  --ops-color-focus: #2f6fde;
   --ops-color-healthy: #13804b;
   --ops-color-healthy-bg: #e3f5eb;
   --ops-color-warning: #9a5b00;
@@ -210,11 +210,11 @@
   --ops-color-surface-2: #efe4cc;
   --ops-color-header: #fffaf0;
   --ops-color-text: #1d2a30;
-  --ops-color-text-muted: #5b6a6e;
+  --ops-color-text-muted: #4f5e62;
   --ops-color-border: #ddcfb2;
   --ops-color-accent: #127f86;
   --ops-color-accent-contrast: #ffffff;
-  --ops-color-focus: rgba(18, 127, 134, 0.35);
+  --ops-color-focus: #127f86;
   --ops-color-group-frame: #ddcfb2;
   --ops-color-bar-track: #e9dcc0;
   --ops-color-chart-grid: #e6d9bd;

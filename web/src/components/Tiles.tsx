@@ -130,6 +130,8 @@ function stateLabel(c: Container, health: Health): string {
 
 interface TileProps {
   item: Item;
+  /** Container tiles of this node leave out the node's name. */
+  homeNode?: string;
   title: string;
   size: Size;
   url: string | null;
@@ -143,6 +145,7 @@ interface TileProps {
 
 export function Tile({
   item,
+  homeNode,
   title,
   size,
   url,
@@ -170,7 +173,14 @@ export function Tile({
     item.kind === "node" ? (
       <NodeBody node={item.node} title={title} icon={icon} size={size} writable={writable} editing={editing} />
     ) : item.kind === "container" ? (
-      <ContainerBody node={item.node} c={item.container} title={title} icon={icon} size={size} />
+      <ContainerBody
+        node={item.node}
+        c={item.container}
+        title={title}
+        icon={icon}
+        size={size}
+        showNode={item.node.name !== homeNode}
+      />
     ) : item.kind === "updates" ? (
       <UpdatesBody title={title} size={size} editing={editing} />
     ) : item.kind === "security" ? (
@@ -265,12 +275,14 @@ function ContainerBody({
   title,
   icon,
   size,
+  showNode = true,
 }: {
   node: NodeView;
   c: Container;
   title: string;
   icon?: string | null;
   size: Size;
+  showNode?: boolean;
 }) {
   const health = containerHealth(c, node.online);
   const update = updateText(c.update);
@@ -289,7 +301,7 @@ function ContainerBody({
             {title}
           </p>
           <p className="tile-sub" title={c.image}>
-            <span className="node-tag">{node.name}</span>
+            {showNode && <span className="node-tag">{node.name}</span>}
             {title !== c.name && <span className="tile-sub-text">{c.name}</span>}
           </p>
         </div>
