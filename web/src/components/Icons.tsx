@@ -132,6 +132,13 @@ export const SearchIcon = () => (
   </Svg>
 );
 
+/** A funnel: show only some tiles. */
+export const FilterIcon = () => (
+  <Svg>
+    <path d="M4 5h16l-6.2 7.4V19l-3.6-1.8v-4.8z" />
+  </Svg>
+);
+
 export const PowerIcon = () => (
   <Svg>
     <path d="M12 3v8" />

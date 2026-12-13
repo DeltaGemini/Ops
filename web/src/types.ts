@@ -246,6 +246,8 @@ export interface UpdateJob {
 }
 
 export interface Release {
+  /** Lines of the notes that hint at a breaking change (a hint only). */
+  breaking?: string[];
   tag: string;
   name: string;
   published_at: string | null;

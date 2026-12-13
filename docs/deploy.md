@@ -43,7 +43,7 @@ writing files by hand.
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.39
+    image: ghcr.io/OWNER/ops-hub:0.40
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -218,7 +218,7 @@ services:
       - "127.0.0.1:2375:2375"   # reachable from this host only
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.39
+    image: ghcr.io/OWNER/ops-agent:0.40
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
@@ -335,6 +335,15 @@ faintly visible behind them. A page left open after the hub is updated
 says so and offers **Reload**. On a computer the search box has the focus
 when the dashboard opens, so you can type a name straight away (`/` jumps
 back to it later).
+
+**Problems only.** The funnel button next to **Edit** shows just the
+tiles that need attention: nodes that are offline or running hot, disks
+over 90 % full or forecast to fill within 30 days, unhealthy, restarting or
+paused containers, services that don't answer, and the Security widget
+while critical or high findings are open. Sections with nothing to show
+are left out. It works with search, is off while you edit, and is
+remembered per browser, so a phone can open on problems while a computer
+shows everything.
 
 To see what an agent would report without connecting to a hub:
 
@@ -532,6 +541,10 @@ primary's results, copied with the setup, and never contacts registries.
   images do), otherwise the latest few. The hub fetches them from GitHub
   only when you open them (anonymous; GitHub allows 60 requests an hour)
   and keeps them for an hour. Other projects get a plain link.
+  Releases whose notes mention breaking changes, removals or a required
+  migration get a **Possibly breaking** box with those lines, and a note
+  at the top of the dialog. It is only a hint: notes that don't say so
+  can still change something you rely on.
 
 ## 8. Standby hub (optional)
 
@@ -574,7 +587,7 @@ way (same owner and mode).
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.39
+    image: ghcr.io/OWNER/ops-hub:0.40
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -1020,7 +1033,7 @@ services:
       - ops-scanner:/scanner
 
   ops-worker:
-    image: ghcr.io/OWNER/ops-worker:0.39
+    image: ghcr.io/OWNER/ops-worker:0.40
     container_name: ops-worker
     restart: unless-stopped
     depends_on:

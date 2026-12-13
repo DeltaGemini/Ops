@@ -33,6 +33,7 @@ import {
   LINKS_GROUP,
   matchesSearch,
   mergeLayout,
+  needsAttention,
   moveItem,
   newLinkKey,
   toLayout,
@@ -44,7 +45,7 @@ import {
 } from "../layout";
 import type { Dashboard as DashboardData, Group, Layout, Link, Size } from "../types";
 import { IconCdn } from "./AppIcon";
-import { ChartIcon, EditIcon, PlusIcon } from "./Icons";
+import { ChartIcon, EditIcon, FilterIcon, PlusIcon } from "./Icons";
 import { DropMenu } from "./DropMenu";
 import { HEADER_TOOLS_ID } from "./Header";
 import { SecurityData, Tile, UpdatesData } from "./Tiles";
@@ -54,13 +55,13 @@ import { TileEditor, SectionNav, GroupSection, SortableTile, HubBanners } from "
 import { isSection, SECTION, sectionId, sizeOf, type Draft, type Editing } from "./dashboardState";
 
 const DETAILS_KEY = "ops.phone-details";
+const PROBLEMS_KEY = "ops.problems-only";
 
-/** On a phone, container tiles show only their name, state and updates
- * unless the owner asks for details; remembered per browser. */
-function usePhoneDetails(): [boolean, (on: boolean) => void] {
+/** An on/off choice remembered per browser. */
+function useStoredFlag(key: string): [boolean, (on: boolean) => void] {
   const [on, setOn] = useState(() => {
     try {
-      return window.localStorage.getItem(DETAILS_KEY) === "1";
+      return window.localStorage.getItem(key) === "1";
     } catch {
       return false;
     }
@@ -70,12 +71,18 @@ function usePhoneDetails(): [boolean, (on: boolean) => void] {
     (next: boolean) => {
       setOn(next);
       try {
-        window.localStorage.setItem(DETAILS_KEY, next ? "1" : "0");
+        window.localStorage.setItem(key, next ? "1" : "0");
       } catch {
         /* private mode: just for this visit */
       }
     },
   ];
+}
+
+/** On a phone, container tiles show only their name, state and updates
+ * unless the owner asks for details; remembered per browser. */
+function usePhoneDetails(): [boolean, (on: boolean) => void] {
+  return useStoredFlag(DETAILS_KEY);
 }
 
 const NEXT_SIZE: Record<Size, Size> = { s: "m", m: "l", l: "s", strip: "s" };
@@ -130,6 +137,8 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const narrow = useNarrow();
   const [details, setDetails] = usePhoneDetails();
+  // "Problems only": just the tiles that need attention; remembered per browser.
+  const [problemsOnly, setProblemsOnly] = useStoredFlag(PROBLEMS_KEY);
   const links = draft ? draft.links : data.layout.links;
   const placed = draft ? draft.groups : data.layout.groups;
   const items = useMemo(() => collectItems(data.nodes, links, placed), [data.nodes, links, placed]);
@@ -166,9 +175,15 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
   // Search filters tiles by name. It is off while editing, so dragging always
   // works on the full layout.
   const searching = !editing && query.trim() !== "";
+  const problems = !editing && problemsOnly;
   const shown = (key: string) => {
     const item = items.get(key);
-    return !!item && !hidden.has(key) && (!searching || matchesSearch(item, layout, query));
+    return (
+      !!item &&
+      !hidden.has(key) &&
+      (!searching || matchesSearch(item, layout, query)) &&
+      (!problems || needsAttention(item, data))
+    );
   };
   const visibleCount = editing ? 0 : shownGroups.reduce((n, g) => n + g.items.filter(shown).length, 0);
 
@@ -398,6 +413,15 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
                   <EditIcon /> <span className="header-tool-text">Edit</span>
                 </button>
                 {hidden.size > 0 && <span className="header-tool-note">{hidden.size} hidden</span>}
+                <button
+                  className="icon-button problems-toggle"
+                  aria-pressed={problemsOnly}
+                  onClick={() => setProblemsOnly(!problemsOnly)}
+                  title={problemsOnly ? "Show every tile" : "Show only tiles that need attention"}
+                  aria-label="Problems only"
+                >
+                  <FilterIcon />
+                </button>
                 {narrow && (
                   <button
                     className="icon-button details-toggle"
@@ -414,14 +438,26 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
             headerSlot,
           )}
 
-        {(editing || searching || error) && (
+        {(editing || searching || problems || error) && (
           <div className="toolbar">
             {editing && (
               <span className="group-count">
                 Drag tiles and sections by their handles. Hidden tiles are shown faded while editing.
               </span>
             )}
-            {!editing && searching && (
+            {problems && (
+              <span className="group-count" aria-live="polite">
+                {visibleCount === 0
+                  ? searching
+                    ? "Problems only: none of the matching tiles need attention."
+                    : "Problems only: nothing needs attention right now."
+                  : `Problems only: ${visibleCount} ${visibleCount === 1 ? "tile needs" : "tiles need"} attention.`}{" "}
+                <button className="link-button" onClick={() => setProblemsOnly(false)}>
+                  Show all
+                </button>
+              </span>
+            )}
+            {!editing && searching && !problems && (
               <span className="group-count" aria-live="polite">
                 {visibleCount} {visibleCount === 1 ? "match" : "matches"} for “{query.trim()}”
               </span>
@@ -462,7 +498,7 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
             onDragEnd={onDragEnd}
             onDragCancel={() => setActiveId(null)}
           >
-            {searching && visibleCount === 0 && (
+            {searching && !problems && visibleCount === 0 && (
               <div className="empty">
                 <p>No tiles match “{query.trim()}”.</p>
                 <button className="button" onClick={() => onQuery("")}>
@@ -486,7 +522,7 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
                   editing={editing}
                   // Searching and editing show every section open, so matches
                   // and drop targets are never hidden.
-                  collapsed={!editing && !searching && collapsed.has(group.id)}
+                  collapsed={!editing && !searching && !problems && collapsed.has(group.id)}
                   onToggle={() => toggleCollapsed(group.id)}
                   count={visible.length}
                   health={sectionHealth(visible.filter((k) => !hidden.has(k)).map((k) => items.get(k)))}

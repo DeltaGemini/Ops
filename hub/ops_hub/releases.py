@@ -29,6 +29,18 @@ PER_PAGE = 30
 VERSION_LABEL = "org.opencontainers.image.version"
 _GITHUB = re.compile(r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?(?:[/#?].*)?$")
 _NUMBERS = re.compile(r"\d+(?:\.\d+)*")
+# Words release notes use for changes that need the owner to act. A hint
+# only: notes that don't say so can still break things.
+_BREAKING = re.compile(
+    r"breaking[ _-]?changes?|\bbreaking\b|action required|manual (?:action|steps?|intervention|migration)"
+    r"|migration (?:is )?(?:required|needed)|backwards?[- ]incompatible|not backwards?[- ]compatible"
+    r"|no longer supported|has been removed|were removed|is removed",
+    re.IGNORECASE,
+)
+_HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*)$")
+_MARKUP = re.compile(r"^[\s>*+\-\d.)]*|[*`]+")
+MAX_BREAKING = 5
+MAX_BREAKING_LINE = 200
 
 
 class NotesError(Exception):
@@ -66,9 +78,36 @@ def select(releases: list[dict[str, Any]], current: str | None) -> tuple[list[di
     return stable[:FALLBACK_RELEASES], False
 
 
+def _plain(line: str) -> str:
+    text = _MARKUP.sub("", _HEADING.sub(r"\1", line)).strip()
+    return text if len(text) <= MAX_BREAKING_LINE else text[: MAX_BREAKING_LINE - 1] + "…"
+
+
+def breaking(body: str) -> list[str]:
+    """Lines of release notes that hint at a breaking change: lines that say
+    so, and the items under a heading that does. At most MAX_BREAKING."""
+    out: list[str] = []
+    under = False
+    for line in body.splitlines():
+        heading = _HEADING.match(line)
+        if heading:
+            under = bool(_BREAKING.search(heading.group(1)))
+            continue
+        if not line.strip():
+            continue
+        if under or _BREAKING.search(line):
+            text = _plain(line)
+            if text and text not in out:
+                out.append(text)
+        if len(out) >= MAX_BREAKING:
+            break
+    return out
+
+
 def _release(r: dict[str, Any]) -> dict[str, Any]:
     body = str(r.get("body") or "")
     return {
+        "breaking": breaking(body),
         "tag": r.get("tag_name"),
         "name": r.get("name") or r.get("tag_name"),
         "published_at": r.get("published_at"),

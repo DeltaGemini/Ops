@@ -5,7 +5,7 @@
 // and grouping stay the same on every screen, only the number of columns
 // changes.
 
-import type { Container, Group, Layout, Link, NodeView } from "./types";
+import type { Container, Dashboard, Group, Layout, Link, NodeView } from "./types";
 
 export type Item =
   | { kind: "node"; key: string; node: NodeView }
@@ -229,4 +229,33 @@ export function waitingUpdates(nodes: NodeView[]): { node: NodeView; container: 
   return nodes.flatMap((node) =>
     node.containers.filter((c) => isWaiting(c.update)).map((container) => ({ node, container })),
   );
+}
+
+/** A disk this full, or this many days from full, needs attention. */
+export const DISK_FULL_PERCENT = 90;
+export const DISK_FULL_SOON_DAYS = 30;
+
+/** Whether a tile shows something to deal with, for "Problems only": an
+ * offline or hot node, a nearly full disk, an unhealthy container or one
+ * whose service doesn't answer, and open critical or high findings. */
+export function needsAttention(item: Item, data: Pick<Dashboard, "alerts" | "security">): boolean {
+  switch (item.kind) {
+    case "node": {
+      const n = item.node;
+      if (!n.online) return true;
+      if ((data.alerts ?? []).some((a) => a.kind === "hot" && a.node === n.name)) return true;
+      if ((n.metrics?.disks ?? []).some((d) => d.percent >= DISK_FULL_PERCENT)) return true;
+      return Object.values(n.disk_forecast ?? {}).some((days) => days <= DISK_FULL_SOON_DAYS);
+    }
+    case "container": {
+      const h = containerHealth(item.container, item.node.online);
+      if (h === "critical" || h === "warning") return true;
+      const w = item.container.widget?.status;
+      return w === "down" || w === "error";
+    }
+    case "security":
+      return (data.security?.alerting ?? 0) > 0;
+    default:
+      return false;
+  }
 }
