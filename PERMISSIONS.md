@@ -516,8 +516,10 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   links, so the browser loads nothing from GitHub unless you click a link.
 - **Security findings (container configuration):** worked out on each hub
   from what the agents already report; nothing extra is fetched or sent.
-  Accepted findings are kept as a setting and copied to a standby with the
-  setup; when each finding was first seen is kept in each hub's database.
+  Accepted findings (with an optional reason and expiry) are kept as a
+  setting and copied to a standby with the setup; when each finding was
+  first seen, and the number of open findings per day for the last 8 weeks,
+  are kept in each hub's database.
   The hub in control sends one ntfy alert when new findings of medium
   severity or worse appear (not for accepted ones, and not for what is
   already there when a hub first runs the checks). Each finding links to

@@ -26,7 +26,7 @@ def security_findings(state: HubState = Depends(get_state)) -> dict[str, Any]:
     from ..tailscale import status as tailscale_status
 
     return {"summary": audit.summary(items), "items": items, "scanner": scanner, "hosts": host_status(state.db),
-            "tailscale": tailscale_status(state)}
+            "tailscale": tailscale_status(state), "trend": audit.trend(state.db)}
 
 
 @router.get("/security/vulnerabilities.txt", tags=["security"], dependencies=[Depends(require_admin)])
@@ -52,7 +52,7 @@ def accept_finding(body: AcceptBody, state: HubState = Depends(get_state)) -> di
     """Accept a finding (it stays listed but stops alerting), or undo that."""
     if body.accepted and not any(f["id"] == body.id for f in audit.findings(state)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such finding")
-    audit.set_accepted(state.db, body.id, body.accepted)
+    audit.set_accepted(state.db, body.id, body.accepted, reason=body.reason, days=body.days)
     return {"id": body.id, "accepted": body.accepted}
 
 
@@ -69,5 +69,5 @@ def accept_findings(body: AcceptManyBody, state: HubState = Depends(get_state)) 
     if body.accepted:
         current = {f["id"] for f in audit.findings(state)}
         ids = [i for i in ids if i in current]
-    audit.set_accepted_many(state.db, ids, body.accepted)
+    audit.set_accepted_many(state.db, ids, body.accepted, reason=body.reason, days=body.days)
     return {"ids": ids, "accepted": body.accepted}

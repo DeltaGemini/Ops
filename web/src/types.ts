@@ -499,6 +499,10 @@ export interface Finding {
   key: string;
   accepted: boolean;
   accepted_at: number | null;
+  /** Why it was accepted, if a reason was given. */
+  accepted_reason?: string | null;
+  /** When the acceptance runs out; null or absent: until it is undone. */
+  accepted_until?: number | null;
   first_seen: number | null;
   node_online: boolean;
   /** Image vulnerability findings only: the worst ones, and how many in all. */
@@ -652,4 +656,17 @@ export interface UploadedIcon {
   mime: string;
   bytes: number;
   added_at?: number;
+}
+
+/** Open findings on one day (the hub's latest check that day). */
+export interface FindingsDay {
+  day: string;
+  open: number;
+  alerting: number;
+}
+
+/** How a finding is accepted: an optional reason, and for how long. */
+export interface AcceptOptions {
+  reason?: string;
+  days?: number | null;
 }

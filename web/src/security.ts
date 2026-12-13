@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { ago } from "./format";
-import type { Finding, HostReportStatus, ScannerStatus, TailscaleStatus } from "./types";
+import type { Finding, FindingsDay, HostReportStatus, ScannerStatus, TailscaleStatus } from "./types";
 
 /** One line about the scanner worker, for the Security findings section. */
 export function scannerText(
@@ -145,4 +145,25 @@ export function groupByRule(findings: Finding[]): RuleGroup[] {
       findings: list,
     }))
     .sort((a, b) => ORDER[a.severity] - ORDER[b.severity] || b.findings.length - a.findings.length || a.label.localeCompare(b.label));
+}
+
+/** "12 open findings; 15 a week ago." from the daily counts, or null
+ * before there is a day to compare with. */
+export function trendText(days: FindingsDay[] | undefined): string | null {
+  if (!days || days.length < 2) return null;
+  const last = days[days.length - 1];
+  const weekAgo = new Date(`${last.day}T12:00:00`);
+  weekAgo.setDate(weekAgo.getDate() - 7);
+  const target = isoDay(weekAgo);
+  const before = days.filter((d) => d.day <= target).pop() ?? days[0];
+  const open = `${last.open} open finding${last.open === 1 ? "" : "s"}`;
+  const when = before.day === target ? "a week ago" : `on ${before.day}`;
+  if (before.open === last.open) return `${open}, the same as ${when}.`;
+  const change = last.open - before.open;
+  return `${open}: ${Math.abs(change)} ${change > 0 ? "more" : "fewer"} than ${when} (${before.open}).`;
+}
+
+function isoDay(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }

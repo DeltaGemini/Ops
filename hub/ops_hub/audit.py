@@ -9,8 +9,9 @@ the CIS Docker Benchmark, written in Ops's own words, and each links to
 Docker's documentation for the fix.
 
 A finding can be **accepted**: it stays listed, stops counting towards the
-Alerts badge and never alerts. Accepted findings are a setting, so a
-standby gets them with the setup.
+Alerts badge and never alerts. An acceptance can carry a reason and an
+expiry; once it expires the finding is open again. Accepted findings are a
+setting, so a standby gets them with the setup.
 
 Only running containers are checked: a stopped container's settings don't
 expose anything until it starts.
@@ -28,6 +29,9 @@ log = logging.getLogger("ops.audit")
 
 ACCEPTED_SETTING = "accepted_findings"
 SEEN_META = "findings_seen"
+# Open findings per day, for the trend on the Alerts page.
+TREND_META = "findings_trend"
+TREND_DAYS = 56
 SEVERITIES = ("critical", "high", "medium", "low")
 # Severities that count towards the Alerts badge and send ntfy alerts.
 # What the Alerts badge and notifications count. Medium and low findings
@@ -186,7 +190,7 @@ def findings(state: Any, nodes: list[dict[str, Any]] | None = None) -> list[dict
     from .updates import SETTING as UPDATES_SETTING
     from .updates import node_arch
 
-    accepted = accepted_findings(state.db)
+    accepted = accepted_findings(state.db, time.time())
     seen = _seen(state.db)
     updates = state.db.get_setting(UPDATES_SETTING) or {}
     done = scans.scans(state.db)
@@ -205,18 +209,14 @@ def findings(state: Any, nodes: list[dict[str, Any]] | None = None) -> list[dict
                 items.append(cves)
             node_items.extend(items)
         for f in node_items:
-            a = accepted.get(f["id"])
-            f["accepted"] = a is not None
-            f["accepted_at"] = (a or {}).get("at")
+            _mark(f, accepted.get(f["id"]))
             f["first_seen"] = seen.get(f["id"])
             f["node_online"] = n["online"]
             out.append(f)
     from . import tailscale, webtls
 
     for f in [*tailscale.findings(state.db), *webtls.findings(state.settings)]:
-        a = accepted.get(f["id"])
-        f["accepted"] = a is not None
-        f["accepted_at"] = (a or {}).get("at")
+        _mark(f, accepted.get(f["id"]))
         f["first_seen"] = seen.get(f["id"])
         f["node_online"] = True
         out.append(f)
@@ -246,22 +246,49 @@ def summary(items: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def accepted_findings(db: Any) -> dict[str, dict[str, Any]]:
+def _mark(f: dict[str, Any], a: dict[str, Any] | None) -> None:
+    f["accepted"] = a is not None
+    f["accepted_at"] = (a or {}).get("at")
+    f["accepted_reason"] = (a or {}).get("reason")
+    f["accepted_until"] = (a or {}).get("until")
+
+
+def accepted_findings(db: Any, now: float | None = None) -> dict[str, dict[str, Any]]:
+    """Accepted findings by id. With `now`, acceptances that have expired
+    are left out."""
     raw = db.get_setting(ACCEPTED_SETTING) or {}
-    return raw if isinstance(raw, dict) else {}
+    if not isinstance(raw, dict):
+        return {}
+    if now is None:
+        return raw
+    return {k: v for k, v in raw.items() if not _expired(v, now)}
 
 
-def set_accepted(db: Any, finding_id: str, accepted: bool, now: float | None = None) -> None:
-    set_accepted_many(db, [finding_id], accepted, now)
+def _expired(a: Any, now: float) -> bool:
+    until = a.get("until") if isinstance(a, dict) else None
+    return isinstance(until, (int, float)) and until <= now
+
+
+def set_accepted(db: Any, finding_id: str, accepted: bool, now: float | None = None, *,
+                 reason: str | None = None, days: int | None = None) -> None:
+    set_accepted_many(db, [finding_id], accepted, now, reason=reason, days=days)
 
 
 @serialized
-def set_accepted_many(db: Any, finding_ids: list[str], accepted: bool, now: float | None = None) -> None:
-    items = accepted_findings(db)
+def set_accepted_many(db: Any, finding_ids: list[str], accepted: bool, now: float | None = None, *,
+                      reason: str | None = None, days: int | None = None) -> None:
+    """Accept findings (with an optional reason, and for `days` if given),
+    or undo that. Expired acceptances are dropped on the way."""
     at = time.time() if now is None else now
+    items = accepted_findings(db, at)
     for finding_id in finding_ids:
         if accepted:
-            items[finding_id] = {"at": at}
+            entry: dict[str, Any] = {"at": at}
+            if reason and reason.strip():
+                entry["reason"] = reason.strip()
+            if days:
+                entry["until"] = at + days * 86400
+            items[finding_id] = entry
         else:
             items.pop(finding_id, None)
     db.set_setting(ACCEPTED_SETTING, dict(sorted(items.items())))
@@ -291,6 +318,28 @@ def new_findings(state: Any, now: float | None = None) -> list[dict[str, Any]]:
     # Forget findings that are gone, so they alert again if they come back.
     seen = {k: v for k, v in seen.items() if k in ids}
     db.set_meta(SEEN_META, json.dumps(seen, separators=(",", ":")))
+    _record_trend(db, current, now)
     if first_run:
         return []
     return [f for f in fresh if not f["accepted"] and f["severity"] in ALERTING]
+
+
+def _record_trend(db: Any, current: list[dict[str, Any]], now: float) -> None:
+    """Keep today's open and alerting counts (the latest check of the day)."""
+    open_ = [f for f in current if not f["accepted"]]
+    day = time.strftime("%Y-%m-%d", time.localtime(now))
+    days = trend(db)
+    days = [d for d in days if d["day"] != day]
+    days.append({"day": day, "open": len(open_), "alerting": sum(1 for f in open_ if f["severity"] in ALERTING)})
+    db.set_meta(TREND_META, json.dumps(days[-TREND_DAYS:], separators=(",", ":")))
+
+
+def trend(db: Any) -> list[dict[str, Any]]:
+    """Open findings per day, oldest first, for up to TREND_DAYS days."""
+    try:
+        data = json.loads(db.get_meta(TREND_META) or "[]")
+    except ValueError:
+        return []
+    if not isinstance(data, list):
+        return []
+    return sorted((d for d in data if isinstance(d, dict) and isinstance(d.get("day"), str)), key=lambda d: d["day"])
