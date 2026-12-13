@@ -453,6 +453,13 @@ the hub's local time: set `TZ` on the hub container (for example
 `TZ: Asia/Tokyo`) if it runs on UTC. The first one comes at the next
 08:00 after you turn it on.
 
+**Snoozing a node.** While you work on a node, open the menu on its
+status chip and choose **Snooze alerts** for 8 hours, a day or a week.
+Its offline, back-online and running-hot notifications stop until then;
+outages are still recorded and shown. The tile shows how long is left, and
+**Resume alerts** in the same menu ends the snooze early. A snooze is a
+setting, so the standby follows it too.
+
 Each waiting update and major version is announced once. When you turn
 either on, what is already waiting isn't announced again: only what turns up
 after that.

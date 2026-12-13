@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
-import { ago, bytes, duration, number } from "../format";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { ago, bytes, clock, duration, number } from "../format";
 import { containerHealth, type Health, type Item } from "../layout";
 import { diskName, sensorName } from "../names";
 import { findingPlace } from "../security";
@@ -545,6 +545,10 @@ function NodeBody({
 }) {
   const [powerRun, setPowerRun] = useState<ActionRun | null>(null);
   const clearPowerRun = useCallback(() => setPowerRun(null), []);
+  // A snooze shows straight away; the next dashboard refresh confirms it.
+  const [snoozeSet, setSnoozeSet] = useState<number | null | undefined>(undefined);
+  useEffect(() => setSnoozeSet(undefined), [node.snoozed_until]);
+  const snoozedUntil = snoozeSet === undefined ? (node.snoozed_until ?? null) : snoozeSet;
   if (size === "strip") return <NodeStrip node={node} title={title} icon={icon} />;
   const running = node.containers.filter((c) => c.state === "running").length;
   const host = node.host;
@@ -572,6 +576,8 @@ function NodeBody({
           }
           controls={writable && !editing}
           onSent={setPowerRun}
+          snoozedUntil={snoozedUntil}
+          onSnoozed={setSnoozeSet}
         />
       </div>
       <PowerNote run={powerRun} onDone={clearPowerRun} />
@@ -580,6 +586,12 @@ function NodeBody({
           <div>
             <dt>Last seen</dt>
             <dd>{ago(node.last_seen)}</dd>
+          </div>
+        )}
+        {snoozedUntil && (
+          <div title={`Alerts for this node are paused until ${clock(snoozedUntil)}`}>
+            <dt>Alerts</dt>
+            <dd>snoozed, {duration(Math.max(0, snoozedUntil - Date.now() / 1000))} left</dd>
           </div>
         )}
         {host?.arch && (

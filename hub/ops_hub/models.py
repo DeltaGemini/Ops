@@ -477,6 +477,12 @@ class ActionBody(Strict):
         return self
 
 
+class SnoozeBody(Strict):
+    """Pause a node's alerts for this many hours; 0 ends the snooze."""
+
+    hours: float = Field(ge=0, le=24 * 30)
+
+
 class PowerBody(Strict):
     action: Literal["shutdown", "reboot", "wake"]
     confirm: bool = False

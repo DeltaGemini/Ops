@@ -13,6 +13,7 @@ from .control import status as control_status
 from .discovery import container_url, image_repository, service_for
 from .icons import container_icon, node_icon
 from .metrics import primary_temp, temp_max
+from .monitor import snoozed_until
 from .updates import SETTING as UPDATES_SETTING
 from .updates import WAITING, container_update, node_arch
 from .replication import peer_timeout
@@ -154,6 +155,7 @@ def build_nodes(state: HubState, now: float | None = None, with_widgets: bool = 
                 "containers": containers,
                 "metrics": row.metrics,
                 "metrics_at": row.metrics_at,
+                "snoozed_until": snoozed_until(state.db, row.name, now),
                 # Days until each filling disk is full (see forecast.py).
                 "disk_forecast": state.forecasts.get(row.name, {}),
                 "temp": (

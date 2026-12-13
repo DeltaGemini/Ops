@@ -531,7 +531,9 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   reboot sent from Ops, and when you press "Send a test alert". If you turn
   them on, it also posts when new updates are waiting and when a new major
   version appears, and a daily or weekly summary (all off by default). Each kind can be turned off on the
-  Alerts page. A standby posts only when it can't reach the primary, and
+  Alerts page. A node's offline, back and running-hot alerts can be snoozed
+  for up to 30 days from its tile (`PUT /api/v1/nodes/{name}/snooze`,
+  admin only; kept as a setting, which the standby copies). A standby posts only when it can't reach the primary, and
   when the primary is back.
 - **Login:** one local admin. Sessions are signed, `HttpOnly`,
   `SameSite=Lax` cookies (`Secure` over HTTPS) valid for 90 days and renewed,

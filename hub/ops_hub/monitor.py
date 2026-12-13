@@ -16,6 +16,7 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass, field
+from typing import Any
 
 from . import audit
 from .metrics import maintain, primary_temp, temp_max
@@ -27,6 +28,14 @@ log = logging.getLogger("ops.monitor")
 TICK = 10.0
 MAINTAIN_EVERY = 300.0
 FORECAST_EVERY = 3600.0
+# {node: until}: nodes whose alerts are paused (see routes/nodes.py).
+SNOOZE_SETTING = "snoozed_nodes"
+
+
+def snoozed_until(db: Any, node: str, now: float | None = None) -> float | None:
+    until = (db.get_setting(SNOOZE_SETTING) or {}).get(node)
+    now = time.time() if now is None else now
+    return until if isinstance(until, (int, float)) and until > now else None
 TEMP_ALERT_AT = 0.95  # of the temperature maximum
 TEMP_CLEAR_AT = 0.90
 # Agents retry with a backoff of up to 60 s, so after the hub itself was down
@@ -61,8 +70,11 @@ class Monitor:
         return self.state.writable or (rep is not None and not rep.reachable(now))
 
     async def alert(self, title: str, message: str, priority: str, tags: list[str], from_standby: bool = False,
-                    kind: str | None = None) -> None:
+                    kind: str | None = None, node: str | None = None) -> None:
         if not from_standby and not self.sends_alerts():
+            return
+        if node is not None and snoozed_until(self.state.db, node):
+            log.info("alert for %s not sent (snoozed): %s", node, title)
             return
         await self.state.notifier.send(title, message, priority, tags, kind=kind)
 
@@ -83,7 +95,7 @@ class Monitor:
             if self.state.tailscale is not None:
                 self.state.tailscale.tick(now)
             await self.check_findings(now)
-            from . import digest  # digest imports dashboard, which imports this module's users
+            from . import digest  # digest imports dashboard, which imports this module
 
             await digest.tick(self.state, now)
         if now - self.last_maintained >= MAINTAIN_EVERY:
@@ -198,13 +210,14 @@ class Monitor:
                     "high",
                     ["red_circle"],
                     kind="nodes",
+                    node=node.name,
                 )
             elif online and current is not None:
                 db.close_outage(current["id"], now)
                 lasted = duration(now - current["started_at"])
                 log.info("node %s is back after %s", node.name, lasted)
                 await self.alert(f"{node.name} is back", f"Offline for {lasted}.", "default", ["green_circle"],
-                                 kind="nodes")
+                                 kind="nodes", node=node.name)
 
     async def check_temperatures(self) -> None:
         for node in self.state.db.list_nodes():
@@ -221,6 +234,7 @@ class Monitor:
                     "high",
                     ["thermometer"],
                     kind="hot",
+                    node=node.name,
                 )
             elif node.name in self.hot and value < limit * TEMP_CLEAR_AT:
                 self.hot.discard(node.name)
