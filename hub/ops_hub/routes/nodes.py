@@ -30,6 +30,23 @@ def dashboard(state: HubState = Depends(get_state)) -> dict[str, Any]:
     return build_dashboard(state)
 
 
+@router.get("/timeline", tags=["dashboard"], dependencies=[Depends(require_admin)])
+async def timeline(
+    since: float = Query(..., description="Unix time; at most 30 days ago"),
+    state: HubState = Depends(get_state),
+) -> dict[str, Any]:
+    """What changed since `since`: outages, updates, actions and new
+    security findings, newest first."""
+    import asyncio
+    import time
+
+    from .. import timeline as tl
+
+    now = time.time()
+    since = max(since, now - 30 * 86400)
+    return {"since": since, "events": await asyncio.to_thread(tl.events, state, since, now)}
+
+
 @router.get("/nodes", tags=["nodes"], dependencies=[Depends(require_admin)])
 def nodes(state: HubState = Depends(get_state)) -> list[dict[str, Any]]:
     return build_nodes(state)

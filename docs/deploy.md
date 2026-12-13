@@ -43,7 +43,7 @@ writing files by hand.
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.38
+    image: ghcr.io/OWNER/ops-hub:0.39
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -218,7 +218,7 @@ services:
       - "127.0.0.1:2375:2375"   # reachable from this host only
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.38
+    image: ghcr.io/OWNER/ops-agent:0.39
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
@@ -471,6 +471,16 @@ an API key (AdGuard Home: its username and password). The hub must be able
 to reach each service at the address shown; set another one on the tile if
 not. Credentials are stored encrypted and never shown again.
 
+### Since your last visit
+
+When you come back to the dashboard after at least 15 minutes away, a card
+at the top lists what changed meanwhile: nodes and hubs that went offline
+or came back, updates and container jobs (and which failed), actions such
+as a wake or a reboot, and new security findings. **Dismiss** hides it
+until something new happens. Each browser remembers its own last visit,
+so a phone and a desktop each see what they missed. Nothing is shown on
+a browser's first visit.
+
 ### Live tiles
 
 While the dashboard is open, CPU, memory, temperature and disk readings on
@@ -564,7 +574,7 @@ way (same owner and mode).
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.38
+    image: ghcr.io/OWNER/ops-hub:0.39
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -1010,7 +1020,7 @@ services:
       - ops-scanner:/scanner
 
   ops-worker:
-    image: ghcr.io/OWNER/ops-worker:0.38
+    image: ghcr.io/OWNER/ops-worker:0.39
     container_name: ops-worker
     restart: unless-stopped
     depends_on:

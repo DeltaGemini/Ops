@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { staleVersion, WEB_VERSION } from "./version";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { SinceLastVisit } from "./components/SinceLastVisit";
 import { usePoll } from "./polling";
 import { api, ApiError } from "./api";
 import { ActionsPage } from "./components/ActionsPage";
@@ -218,6 +219,7 @@ export function App() {
               </div>
             </div>
           )}
+          <SinceLastVisit shown={view === "dashboard"} />
           {view === "alerts" ? (
             <AlertsPage data={data} />
           ) : view === "updates" ? (

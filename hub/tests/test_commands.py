@@ -16,6 +16,8 @@ from ops_hub import commands, jobs
 from ops_hub.cli import main as cli_main
 from ops_hub.commands import CommandError, split_key
 
+from .conftest import steady_loop
+
 KEY = "opsn_test-key"
 CONTAINER = "container:node-a/app"
 
@@ -306,14 +308,15 @@ def test_api_preview_and_apply(state, admin, monkeypatch):
     r = admin.post("/api/v1/updates/preview", json={"keys": [CONTAINER]})
     assert r.status_code == 200, r.text
     assert r.json()["items"][0]["ok"]
-    r = admin.post("/api/v1/updates/apply", json={"keys": [CONTAINER, CONTAINER], "confirm": True})
-    assert r.status_code == 202, r.text
-    job = r.json()
-    assert job["kind"] == "update" and len(job["items"]) == 1
-    deadline = time.time() + 5
-    while admin.get(f"/api/v1/updates/jobs/{job['id']}").json()["status"] == "running":
-        assert time.time() < deadline
-        time.sleep(0.02)
+    with steady_loop(admin):
+        r = admin.post("/api/v1/updates/apply", json={"keys": [CONTAINER, CONTAINER], "confirm": True})
+        assert r.status_code == 202, r.text
+        job = r.json()
+        assert job["kind"] == "update" and len(job["items"]) == 1
+        deadline = time.time() + 5
+        while admin.get(f"/api/v1/updates/jobs/{job['id']}").json()["status"] == "running":
+            assert time.time() < deadline
+            time.sleep(0.02)
     assert admin.get(f"/api/v1/updates/jobs/{job['id']}").json()["status"] == "done"
 
 
