@@ -1383,6 +1383,11 @@ button.state-chip:focus-visible {
   text-align: right;
 }
 
+.disk-forecast {
+  color: var(--ops-color-warning);
+  font-weight: 600;
+}
+
 .bar {
   position: relative;
   height: var(--ops-bar-height);
@@ -1713,7 +1718,8 @@ button.state-chip:focus-visible {
   font-size: var(--ops-text-sm);
 }
 
-.form label.check {
+.form label.check,
+.preview label.check {
   display: flex;
   align-items: center;
   gap: var(--ops-space-2);

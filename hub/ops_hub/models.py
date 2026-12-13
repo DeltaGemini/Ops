@@ -385,6 +385,9 @@ class KeysBody(Strict):
 
 class ApplyBody(KeysBody):
     confirm: bool = False
+    # One node after another, stopping at the first failure: the rest are
+    # left as they are and listed as skipped.
+    stop_on_failure: bool = False
 
 
 class AcceptBody(Strict):

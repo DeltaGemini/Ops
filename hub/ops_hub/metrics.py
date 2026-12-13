@@ -39,7 +39,8 @@ def series_name(kind: str, label: str) -> str:
 
 
 def points_from(metrics: dict[str, Any]) -> dict[str, float]:
-    """The values worth a history: CPU, memory, every temperature and fan."""
+    """The values worth a history: CPU, memory, every temperature and fan,
+    and each disk's used space (for the forecast, not charted)."""
     points: dict[str, float] = {}
     if metrics.get("cpu") is not None:
         points["cpu"] = float(metrics["cpu"])
@@ -49,6 +50,9 @@ def points_from(metrics: dict[str, Any]) -> dict[str, float]:
         points[series_name("temp", t["label"])] = float(t["value"])
     for f in metrics.get("fans", []):
         points[series_name("fan", f["label"])] = float(f["value"])
+    for d in metrics.get("disks", []):
+        if d.get("mount") and d.get("used") is not None:
+            points[series_name("disk", str(d["mount"]))] = float(d["used"])
     return points
 
 

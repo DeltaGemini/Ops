@@ -26,6 +26,7 @@ log = logging.getLogger("ops.monitor")
 
 TICK = 10.0
 MAINTAIN_EVERY = 300.0
+FORECAST_EVERY = 3600.0
 TEMP_ALERT_AT = 0.95  # of the temperature maximum
 TEMP_CLEAR_AT = 0.90
 # Agents retry with a backoff of up to 60 s, so after the hub itself was down
@@ -51,6 +52,7 @@ class Monitor:
     state: HubState
     started_at: float = field(default_factory=time.time)
     last_maintained: float = 0.0
+    last_forecast: float = 0.0
     hot: set[str] = field(default_factory=set)
 
     def sends_alerts(self, now: float | None = None) -> bool:
@@ -81,9 +83,17 @@ class Monitor:
             if self.state.tailscale is not None:
                 self.state.tailscale.tick(now)
             await self.check_findings(now)
+            from . import digest  # digest imports dashboard, which imports this module's users
+
+            await digest.tick(self.state, now)
         if now - self.last_maintained >= MAINTAIN_EVERY:
             await asyncio.to_thread(maintain, self.state.db, now)
             self.last_maintained = now
+        if now - self.last_forecast >= FORECAST_EVERY:
+            from . import forecast
+
+            self.state.forecasts = await asyncio.to_thread(forecast.all_nodes, self.state.db, now)
+            self.last_forecast = now
 
     async def check_findings(self, now: float) -> None:
         """Alert about new security findings (not accepted, medium or worse)."""

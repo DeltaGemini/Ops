@@ -154,6 +154,8 @@ def build_nodes(state: HubState, now: float | None = None, with_widgets: bool = 
                 "containers": containers,
                 "metrics": row.metrics,
                 "metrics_at": row.metrics_at,
+                # Days until each filling disk is full (see forecast.py).
+                "disk_forecast": state.forecasts.get(row.name, {}),
                 "temp": (
                     {"label": sensor["label"], "value": sensor["value"], "max": tmax, "max_source": tmax_source}
                     if sensor

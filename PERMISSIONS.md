@@ -301,8 +301,9 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
     with the setup), tile icons you upload (PNG or WebP only, checked by
     content, at most 256 KB each and 3 MB in all, copied to a standby with
     the setup and served only to a logged-in admin), nodes and their chart
-    settings, last snapshot and metrics per node, metrics history (every
-    sample for 48 hours, 5-minute averages for 30 days), outage history
+    settings, last snapshot and metrics per node, metrics history (CPU,
+    memory, temperatures, fans and each disk's used space; every sample for
+    48 hours, 5-minute averages for 30 days), outage history
     (one year), widget settings, registered standby hubs, term number,
     each container's update policy and which image an automatic update
     last tried, which compose stacks update one container at a time, which role the hub acts in and any takeover (who, when,
@@ -529,7 +530,7 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   updated automatically, for a takeover or hand-back, for a shutdown or
   reboot sent from Ops, and when you press "Send a test alert". If you turn
   them on, it also posts when new updates are waiting and when a new major
-  version appears (both off by default). Each kind can be turned off on the
+  version appears, and a daily or weekly summary (all off by default). Each kind can be turned off on the
   Alerts page. A standby posts only when it can't reach the primary, and
   when the primary is back.
 - **Login:** one local admin. Sessions are signed, `HttpOnly`,

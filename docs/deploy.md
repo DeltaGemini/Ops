@@ -43,7 +43,7 @@ writing files by hand.
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.36
+    image: ghcr.io/OWNER/ops-hub:0.37
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -218,7 +218,7 @@ services:
       - "127.0.0.1:2375:2375"   # reachable from this host only
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.36
+    image: ghcr.io/OWNER/ops-agent:0.37
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
@@ -344,6 +344,12 @@ OPS_DOCKER_HOST=tcp://127.0.0.1:2375 ops-agent -once
 
 ## 6. Node health, alerts and service widgets
 
+**Disk forecast.** The hub keeps each disk's used space with the other
+metrics, and once an hour fits a straight line through the last two weeks.
+A disk that will be full within 60 days shows "full in N d" on its node's
+tile (the summary notification lists those within 30 days). Disks that
+aren't growing, or have less than two days of history, get no forecast.
+
 **Metrics.** The agent reads CPU, memory, load, disks, temperatures and fan
 speeds itself, from the kernel (`/proc` and `/sys`), so nothing else needs to
 run on the node. With the default `OPS_HOST_METRICS=auto` it uses
@@ -438,6 +444,14 @@ want. The standby follows the same choices.
 | A shutdown or reboot is sent from Ops | on |
 | New updates are waiting (ones Ops can apply and won't apply by itself) | off |
 | A new major version is available | off |
+| Daily summary, at 08:00 | off |
+| Weekly summary, Mondays at 08:00 | off |
+
+A summary lists nodes online, outages in the period, updates waiting, new
+major versions, open security findings and disks over 85 % full. 08:00 is
+the hub's local time: set `TZ` on the hub container (for example
+`TZ: Asia/Tokyo`) if it runs on UTC. The first one comes at the next
+08:00 after you turn it on.
 
 Each waiting update and major version is announced once. When you turn
 either on, what is already waiting isn't announced again: only what turns up
@@ -543,7 +557,7 @@ way (same owner and mode).
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.36
+    image: ghcr.io/OWNER/ops-hub:0.37
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -715,7 +729,10 @@ On each node whose containers Ops should update:
    The Updates page then shows tick boxes for that node's containers.
 
 Updates run one at a time per node (a stack's containers as one group, see
-below); nodes run in parallel. A container the
+below); nodes run in parallel. When you update several containers, the
+preview offers **Stop at the first failure**: nodes then run one after
+another, and once an update fails, everything not started yet is left as
+it is and listed as skipped in the history. A container the
 backend doesn't manage (not an OpenMediaVault stack, or outside
 `compose_roots`) is refused with a reason. An
 update that fails or leaves the container unhealthy is reported on the
@@ -980,7 +997,7 @@ services:
       - ops-scanner:/scanner
 
   ops-worker:
-    image: ghcr.io/OWNER/ops-worker:0.36
+    image: ghcr.io/OWNER/ops-worker:0.37
     container_name: ops-worker
     restart: unless-stopped
     depends_on:
