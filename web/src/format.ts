@@ -17,6 +17,20 @@ export function ago(timestamp: number | null, now = Date.now() / 1000): string {
   return `${duration(s)} ago`;
 }
 
+/** "in 5 h 10 min", or "any moment now" once it's due. */
+export function inTime(timestamp: number | null, now = Date.now() / 1000): string {
+  if (!timestamp) return "–";
+  const s = timestamp - now;
+  if (s < 60) return "any moment now";
+  return `in ${duration(s)}`;
+}
+
+/** Recent times as "2 h 5 min ago", older ones as a date and time. */
+export function when(timestamp: number | null, now = Date.now() / 1000): string {
+  if (!timestamp) return "–";
+  return now - timestamp < 86400 ? ago(timestamp, now) : clock(timestamp);
+}
+
 export function clock(timestamp: number | null): string {
   if (!timestamp) return "–";
   return new Date(timestamp * 1000).toLocaleString(undefined, { hour12: false });

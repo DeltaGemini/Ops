@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import { useLatest, usePoll } from "../polling";
-import { ago, clock, duration } from "../format";
+import { ago, duration, inTime } from "../format";
 import type { Dashboard, JobItem, UpdateItem, UpdateJob, UpdatesResponse } from "../types";
 import { RollbackDialog } from "./History";
 import { NotesDialog, PreviewDialog, RunningJobs } from "./UpdateDialogs";
@@ -26,7 +26,7 @@ function scheduleText(r: UpdatesResponse, standby: boolean): string {
   if (s.interval === 0) return "Scheduled checks are off; checks run only when you press Check now.";
   if (!s.interval) return "";
   const every = `Checks every ${interval(s.interval)}`;
-  return s.next_at ? `${every}; next ${clock(s.next_at)}.` : `${every}.`;
+  return s.next_at ? `${every}; next ${inTime(s.next_at)}.` : `${every}.`;
 }
 
 export function UpdatesPage({ data }: Props) {
@@ -183,13 +183,13 @@ export function UpdatesPage({ data }: Props) {
                     : "Not checked yet."}{" "}
                 {scheduleText(result, standby)}
               </p>
-              <p className="muted small">
-                Checks only look: Ops asks each image's registry what its tag points to, anonymously. Nothing is pulled
-                or changed until you tick containers, review the preview and confirm, unless a container's policy says
-                otherwise. Add the label <code>ops.updates=off</code> to a container to skip it.
-              </p>
               <details className="muted small policy-help">
-                <summary>Policies: Manual only lists updates; Auto ones update by themselves. How policies work</summary>
+                <summary>How this works</summary>
+                <p>
+                  Checks only look: Ops asks each image's registry what its tag points to, anonymously. Nothing is
+                  pulled or changed until you tick containers, review the preview and confirm, unless a container's
+                  policy says otherwise. Add the label <code>ops.updates=off</code> to a container to skip it.
+                </p>
                 <p>
                   <strong>Manual</strong> (the default) only lists updates. <strong>Auto: patch</strong> updates by
                   itself when the container's tag names a version (such as 10.11) and that tag has a new image.{" "}
