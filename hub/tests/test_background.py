@@ -49,3 +49,27 @@ def test_background_travels_with_the_setup(state, tmp_path):
 def test_needs_login(state, web):
     assert web.get("/api/v1/background").status_code == 401
     assert web.put("/api/v1/background", content=PNG).status_code == 401
+
+
+def test_only_changed_settings_are_sent(state, tmp_path):
+    from ops_hub.db import Database
+
+    background.store(state.db, PNG * 100)
+    standby = Database(tmp_path / "standby.db")
+    standby.import_setup(state.db.export_setup())
+    state.db.set_setting("image_updates", {"checked_at": 1.0, "images": {}})
+
+    setup = state.db.export_setup(standby.setting_digests())
+    assert list(setup["settings"]) == ["image_updates"]
+    assert setup["kept"] and all(k != "image_updates" for k in setup["kept"])
+    standby.import_setup(setup)
+    assert background.load(standby)[0] == PNG * 100
+    assert standby.get_setting("image_updates") == {"checked_at": 1.0, "images": {}}
+    assert standby.setup_version() == state.db.setup_version()
+
+    # A setting the standby doesn't have can't be kept.
+    import pytest
+
+    with pytest.raises(ValueError):
+        Database(tmp_path / "empty.db").import_setup({**setup, "settings": {}})
+    standby.close()

@@ -395,7 +395,7 @@ class Jobs:
         before = next((s.get("image_before") for s in item["steps"] if s["command"] == "self_update"), None)
         seen = None
         while time.monotonic() < deadline:
-            c = container_state(self.state, node, name)
+            c = await asyncio.to_thread(container_state, self.state, node, name)
             if c is not None and node in self.state.connections:
                 seen = c
                 status = str(c.get("status") or "").lower()
@@ -462,7 +462,7 @@ class Jobs:
         deadline = time.monotonic() + HEALTH_WAIT
         seen = None
         while time.monotonic() < deadline:
-            seen = container_state(self.state, node, name)
+            seen = await asyncio.to_thread(container_state, self.state, node, name)
             if seen is None or seen.get("state") not in ("running", "restarting"):
                 return True, None
             await asyncio.sleep(HEALTH_POLL)
@@ -489,7 +489,7 @@ class Jobs:
         deadline = time.monotonic() + HEALTH_WAIT
         seen = None
         while time.monotonic() < deadline:
-            c = container_state(self.state, node, name)
+            c = await asyncio.to_thread(container_state, self.state, node, name)
             if c is not None:
                 seen = c
                 status = str(c.get("status") or "").lower()

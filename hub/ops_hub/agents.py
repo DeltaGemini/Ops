@@ -235,7 +235,8 @@ def create_agent_app(state: HubState) -> FastAPI:
             return peer
         if not state.writable:
             return Response("The standby is in control; this hub doesn't hand out its setup.", status_code=409)
-        return answer(await asyncio.to_thread(state.db.export_setup))
+        have = _have_settings(request.headers.get("X-Ops-Have-Settings"))
+        return answer(await asyncio.to_thread(state.db.export_setup, have))
 
     @app.post(COPY_PATH, include_in_schema=False)
     async def takeover_copy(request: Request) -> Response:
@@ -338,3 +339,17 @@ def create_agent_app(state: HubState) -> FastAPI:
         return answer({"ok": True})
 
     return app
+
+
+def _have_settings(raw: str | None) -> dict[str, str] | None:
+    """The standby's {setting: digest}, from its X-Ops-Have-Settings header;
+    None when missing or not usable (then the whole setup is sent)."""
+    if not raw or len(raw) > 32768:
+        return None
+    try:
+        have = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(have, dict):
+        return None
+    return {k: v for k, v in have.items() if isinstance(k, str) and isinstance(v, str)}

@@ -28,6 +28,10 @@ SCHEMA_VERSION = 3
 THEME_NAMES = "2"
 OLD_THEME_IDS = {"console": "jefferies", "jefferies": "occupation"}
 
+def _digest(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()[:24]
+
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
@@ -218,12 +222,21 @@ class Database:
 
     # --- setup shared with the standby ----------------------------------------
 
-    def export_setup(self) -> dict[str, Any]:
+    def export_setup(self, have: dict[str, str] | None = None) -> dict[str, Any]:
         """What a standby copies: settings (layout, links, theme), node
         registrations and their settings, and widget settings. Live state and
-        history stay with each hub, which hears from every agent itself."""
+        history stay with each hub, which hears from every agent itself.
+
+        `have` is the standby's {setting: digest} (see setting_digests).
+        Settings it already holds are left out and listed under "kept", so
+        an update check doesn't send the background image again."""
         with self._lock:
             settings = {r["key"]: r["value"] for r in self._conn.execute("SELECT key, value FROM settings ORDER BY key")}
+            kept: list[str] = []
+            if have:
+                kept = [k for k, v in settings.items() if have.get(k) == _digest(v)]
+                for k in kept:
+                    del settings[k]
             nodes = [
                 dict(r)
                 for r in self._conn.execute(
@@ -236,8 +249,16 @@ class Database:
                     "SELECT item, url, secret, insecure_tls, updated_at FROM widget_config ORDER BY item"
                 )
             ]
-        return {"schema": SCHEMA_VERSION, "theme_names": THEME_NAMES, "settings": settings, "nodes": nodes,
-                "widgets": widgets}
+        out = {"schema": SCHEMA_VERSION, "theme_names": THEME_NAMES, "settings": settings, "nodes": nodes,
+               "widgets": widgets}
+        if have is not None:
+            out["kept"] = kept
+        return out
+
+    def setting_digests(self) -> dict[str, str]:
+        """{setting: short digest of its stored value}, for export_setup."""
+        with self._lock:
+            return {r["key"]: _digest(r["value"]) for r in self._conn.execute("SELECT key, value FROM settings")}
 
     def revision(self, name: str) -> int:
         """A counter that goes up whenever the setup ("setup") or any
@@ -273,6 +294,18 @@ class Database:
         nodes = setup.get("nodes") or []
         names = [n["name"] for n in nodes]
         settings = dict(setup.get("settings") or {})
+        kept = [k for k in setup.get("kept") or [] if isinstance(k, str) and k not in settings]
+        if kept:
+            # Settings the primary left out because this hub has them already.
+            with self._lock:
+                rows = self._conn.execute(
+                    f"SELECT key, value FROM settings WHERE key IN ({','.join('?' * len(kept))})", kept
+                ).fetchall()
+            mine = {r["key"]: r["value"] for r in rows}
+            missing = [k for k in kept if k not in mine]
+            if missing:
+                raise ValueError(f"settings left out that this hub doesn't have: {', '.join(missing[:5])}")
+            settings.update(mine)
         if setup.get("theme_names") != THEME_NAMES and "theme" in settings:
             # From a primary that still uses the old theme names.
             try:

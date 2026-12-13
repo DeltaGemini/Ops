@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { actionStatus, actionSummary, normaliseMac, runText } from "../actions";
 import { api, ApiError } from "../api";
+import { usePoll } from "../polling";
 import { ago } from "../format";
 import type { ActionKind, ActionsResponse, Dashboard, OpsAction } from "../types";
 import { DevicesPanel } from "./DevicesPanel";
@@ -35,9 +36,8 @@ export function ActionsPage({ data }: Props) {
 
   useEffect(() => {
     load();
-    const t = window.setInterval(load, POLL_MS);
-    return () => window.clearInterval(t);
   }, [load]);
+  usePoll(load, POLL_MS);
 
   async function run(a: OpsAction) {
     setBusy(a.id);

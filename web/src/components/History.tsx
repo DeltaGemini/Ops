@@ -3,6 +3,7 @@
 // restart), on a page of its own.
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { api, ApiError } from "../api";
+import { useLatest, usePoll } from "../polling";
 import { clock } from "../format";
 import {
   canRollback,
@@ -52,22 +53,20 @@ export function HistoryPage({ data }: { data: Dashboard }) {
   const [rollbackFor, setRollbackFor] = useState<JobItem | null>(null);
   const canUpdate = data.hub.writable && data.hub.role === "primary";
 
+  const latest = useLatest();
   const load = useCallback(() => {
-    api
-      .updateJobs(limit)
-      .then((r) => {
+    latest(
+      api.updateJobs(limit),
+      (r) => {
         setJobs(r.jobs);
         setError(null);
-      })
-      .catch((err) => setError(err instanceof ApiError ? err.message : "Could not load the history."));
-  }, [limit]);
+      },
+      (err) => setError(err instanceof ApiError ? err.message : "Could not load the history."),
+    );
+  }, [limit, latest]);
   useEffect(load, [load, data.generated_at]);
   const running = (jobs ?? []).some((j) => j.status === "running");
-  useEffect(() => {
-    if (!running) return;
-    const t = window.setInterval(load, POLL_MS);
-    return () => window.clearInterval(t);
-  }, [running, load]);
+  usePoll(load, POLL_MS, running);
 
   const shown = filterJobs(jobs ?? [], filter);
   return (
