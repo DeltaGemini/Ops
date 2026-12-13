@@ -293,6 +293,12 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   default, `0` turns it off), renewing the request every 10 seconds. The
   readings go straight to the open dashboards and only the latest one per
   node is kept, in memory; they are never written to `ops.db`.
+- **Since your last visit:** the dashboard asks `GET /api/v1/timeline`
+  (admin login only, read-only, at most 30 days back) for outages, finished
+  update and container jobs, actions and new security findings since the
+  browser's last visit. It is worked out from what the hub already keeps;
+  nothing new is stored on the hub. The browser keeps the time of its last
+  visit in its own local storage (`ops.lastVisit`).
 - **Docker socket and root:** none. The hub never touches Docker and runs as a
   non-root user (uid 10001 in the image).
 - **Data directory** (`OPS_DATA_DIR`, `/data` in the image):

@@ -670,3 +670,14 @@ export interface AcceptOptions {
   reason?: string;
   days?: number | null;
 }
+
+/** One event on the "what changed" timeline. */
+export interface TimelineEvent {
+  at: number;
+  kind: "offline" | "online" | "job" | "action" | "findings";
+  tone: "healthy" | "warning" | "critical" | "info";
+  title: string;
+  detail: string;
+  node: string | null;
+  job?: string;
+}

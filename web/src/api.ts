@@ -18,6 +18,7 @@ import type {
   AcceptOptions,
   Finding,
   FindingsDay,
+  TimelineEvent,
   HostReportStatus,
   TailscaleStatus,
   HubInfo,
@@ -90,6 +91,8 @@ export function saveText(text: string, filename: string): void {
 export const api = {
   vulnerabilityReport,
   hub: () => request<HubInfo>("GET", "/hub"),
+  timeline: (since: number) =>
+    request<{ since: number; events: TimelineEvent[] }>("GET", `/timeline?since=${encodeURIComponent(since)}`),
   login: (password: string, remember = true) => request<{ ok: boolean }>("POST", "/auth/login", { password, remember }),
   logout: () => request<{ ok: boolean }>("POST", "/auth/logout"),
   logoutAll: () => request<{ ok: boolean }>("POST", "/auth/logout-all"),

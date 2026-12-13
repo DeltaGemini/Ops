@@ -2078,7 +2078,7 @@ select {
 
 .notes-release h3 {
   margin: 0 0 var(--ops-space-2);
-  font-size: var(--ops-text-md, 1rem);
+  font-size: var(--ops-text-md);
 }
 
 .notes-more {
@@ -2203,7 +2203,7 @@ select {
 
 .preview-item h3 {
   margin: 0 0 var(--ops-space-1);
-  font-size: var(--ops-text-md, 1rem);
+  font-size: var(--ops-text-md);
 }
 
 .job-output {
@@ -2774,5 +2774,55 @@ select {
   .widget-stats:has(> :nth-child(4)) {
     grid-auto-flow: row;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* "Since your last visit" on the dashboard. */
+
+.since-visit-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ops-space-2) var(--ops-space-3);
+}
+
+.since-visit-head h2 {
+  margin: 0;
+  font-size: var(--ops-text-md);
+}
+
+.since-visit-head .link-button {
+  margin-left: auto;
+}
+
+.since-visit p {
+  margin: var(--ops-space-1) 0 var(--ops-space-2);
+}
+
+.timeline {
+  list-style: none;
+  margin: 0 0 var(--ops-space-2);
+  padding: 0;
+  display: grid;
+  gap: var(--ops-space-1);
+}
+
+.timeline li {
+  display: grid;
+  grid-template-columns: minmax(6.5rem, max-content) 1fr;
+  gap: var(--ops-space-3);
+  padding-left: var(--ops-space-2);
+  border-left: 3px solid var(--ops-color-border);
+}
+
+.timeline li[data-tone="healthy"] { border-left-color: var(--ops-color-healthy); }
+.timeline li[data-tone="warning"] { border-left-color: var(--ops-color-warning); }
+.timeline li[data-tone="critical"] { border-left-color: var(--ops-color-critical); }
+.timeline li[data-tone="info"] { border-left-color: var(--ops-color-accent); }
+
+@media (max-width: 40rem) {
+  .timeline li {
+    grid-template-columns: 1fr;
+    gap: 0;
   }
 }

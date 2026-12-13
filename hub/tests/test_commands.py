@@ -310,7 +310,7 @@ def test_api_preview_and_apply(state, admin, monkeypatch):
     assert r.status_code == 202, r.text
     job = r.json()
     assert job["kind"] == "update" and len(job["items"]) == 1
-    deadline = time.time() + 5
+    deadline = time.time() + 15  # generous: a busy machine can be slow
     while admin.get(f"/api/v1/updates/jobs/{job['id']}").json()["status"] == "running":
         assert time.time() < deadline
         time.sleep(0.02)

@@ -39,12 +39,15 @@ them back when you ask, and checks the whole setup for security problems.
   your images (Trivy), failed SSH logins, pending OS updates, firewall
   gaps, ports open to the network and Tailscale key expiry, sorted by
   severity, on the **Alerts** page ([screenshot](docs/screenshots/alerts.png)).
-  Accept a finding to stop it counting.
+  Accept a finding to stop it counting, with a reason and an expiry if
+  you like.
 - **Control.** Start, stop and restart containers, shut down and reboot
   machines, and send Wake-on-LAN packets, from tiles or as named actions.
   All of these are off until you turn them on per machine.
 - **Alerts.** Machines going offline, running hot, failed updates and new
-  critical findings go to your own [ntfy](https://ntfy.sh) server.
+  critical findings go to your own [ntfy](https://ntfy.sh) server, with
+  optional daily or weekly summaries. Snooze a machine while you work on
+  it. Back at the dashboard, **Since your last visit** lists what changed.
 - **Redundancy.** A second, read-only standby hub keeps the dashboard up
   when the first one's machine is down. It takes over only when you tell
   it to.
@@ -232,7 +235,7 @@ sudo chown 10001:10001 /srv/ops-secrets/admin_password /srv/ops-secrets/widget_s
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.38
+    image: ghcr.io/OWNER/ops-hub:0.39
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -306,7 +309,7 @@ services:
       - "127.0.0.1:2375:2375"   # reachable from this machine only
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.38
+    image: ghcr.io/OWNER/ops-agent:0.39
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
@@ -478,7 +481,7 @@ run the same image as a standby:
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.38
+    image: ghcr.io/OWNER/ops-hub:0.39
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -535,7 +538,7 @@ services:
       - ops-scanner:/scanner
 
   ops-worker:
-    image: ghcr.io/OWNER/ops-worker:0.38
+    image: ghcr.io/OWNER/ops-worker:0.39
     container_name: ops-worker
     restart: unless-stopped
     depends_on:
