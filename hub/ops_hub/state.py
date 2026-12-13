@@ -47,6 +47,8 @@ class HubState:
     streams: Any = None
     # Live tiles: quick readings while a dashboard is open.
     live: Any = None
+    # {node: {mount: days until full}}, worked out hourly by the monitor.
+    forecasts: dict[str, dict[str, float]] = field(default_factory=dict)
     # build_nodes(): each node's containers, until its snapshot, address or
     # the settings change.
     node_cache: dict[str, Any] = field(default_factory=dict)

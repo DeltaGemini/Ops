@@ -563,3 +563,25 @@ def test_cannot_update_is_listed_apart_and_not_counted(state, admin):
     c = next(c for n in dash["nodes"] for c in n["containers"] if c["key"] == "container:node-a/db")
     assert c["update"]["status"] == "update" and c["update"]["waiting"] is False
     assert dash["updates"]["waiting"] == 0
+
+
+def test_stop_on_failure_skips_the_rest(state):
+    _node(state)
+    snap = state.db.get_node("node-a").snapshot
+    snap["containers"].append({**snap["containers"][0], "id": "2", "name": "web", "image": "example/web:1"})
+    state.db.set_snapshot("node-a", snap)
+    state.connections["node-a"] = FakeAgent(state, {"pull_image": {"status": "failed", "error": "registry unreachable"}})
+    keys = [CONTAINER, "container:node-a/web"]
+
+    async def run(**kw):
+        return await _wait(state, state.jobs.start("update", keys, **kw))
+
+    job = asyncio.run(run(stop_on_failure=True))
+    first, second = job["items"]
+    assert job["stop_on_failure"] is True and job["status"] == "failed"
+    assert first["status"] == "failed"
+    assert second["status"] == "skipped" and "app on node-a failed first" in second["note"]
+
+    # Without the option, every container is tried.
+    job = asyncio.run(run())
+    assert [i["status"] for i in job["items"]] == ["failed", "failed"]

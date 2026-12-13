@@ -269,6 +269,14 @@ function UpdatesBody({ title, size, editing }: { title: string; size: Size; edit
   );
 }
 
+/** Disks that will be full within this many days show it on the tile. */
+const FORECAST_SHOWN_DAYS = 60;
+
+function diskTitle(d: { used: number; total: number }, days: number | undefined): string {
+  const base = `${bytes(d.used)} of ${bytes(d.total)}`;
+  return days == null ? base : `${base}\nAt the last two weeks' rate, full in about ${Math.round(days)} days`;
+}
+
 function ContainerBody({
   node,
   c,
@@ -639,8 +647,11 @@ function NodeBody({
                 {diskName(d, node.prefs)}
               </span>
               <Bar value={d.percent} label={`Disk ${diskName(d, node.prefs)}`} />
-              <span className="usage-value" title={`${bytes(d.used)} of ${bytes(d.total)}`}>
+              <span className="usage-value" title={diskTitle(d, node.disk_forecast?.[d.mount])}>
                 {bytes(d.total - d.used)} free
+                {(node.disk_forecast?.[d.mount] ?? Infinity) <= FORECAST_SHOWN_DAYS && (
+                  <span className="disk-forecast"> · full in {Math.max(1, Math.round(node.disk_forecast![d.mount]))} d</span>
+                )}
               </span>
             </div>
           ))}

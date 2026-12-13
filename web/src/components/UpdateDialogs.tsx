@@ -122,6 +122,7 @@ export function PreviewDialog({
   const [items, setItems] = useState<PreviewItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [stopOnFailure, setStopOnFailure] = useState(false);
 
   useEffect(() => {
     api
@@ -136,7 +137,7 @@ export function PreviewDialog({
     setBusy(true);
     setError(null);
     try {
-      onStarted(await api.applyUpdates(ready.map((i) => i.key)));
+      onStarted(await api.applyUpdates(ready.map((i) => i.key), ready.length > 1 && stopOnFailure));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not start the update.");
       setBusy(false);
@@ -191,6 +192,12 @@ export function PreviewDialog({
           <p className="banner" data-tone="warning" role="status">
             {error}
           </p>
+        )}
+        {ready.length > 1 && (
+          <label className="check small">
+            <input type="checkbox" checked={stopOnFailure} onChange={(e) => setStopOnFailure(e.target.checked)} />
+            Stop at the first failure: one node after another, and anything not started yet is left as it is
+          </label>
         )}
         <div className="form-actions">
           <button className="button primary" disabled={!ready.length || busy} onClick={confirm}>

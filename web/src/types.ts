@@ -234,6 +234,8 @@ export interface UpdateJob {
   kind: JobKind;
   /** Started by an update policy rather than by someone. */
   automatic?: boolean;
+  /** One node after another, stopping at the first failure. */
+  stop_on_failure?: boolean;
   /** Run by the standby while it was in control after a takeover. */
   takeover?: boolean;
   hub?: string;
@@ -411,6 +413,8 @@ export interface NodeView {
   containers: Container[];
   metrics?: Metrics | null;
   metrics_at?: number | null;
+  /** Days until each filling disk is full, by mount (missing from older hubs). */
+  disk_forecast?: Record<string, number>;
   temp?: { label: string; value: number; max: number; max_source: MaxSource } | null;
   prefs?: NodePrefs;
   outages?: { open: Outage | null; count_7d: number; recent: Outage[] };

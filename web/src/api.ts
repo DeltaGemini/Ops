@@ -104,7 +104,8 @@ export const api = {
   updates: () => request<UpdatesResponse>("GET", "/updates"),
   releaseNotes: (key: string) => request<ReleaseNotes>("GET", `/updates/notes?key=${encodeURIComponent(key)}`),
   previewUpdates: (keys: string[]) => request<{ items: PreviewItem[] }>("POST", "/updates/preview", { keys }),
-  applyUpdates: (keys: string[]) => request<UpdateJob>("POST", "/updates/apply", { keys, confirm: true }),
+  applyUpdates: (keys: string[], stopOnFailure = false) =>
+    request<UpdateJob>("POST", "/updates/apply", { keys, confirm: true, stop_on_failure: stopOnFailure }),
   rollback: (key: string) => request<UpdateJob>("POST", "/updates/rollback", { key, confirm: true }),
   updateJobs: (limit = 20) => request<{ jobs: UpdateJob[] }>("GET", `/updates/jobs?limit=${limit}`),
   controlContainer: (key: string, action: ControlAction) =>

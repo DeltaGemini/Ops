@@ -110,7 +110,7 @@ class Jobs:
         return [flat[k] for k in keys]
 
     def start(self, kind: str, keys: list[str], automatic: bool = False,
-              skipped: dict[str, str] | None = None) -> dict[str, Any]:
+              skipped: dict[str, str] | None = None, stop_on_failure: bool = False) -> dict[str, Any]:
         """Start a job in the background. `skipped` holds containers an
         automatic job leaves alone, with the reason, so the history says so."""
         skipped = skipped or {}
@@ -118,6 +118,7 @@ class Jobs:
             "id": uuid.uuid4().hex[:16],
             "kind": kind,  # update | rollback | start | stop | restart
             "automatic": automatic,
+            "stop_on_failure": stop_on_failure,
             "term": self.state.db.term,
             # Run by the standby while it was in control after a takeover.
             "takeover": self.state.settings.role == "standby",
@@ -151,8 +152,16 @@ class Jobs:
         for items in by_node.values():
             items.sort(key=lambda i: self._is_self(i))
 
+        stopped: list[str] = []  # the item that failed, once one has
+
         async def node_run(items: list[dict[str, Any]]) -> None:
             for unit in self._units(job, items):
+                if stopped:
+                    for i in unit:
+                        if i["status"] == "waiting":
+                            i["status"] = "skipped"
+                            i["note"] = f"Not started: the update of {stopped[0]} failed first."
+                    continue
                 try:
                     if len(unit) > 1:
                         await self._group(job, unit)
@@ -163,9 +172,18 @@ class Jobs:
                     for i in unit:
                         if i["status"] in ("waiting", "running", "checking"):
                             i["status"] = "failed"
+                if job.get("stop_on_failure") and not stopped:
+                    bad = next((i for i in unit if i["status"] not in ("done", "unchanged", "skipped")), None)
+                    if bad is not None:
+                        stopped.append(f"{bad['container']} on {bad['node']}")
                 self.state.db.save_job(job)
 
-        await asyncio.gather(*(node_run(items) for items in by_node.values()))
+        if job.get("stop_on_failure"):
+            # One node after another, so a failure stops the rest.
+            for items in by_node.values():
+                await node_run(items)
+        else:
+            await asyncio.gather(*(node_run(items) for items in by_node.values()))
         await node_run(hubs)
         await self._finish(job)
 

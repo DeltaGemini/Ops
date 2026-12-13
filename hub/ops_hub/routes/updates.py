@@ -160,7 +160,7 @@ async def apply_updates(body: ApplyBody, state: HubState = Depends(get_state)) -
     why = _blocked(state, keys)
     if why:
         raise HTTPException(status.HTTP_409_CONFLICT, why)
-    return state.jobs.start("update", keys)
+    return state.jobs.start("update", keys, stop_on_failure=body.stop_on_failure)
 
 
 @router.post(

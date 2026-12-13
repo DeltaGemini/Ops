@@ -40,6 +40,8 @@ KINDS: list[tuple[str, str, bool]] = [
     ("power", "A shutdown or reboot is sent from Ops", True),
     ("updates", "New updates are waiting", False),
     ("majors", "A new major version is available", False),
+    ("digest_daily", "Every day at 08:00: a summary of the last day", False),
+    ("digest_weekly", "Every Monday at 08:00: a summary of the last week", False),
 ]
 KIND_IDS = frozenset(k for k, _, _ in KINDS)
 
