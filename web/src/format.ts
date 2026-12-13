@@ -65,3 +65,8 @@ export function number(n: number | string | null | undefined): string {
 export function fanValue(value: number, unit: string): string {
   return unit === "%" ? `${Math.round(value)} %` : `${Math.round(value)} rpm`;
 }
+
+/** "a", "a and b", "a, b and c". */
+export function listTags(items: string[]): string {
+  return items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}

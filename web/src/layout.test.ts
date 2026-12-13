@@ -8,6 +8,7 @@ import {
   LINKS_GROUP,
   matchesSearch,
   mergeLayout,
+  needsAttention,
   moveItem,
   newLinkKey,
   toLayout,
@@ -196,5 +197,36 @@ describe("matchesSearch", () => {
 
   it("matches node tiles by name, not their containers", () => {
     expect(find("node-a")).toEqual(["node:node-a"]);
+  });
+});
+
+describe("needsAttention", () => {
+  const none = { alerts: [], security: undefined };
+  const n = node("node-a", ["app"]);
+  const tile = (nv: NodeView) => ({ kind: "node" as const, key: nv.key, node: nv });
+  const ctr = (c: Container, nv = n) => ({ kind: "container" as const, key: c.key, node: nv, container: c });
+
+  it("flags offline, hot and filling nodes", () => {
+    expect(needsAttention(tile(n), none)).toBe(false);
+    expect(needsAttention(tile(node("node-b", [], false)), none)).toBe(true);
+    expect(needsAttention(tile(n), { alerts: [{ kind: "hot", severity: "warning", node: "node-a" }] })).toBe(true);
+    const full = { ...n, metrics: { disks: [{ mount: "/", percent: 93 }] } } as unknown as NodeView;
+    expect(needsAttention(tile(full), none)).toBe(true);
+    expect(needsAttention(tile({ ...n, disk_forecast: { "/": 20 } }), none)).toBe(true);
+    expect(needsAttention(tile({ ...n, disk_forecast: { "/": 45 } }), none)).toBe(false);
+  });
+
+  it("flags unhealthy containers and services that don't answer", () => {
+    expect(needsAttention(ctr(container("node-a", "app")), none)).toBe(false);
+    expect(needsAttention(ctr(container("node-a", "app", { status: "Up 1 hour (unhealthy)" })), none)).toBe(true);
+    expect(needsAttention(ctr(container("node-a", "app", { state: "restarting" })), none)).toBe(true);
+    const down = container("node-a", "app", { widget: { status: "down" } as Container["widget"] });
+    expect(needsAttention(ctr(down), none)).toBe(true);
+  });
+
+  it("flags the security widget only for alerting findings", () => {
+    const sec = { kind: "security" as const, key: "widget:security" as const };
+    expect(needsAttention(sec, { security: { alerting: 0 } as never })).toBe(false);
+    expect(needsAttention(sec, { security: { alerting: 2 } as never })).toBe(true);
   });
 });

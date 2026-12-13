@@ -116,3 +116,30 @@ def test_notes_endpoint(state, admin, monkeypatch):
     assert r.status_code == 200
     assert [x["tag"] for x in r.json()["releases"]] == ["v1.4.0", "v1.3.2"]
     assert admin.get("/api/v1/updates/notes", params={"key": "container:node-a/nope"}).status_code == 404
+
+
+def test_breaking_hints():
+    from ops_hub.releases import breaking
+
+    body = """## What's new
+- Faster start-up
+- Fixed a crash when breaking out of a loop
+
+## ⚠️ Breaking changes
+- **The `DB_HOST` variable** is now `DATABASE_HOST`
+* Port 8080 moved to 8081
+
+## Fixes
+- Small things
+"""
+    assert breaking(body) == [
+        "Fixed a crash when breaking out of a loop",
+        "The DB_HOST variable is now DATABASE_HOST",
+        "Port 8080 moved to 8081",
+    ]
+    assert breaking("Manual migration required: run `app migrate` first.") == [
+        "Manual migration required: run app migrate first."
+    ]
+    assert breaking("Bug fixes and speed-ups.") == []
+    assert len(breaking("\n".join(f"- breaking {i}" for i in range(20)))) == 5
+    assert breaking("- BREAKING: " + "x" * 400)[0].endswith("…")

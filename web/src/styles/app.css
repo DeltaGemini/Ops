@@ -135,12 +135,14 @@ a {
   padding-block: 0;
 }
 
-/* Tile details on a phone: lit in the accent colour while on. */
-.icon-button.details-toggle {
+/* Tile details on a phone, and "Problems only": lit in the accent colour while on. */
+.icon-button.details-toggle,
+.icon-button.problems-toggle {
   border-radius: var(--ops-radius-pill);
 }
 
-.header .icon-button.details-toggle[aria-pressed="true"] {
+.header .icon-button.details-toggle[aria-pressed="true"],
+.header .icon-button.problems-toggle[aria-pressed="true"] {
   background: color-mix(in srgb, var(--ops-color-accent) 20%, transparent);
   color: var(--ops-color-accent);
 }
@@ -2825,4 +2827,24 @@ select {
     grid-template-columns: 1fr;
     gap: 0;
   }
+}
+
+/* Lines of release notes that hint at a breaking change. */
+.notes-breaking {
+  border-left: 3px solid var(--ops-color-warning);
+  background: var(--ops-color-warning-bg);
+  color: var(--ops-color-text);
+  border-radius: var(--ops-radius-sm);
+  padding: var(--ops-space-2) var(--ops-space-3);
+  margin: var(--ops-space-2) 0;
+  font-size: var(--ops-text-sm);
+}
+
+.notes-breaking strong {
+  color: var(--ops-color-warning);
+}
+
+.notes-breaking ul {
+  margin: var(--ops-space-1) 0 0;
+  padding-left: var(--ops-space-4);
 }

@@ -2,7 +2,7 @@
 /** Dialogs and notes on the Updates page: release notes, stack notes, the preview to confirm, and running jobs. */
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../api";
-import { clock } from "../format";
+import { clock, listTags } from "../format";
 import { stackGroups } from "../jobs";
 import { Markdown } from "../markdown";
 import type { JobItem, PreviewItem, ReleaseNotes, UpdateItem, UpdateJob } from "../types";
@@ -22,6 +22,7 @@ export function NotesDialog({ item, onClose }: { item: UpdateItem; onClose: () =
   }, [item.key]);
 
   const problem = error ?? notes?.error ?? null;
+  const breakingTags = (notes?.releases ?? []).filter((r) => r.breaking && r.breaking.length > 0).map((r) => r.name || r.tag);
   const fallback = notes?.releases_url ?? releaseNotes(item.source);
 
   return (
@@ -44,6 +45,12 @@ export function NotesDialog({ item, onClose }: { item: UpdateItem; onClose: () =
             {problem}
           </p>
         )}
+        {breakingTags.length > 0 && (
+          <p className="banner" data-tone="warning" role="status">
+            Possible breaking changes in {listTags(breakingTags)}. Read {breakingTags.length === 1 ? "that release's" : "those"}{" "}
+            notes before updating.
+          </p>
+        )}
         {notes?.releases.map((r) => (
           <section key={r.tag} className="notes-release">
             <h3>
@@ -56,6 +63,16 @@ export function NotesDialog({ item, onClose }: { item: UpdateItem; onClose: () =
               )}
               {r.published_at && <span className="muted small"> {clock(Date.parse(r.published_at) / 1000)}</span>}
             </h3>
+            {r.breaking && r.breaking.length > 0 && (
+              <div className="notes-breaking">
+                <strong>Possibly breaking</strong>
+                <ul>
+                  {r.breaking.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {r.body.trim() ? <Markdown source={r.body} /> : <p className="muted">No notes for this release.</p>}
             {r.truncated && <p className="muted small">Shortened; the full notes are on GitHub.</p>}
           </section>
