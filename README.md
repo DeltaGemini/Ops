@@ -232,7 +232,7 @@ sudo chown 10001:10001 /srv/ops-secrets/admin_password /srv/ops-secrets/widget_s
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.37
+    image: ghcr.io/OWNER/ops-hub:0.38
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -306,7 +306,7 @@ services:
       - "127.0.0.1:2375:2375"   # reachable from this machine only
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.37
+    image: ghcr.io/OWNER/ops-agent:0.38
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
@@ -478,7 +478,7 @@ run the same image as a standby:
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.37
+    image: ghcr.io/OWNER/ops-hub:0.38
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -535,7 +535,7 @@ services:
       - ops-scanner:/scanner
 
   ops-worker:
-    image: ghcr.io/OWNER/ops-worker:0.37
+    image: ghcr.io/OWNER/ops-worker:0.38
     container_name: ops-worker
     restart: unless-stopped
     depends_on:

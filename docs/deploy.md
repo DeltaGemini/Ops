@@ -43,7 +43,7 @@ writing files by hand.
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.37
+    image: ghcr.io/OWNER/ops-hub:0.38
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -218,7 +218,7 @@ services:
       - "127.0.0.1:2375:2375"   # reachable from this host only
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.37
+    image: ghcr.io/OWNER/ops-agent:0.38
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
@@ -564,7 +564,7 @@ way (same owner and mode).
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.37
+    image: ghcr.io/OWNER/ops-hub:0.38
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -955,11 +955,17 @@ only give the published-ports check):
 
 Each finding says why it matters and links to Docker's documentation.
 **Accept** a finding you've decided to live with: it stays listed, faded,
-and stops alerting. Critical and high findings count towards the Alerts
+and stops alerting. You can add a reason (shown with the finding) and
+choose how long it holds: until you undo it, 30 days, 90 days or a year.
+When the time runs out the finding is open again and counts as before.
+Critical and high findings count towards the Alerts
 badge and send one ntfy alert when they first appear; medium and low ones
 wait on the Alerts page for review. **Review by type** groups the open
 findings by kind, so you can accept every finding of one kind at once (for
-example every container without limits) after a confirm. The **Security**
+example every container without limits), with the same reason and time
+for all of them. Filter the list by node or by kind when it gets long.
+Above the list, a line compares today's open findings with a week ago
+(the hub keeps one count per day for 8 weeks). The **Security**
 widget (Edit → Add → Security widget) shows the counts and the worst
 findings on the dashboard.
 
@@ -1004,7 +1010,7 @@ services:
       - ops-scanner:/scanner
 
   ops-worker:
-    image: ghcr.io/OWNER/ops-worker:0.37
+    image: ghcr.io/OWNER/ops-worker:0.38
     container_name: ops-worker
     restart: unless-stopped
     depends_on:

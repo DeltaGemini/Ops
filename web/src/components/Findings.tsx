@@ -2,9 +2,27 @@
 /** Security findings on the Alerts page: severity bar, finding rows with CVEs, export, and review by type. */
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError, saveText } from "../api";
-import { ago } from "../format";
-import { findingPlace, groupByRule, hostReportText, portScanText, scannerText, tailscaleText } from "../security";
-import type { Dashboard, Finding, HostReportStatus, ScannerStatus, SecuritySummary, TailscaleStatus } from "../types";
+import { ago, day } from "../format";
+import {
+  findingPlace,
+  groupByRule,
+  hostReportText,
+  portScanText,
+  ruleLabel,
+  scannerText,
+  tailscaleText,
+  trendText,
+} from "../security";
+import type {
+  AcceptOptions,
+  Dashboard,
+  Finding,
+  FindingsDay,
+  HostReportStatus,
+  ScannerStatus,
+  SecuritySummary,
+  TailscaleStatus,
+} from "../types";
 
 export const SEVERITY_NAMES: Record<Finding["severity"], string> = {
   critical: "Critical",
@@ -13,7 +31,92 @@ export const SEVERITY_NAMES: Record<Finding["severity"], string> = {
   low: "Low",
 };
 
-export function FindingRow({ f, canAccept, onAccept }: { f: Finding; canAccept: boolean; onAccept: (f: Finding) => void }) {
+const ACCEPT_FOR: [number | null, string][] = [
+  [null, "until I undo it"],
+  [30, "for 30 days"],
+  [90, "for 90 days"],
+  [365, "for a year"],
+];
+
+/** Accept one finding or several: an optional reason, and for how long. */
+export function AcceptForm({
+  count,
+  busy,
+  onAccept,
+  onCancel,
+}: {
+  /** How many findings this accepts, when more than one. */
+  count?: number;
+  busy: boolean;
+  onAccept: (o: AcceptOptions) => void;
+  onCancel: () => void;
+}) {
+  const [reason, setReason] = useState("");
+  const [days, setDays] = useState<number | null>(null);
+  return (
+    <form
+      className="accept-form small"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onAccept({ reason: reason.trim() || undefined, days });
+      }}
+    >
+      <label>
+        <span>
+          Reason <span className="muted">(optional)</span>
+        </span>
+        <input
+          type="text"
+          maxLength={300}
+          value={reason}
+          placeholder="Why this is fine here"
+          onChange={(e) => setReason(e.target.value)}
+          autoFocus
+        />
+      </label>
+      <label>
+        Accept
+        <select value={days ?? ""} onChange={(e) => setDays(e.target.value ? Number(e.target.value) : null)}>
+          {ACCEPT_FOR.map(([d, text]) => (
+            <option key={text} value={d ?? ""}>
+              {text}
+            </option>
+          ))}
+        </select>
+      </label>
+      <span className="accept-form-buttons">
+        <button className="button primary" type="submit" disabled={busy}>
+          {count && count > 1 ? `Accept ${count}` : "Accept"}
+        </button>
+        <button className="button" type="button" disabled={busy} onClick={onCancel}>
+          Cancel
+        </button>
+      </span>
+    </form>
+  );
+}
+
+export function FindingRow({
+  f,
+  canAccept,
+  onAccept,
+}: {
+  f: Finding;
+  canAccept: boolean;
+  /** Accept (with options) or, for an accepted finding, undo that. */
+  onAccept: (f: Finding, opts?: AcceptOptions) => Promise<void>;
+}) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  async function send(opts?: AcceptOptions) {
+    setBusy(true);
+    try {
+      await onAccept(f, opts);
+      setAsking(false);
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <li className="finding" data-severity={f.severity} data-accepted={f.accepted || undefined}>
       <div className="finding-head">
@@ -27,9 +130,11 @@ export function FindingRow({ f, canAccept, onAccept }: { f: Finding; canAccept: 
           {!f.node_online && " (offline; last known settings)"}
           {f.first_seen ? ` · since ${ago(f.first_seen)}` : ""}
           {f.accepted && f.accepted_at ? ` · accepted ${ago(f.accepted_at)}` : ""}
+          {f.accepted && f.accepted_until ? `, until ${day(f.accepted_until)}` : ""}
         </span>
       </div>
       <p className="small">{f.detail}</p>
+      {f.accepted && f.accepted_reason && <p className="small accepted-reason">Accepted because: {f.accepted_reason}</p>}
       {f.cves && f.cves.length > 0 && <CveList f={f} />}
       <div className="finding-actions small">
         {f.fix && (
@@ -37,12 +142,13 @@ export function FindingRow({ f, canAccept, onAccept }: { f: Finding; canAccept: 
             How to fix
           </a>
         )}
-        {canAccept && (
-          <button className="link-button" onClick={() => onAccept(f)}>
-            {f.accepted ? "Undo accept" : "Accept"}
+        {canAccept && !asking && (
+          <button className="link-button" disabled={busy} onClick={() => (f.accepted ? void send() : setAsking(true))}>
+            {f.accepted ? "Undo accept" : "Accept…"}
           </button>
         )}
       </div>
+      {asking && <AcceptForm busy={busy} onAccept={(o) => void send(o)} onCancel={() => setAsking(false)} />}
     </li>
   );
 }
@@ -166,10 +272,13 @@ export function FindingsSection({ data }: { data: Dashboard }) {
     scanner: ScannerStatus | null;
     hosts?: HostReportStatus[];
     tailscale?: TailscaleStatus | null;
+    trend?: FindingsDay[];
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showAccepted, setShowAccepted] = useState(false);
   const [showLow, setShowLow] = useState(false);
+  const [nodeFilter, setNodeFilter] = useState("");
+  const [ruleFilter, setRuleFilter] = useState("");
   const canAccept = data.hub.writable;
 
   useEffect(() => {
@@ -188,10 +297,10 @@ export function FindingsSection({ data }: { data: Dashboard }) {
     return () => window.clearTimeout(t);
   }, [undo]);
 
-  async function accept(f: Finding) {
+  async function accept(f: Finding, opts?: AcceptOptions) {
     setError(null);
     try {
-      await api.acceptFinding(f.id, !f.accepted);
+      await api.acceptFinding(f.id, !f.accepted, opts);
       setUndo(f.accepted ? null : f);
       setResult(await api.findings());
     } catch (err) {
@@ -199,7 +308,16 @@ export function FindingsSection({ data }: { data: Dashboard }) {
     }
   }
 
-  const items = result?.items ?? [];
+  const all = result?.items ?? [];
+  const nodes = useMemo(() => [...new Set(all.map((f) => f.node))].sort((a, b) => a.localeCompare(b)), [all]);
+  const rules = useMemo(
+    () => [...new Set(all.map((f) => f.rule))].map((r) => [r, ruleLabel(r)]).sort((a, b) => a[1].localeCompare(b[1])),
+    [all],
+  );
+  const filtering = Boolean(nodeFilter || ruleFilter);
+  const items = all.filter((f) => (!nodeFilter || f.node === nodeFilter) && (!ruleFilter || f.rule === ruleFilter));
+  const openAll = all.filter((f) => !f.accepted).length;
+  const trend = trendText(result?.trend);
   const open = items.filter((f) => !f.accepted);
   const serious = open.filter((f) => f.severity !== "low");
   const low = open.filter((f) => f.severity === "low");
@@ -209,11 +327,12 @@ export function FindingsSection({ data }: { data: Dashboard }) {
     <section className="group">
       <div className="group-head">
         <h2 className="group-title">
-          Security findings{result && <span className="muted"> ({open.length} open)</span>}
+          Security findings{result && <span className="muted"> ({openAll} open)</span>}
         </h2>
       </div>
       <div className="panel">
         {result && result.summary.open > 0 && <SeverityBar s={result.summary} />}
+        {trend && <p className="muted small">{trend}</p>}
         {undo && (
           <p className="undo-note" role="status">
             Accepted: {undo.title}. It no longer counts in alerts.{" "}
@@ -245,8 +364,52 @@ export function FindingsSection({ data }: { data: Dashboard }) {
           </p>
         )}
         {result === null && !error && <p className="muted">Loading…</p>}
+        {(nodes.length > 1 || rules.length > 1) && (
+          <div className="finding-filters small" role="group" aria-label="Filter findings">
+            {nodes.length > 1 && (
+              <label>
+                Node
+                <select value={nodeFilter} onChange={(e) => setNodeFilter(e.target.value)}>
+                  <option value="">All</option>
+                  {nodes.map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {rules.length > 1 && (
+              <label>
+                Kind
+                <select value={ruleFilter} onChange={(e) => setRuleFilter(e.target.value)}>
+                  <option value="">All</option>
+                  {rules.map(([r, label]) => (
+                    <option key={r} value={r}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {filtering && (
+              <span className="muted">
+                Showing {items.length} of {all.length}.{" "}
+                <button
+                  className="link-button"
+                  onClick={() => {
+                    setNodeFilter("");
+                    setRuleFilter("");
+                  }}
+                >
+                  Show all
+                </button>
+              </span>
+            )}
+          </div>
+        )}
         {open.length > 1 && <ReviewByType open={open} canAccept={canAccept} onDone={async () => setResult(await api.findings())} onError={setError} />}
-        {result && items.length === 0 && <p className="muted">No findings.</p>}
+        {result && items.length === 0 && <p className="muted">{filtering ? "No findings match." : "No findings."}</p>}
         {serious.length > 0 && (
           <ul className="finding-list">
             {serious.map((f) => (
@@ -305,11 +468,11 @@ export function ReviewByType({
   const [busy, setBusy] = useState(false);
   const groups = useMemo(() => groupByRule(open), [open]);
 
-  async function acceptAll(ids: string[]) {
+  async function acceptAll(ids: string[], opts: AcceptOptions) {
     setBusy(true);
     onError(null);
     try {
-      await api.acceptFindings(ids, true);
+      await api.acceptFindings(ids, true, opts);
       setConfirming(null);
       await onDone();
     } catch (err) {
@@ -348,18 +511,12 @@ export function ReviewByType({
                 <td>{g.findings.length}</td>
                 <td>
                   {confirming === g.rule ? (
-                    <span className="review-confirm">
-                      <button
-                        className="button primary"
-                        disabled={busy}
-                        onClick={() => acceptAll(g.findings.map((f) => f.id))}
-                      >
-                        Accept {g.findings.length}
-                      </button>
-                      <button className="button" disabled={busy} onClick={() => setConfirming(null)}>
-                        Cancel
-                      </button>
-                    </span>
+                    <AcceptForm
+                      count={g.findings.length}
+                      busy={busy}
+                      onAccept={(o) => void acceptAll(g.findings.map((f) => f.id), o)}
+                      onCancel={() => setConfirming(null)}
+                    />
                   ) : (
                     <button
                       className="button"
@@ -378,8 +535,8 @@ export function ReviewByType({
       )}
       {shown && (
         <p className="muted small">
-          Accepting keeps the findings listed (under “accepted”) and stops them alerting. New findings of the same kind
-          still show up. You can undo each one from the accepted list.
+          Accepting keeps the findings listed (under “accepted”) and stops them alerting, until you undo it or for the
+          time you choose. New findings of the same kind still show up. You can undo each one from the accepted list.
         </p>
       )}
     </div>

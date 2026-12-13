@@ -36,6 +36,12 @@ export function clock(timestamp: number | null): string {
   return new Date(timestamp * 1000).toLocaleString(undefined, { hour12: false });
 }
 
+/** The date alone, for times days or months away. */
+export function day(timestamp: number | null): string {
+  if (!timestamp) return "–";
+  return new Date(timestamp * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
 const UNITS = ["B", "KB", "MB", "GB", "TB", "PB"];
 
 /** Decimal (SI) byte sizes: 1 GB = 1000³ bytes. */

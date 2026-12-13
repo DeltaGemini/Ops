@@ -177,3 +177,48 @@ def test_accept_many_and_medium_does_not_alert(state, admin):
     assert admin.put("/api/v1/security/accept-many", json={"ids": roots, "accepted": False}).status_code == 200
     assert admin.get("/api/v1/security/findings").json()["summary"]["accepted"] == 0
     assert admin.put("/api/v1/security/accept-many", json={"ids": []}).status_code == 422
+
+
+def test_accept_with_reason_and_expiry(state, admin):
+    _node(state, [_c(privileged=True, user="")])
+    fid = admin.get("/api/v1/security/findings").json()["items"][0]["id"]
+    t0 = time.time()
+    r = admin.put("/api/v1/security/accept", json={"id": fid, "reason": "  needs the GPU  ", "days": 30})
+    assert r.status_code == 200
+    f = next(f for f in admin.get("/api/v1/security/findings").json()["items"] if f["id"] == fid)
+    assert f["accepted"] and f["accepted_reason"] == "needs the GPU"
+    assert t0 + 30 * 86400 - 5 < f["accepted_until"] < t0 + 30 * 86400 + 5
+    # Once it expires, the finding is open again and counts in the badge.
+    items = audit.accepted_findings(state.db)
+    items[fid]["until"] = t0 - 1
+    state.db.set_setting(audit.ACCEPTED_SETTING, items)
+    r = admin.get("/api/v1/security/findings").json()
+    assert not next(f for f in r["items"] if f["id"] == fid)["accepted"] and r["summary"]["alerting"] == 1
+    # The next write drops the expired entry.
+    audit.set_accepted(state.db, "other:node-a/x", True)
+    assert fid not in audit.accepted_findings(state.db)
+    assert admin.put("/api/v1/security/accept", json={"id": fid, "days": 0}).status_code == 422
+    assert admin.put("/api/v1/security/accept", json={"id": fid, "reason": "x" * 301}).status_code == 422
+
+
+def test_accept_many_with_reason(state, admin):
+    _node(state, [_c(user=""), {**_c(user=""), "name": "web", "id": "bbb"}])
+    roots = [f["id"] for f in admin.get("/api/v1/security/findings").json()["items"]]
+    admin.put("/api/v1/security/accept-many", json={"ids": roots, "reason": "vendor images", "days": 90})
+    items = admin.get("/api/v1/security/findings").json()["items"]
+    assert {f["accepted_reason"] for f in items} == {"vendor images"} and all(f["accepted_until"] for f in items)
+
+
+def test_trend_keeps_one_entry_per_day(state):
+    _node(state, [_c(privileged=True, user="")])
+    day = 86400
+    t0 = time.mktime((2026, 12, 1, 12, 0, 0, 0, 0, -1))
+    audit.new_findings(state, t0)
+    audit.new_findings(state, t0 + 60)
+    audit.new_findings(state, t0 + day)
+    got = audit.trend(state.db)
+    assert [d["day"] for d in got] == ["2026-12-01", "2026-12-02"]
+    assert got[-1] == {"day": "2026-12-02", "open": 2, "alerting": 1}
+    for i in range(2, 70):
+        audit.new_findings(state, t0 + i * day)
+    assert len(audit.trend(state.db)) == audit.TREND_DAYS

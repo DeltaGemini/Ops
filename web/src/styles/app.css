@@ -1726,6 +1726,7 @@ button.state-chip:focus-visible {
 }
 
 .form input:not([type="checkbox"]),
+.accept-form input,
 .form select,
 select {
   padding: var(--ops-space-2);
@@ -2334,6 +2335,48 @@ select {
   gap: var(--ops-space-3);
 }
 
+/* Accept with an optional reason and expiry, in a finding or a review row. */
+.accept-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--ops-space-2) var(--ops-space-3);
+  margin-top: var(--ops-space-2);
+}
+
+.accept-form label {
+  display: grid;
+  gap: var(--ops-space-1);
+}
+
+.accept-form input {
+  min-width: min(18rem, 100%);
+}
+
+.accept-form-buttons {
+  display: inline-flex;
+  gap: var(--ops-space-2);
+}
+
+.accepted-reason {
+  color: var(--ops-color-text-muted);
+  font-style: italic;
+}
+
+.finding-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ops-space-2) var(--ops-space-4);
+  margin: var(--ops-space-3) 0;
+}
+
+.finding-filters label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ops-space-2);
+}
+
 .severity-badge {
   font-size: var(--ops-text-xs);
   border-radius: var(--ops-radius-pill);
@@ -2533,9 +2576,9 @@ select {
   text-align: right;
 }
 
-.review-confirm {
-  display: inline-flex;
-  gap: var(--ops-space-2);
+.review-table .accept-form {
+  justify-content: flex-end;
+  text-align: left;
 }
 
 /* Counts in a section title take the title's colour, so they read on a

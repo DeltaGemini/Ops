@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { findingPlace, groupByRule, hostReportText, portScanText, scannerText, tailscaleText } from "./security";
+import { findingPlace, groupByRule, hostReportText, portScanText, scannerText, tailscaleText, trendText } from "./security";
 import type { Finding, ScannerStatus } from "./types";
 
 const base: ScannerStatus = {
@@ -139,5 +139,21 @@ describe("groupByRule", () => {
       ["root_user", 1],
     ]);
     expect(groups[2].label).toBe("Made up rule");
+  });
+});
+
+describe("trendText", () => {
+  const d = (day: string, open: number) => ({ day, open, alerting: 0 });
+  it("needs two days", () => {
+    expect(trendText(undefined)).toBeNull();
+    expect(trendText([d("2026-12-10", 3)])).toBeNull();
+  });
+  it("compares with a week ago", () => {
+    const days = [d("2026-12-01", 9), d("2026-12-03", 15), d("2026-12-06", 14), d("2026-12-10", 12)];
+    expect(trendText(days)).toBe("12 open findings: 3 fewer than a week ago (15).");
+  });
+  it("falls back to the oldest day", () => {
+    expect(trendText([d("2026-12-08", 1), d("2026-12-10", 2)])).toBe("2 open findings: 1 more than on 2026-12-08 (1).");
+    expect(trendText([d("2026-12-09", 1), d("2026-12-10", 1)])).toBe("1 open finding, the same as on 2026-12-09.");
   });
 });

@@ -15,7 +15,9 @@ import type {
   ControlAction,
   ControlStatus,
   Dashboard,
+  AcceptOptions,
   Finding,
+  FindingsDay,
   HostReportStatus,
   TailscaleStatus,
   HubInfo,
@@ -120,14 +122,29 @@ export const api = {
       policy,
     }),
   findings: () =>
-    request<{ summary: SecuritySummary; items: Finding[]; scanner: ScannerStatus | null; hosts?: HostReportStatus[]; tailscale?: TailscaleStatus | null }>(
+    request<{
+      summary: SecuritySummary;
+      items: Finding[];
+      scanner: ScannerStatus | null;
+      hosts?: HostReportStatus[];
+      tailscale?: TailscaleStatus | null;
+      trend?: FindingsDay[];
+    }>(
       "GET",
       "/security/findings",
     ),
-  acceptFinding: (id: string, accepted: boolean) =>
-    request<{ id: string; accepted: boolean }>("PUT", "/security/accept", { id, accepted }),
-  acceptFindings: (ids: string[], accepted: boolean) =>
-    request<{ ids: string[]; accepted: boolean }>("PUT", "/security/accept-many", { ids, accepted }),
+  acceptFinding: (id: string, accepted: boolean, opts: AcceptOptions = {}) =>
+    request<{ id: string; accepted: boolean }>("PUT", "/security/accept", {
+      id,
+      accepted,
+      ...(accepted ? { reason: opts.reason || null, days: opts.days ?? null } : {}),
+    }),
+  acceptFindings: (ids: string[], accepted: boolean, opts: AcceptOptions = {}) =>
+    request<{ ids: string[]; accepted: boolean }>("PUT", "/security/accept-many", {
+      ids,
+      accepted,
+      ...(accepted ? { reason: opts.reason || null, days: opts.days ?? null } : {}),
+    }),
   uploadBackground: async (file: Blob) => {
     const res = await fetch("/api/v1/background", {
       method: "PUT",

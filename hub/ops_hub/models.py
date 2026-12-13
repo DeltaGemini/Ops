@@ -393,11 +393,17 @@ class ApplyBody(KeysBody):
 class AcceptBody(Strict):
     id: Annotated[str, StringConstraints(min_length=1, max_length=700)]
     accepted: bool = True
+    # Why it's accepted, shown with the finding.
+    reason: Annotated[str, StringConstraints(max_length=300)] | None = None
+    # Accept for this many days; the finding is open again afterwards.
+    days: int | None = Field(default=None, ge=1, le=3660)
 
 
 class AcceptManyBody(Strict):
     ids: Annotated[list[Annotated[str, StringConstraints(min_length=1, max_length=700)]], Field(min_length=1, max_length=2000)]
     accepted: bool = True
+    reason: Annotated[str, StringConstraints(max_length=300)] | None = None
+    days: int | None = Field(default=None, ge=1, le=3660)
 
 
 class ConfirmBody(Strict):
