@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 
+import anyio.from_thread
 import pytest
 from fastapi.testclient import TestClient
 
@@ -51,3 +53,19 @@ def admin(web: TestClient) -> TestClient:
     r = web.post("/api/v1/auth/login", json={"password": PASSWORD})
     assert r.status_code == 200, r.text
     return web
+
+
+@contextlib.contextmanager
+def steady_loop(client: TestClient):
+    """Run every request of `client` on one event loop for the duration.
+
+    Without this the test client gives each request its own short-lived
+    loop, so a background task a request starts (an update job) is
+    cancelled when that request's loop shuts down. The hub itself runs on
+    one loop."""
+    with anyio.from_thread.start_blocking_portal(**client.async_backend) as portal:
+        client.portal = portal
+        try:
+            yield client
+        finally:
+            client.portal = None
