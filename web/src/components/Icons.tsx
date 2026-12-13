@@ -42,6 +42,16 @@ export const AlertsIcon = () => (
   </Svg>
 );
 
+/** A bell with a line through it: alerts paused. */
+export const BellOffIcon = () => (
+  <Svg>
+    <path d="M6 16V11a6 6 0 0 1 9.5-4.9" />
+    <path d="M18 11v5l1.5 2H8" />
+    <path d="M10 21h4" />
+    <path d="m3 3 18 18" />
+  </Svg>
+);
+
 export const ThemeIcon = () => (
   <Svg>
     <circle cx="12" cy="12" r="8.5" />

@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { runText } from "../actions";
 import { api, ApiError } from "../api";
 import type { ActionRun, NodeView, PowerAction } from "../types";
-import { PowerIcon, RestartIcon } from "./Icons";
+import { BellOffIcon, PowerIcon, RestartIcon } from "./Icons";
 import { StateChip, type ChipAction } from "./StateChip";
 import { Modal } from "./Modal";
 
@@ -42,12 +42,20 @@ export function PowerNote({ run, onDone }: { run: ActionRun | null; onDone: () =
 /** The state chip on a node tile: online or offline and, for someone who
  * can make changes, reboot and shut down while the node is online with an
  * executor, wake while it is off and a wake action names it. */
+const SNOOZE_CHOICES: [number, string][] = [
+  [8, "for 8 hours"],
+  [24, "for a day"],
+  [24 * 7, "for a week"],
+];
+
 export function NodePower({
   node,
   title,
   summary,
   controls,
   onSent,
+  snoozedUntil = null,
+  onSnoozed,
 }: {
   node: NodeView;
   title: string;
@@ -55,9 +63,28 @@ export function NodePower({
   /** Whether the actions are offered (a writable hub, not editing). */
   controls: boolean;
   onSent: (r: ActionRun) => void;
+  /** When this node's alerts resume; null when they aren't snoozed. */
+  snoozedUntil?: number | null;
+  onSnoozed?: (until: number | null) => void;
 }) {
   const [asking, setAsking] = useState<PowerAction | null>(null);
   const [waking, setWaking] = useState(false);
+
+  async function snooze(hours: number) {
+    try {
+      onSnoozed?.((await api.snoozeNode(node.name, hours)).snoozed_until);
+    } catch (err) {
+      onSent({
+        action: null,
+        name: hours ? "Snooze alerts" : "Resume alerts",
+        at: Date.now() / 1000,
+        by: "",
+        node: null,
+        status: "failed",
+        error: err instanceof ApiError ? err.message : "Could not change the snooze.",
+      });
+    }
+  }
 
   const power = controls && Boolean(node.executor && node.online);
   const wake = controls && !node.online ? node.wake : null;
@@ -102,6 +129,28 @@ export function NodePower({
     }
   }
 
+  if (controls && onSnoozed) {
+    if (snoozedUntil) {
+      actions.push({
+        key: "unsnooze",
+        label: "Resume alerts",
+        icon: <BellOffIcon />,
+        title: `Send this node's offline and running-hot notifications again`,
+        onSelect: () => void snooze(0),
+      });
+    } else {
+      for (const [hours, text] of SNOOZE_CHOICES) {
+        actions.push({
+          key: `snooze-${hours}`,
+          label: `Snooze alerts ${text}`,
+          icon: <BellOffIcon />,
+          title: "No offline, back or running-hot notifications for this node meanwhile; outages are still recorded",
+          onSelect: () => void snooze(hours),
+        });
+      }
+    }
+  }
+
   return (
     <>
       <StateChip
@@ -110,7 +159,7 @@ export function NodePower({
         summary={summary}
         actions={actions}
         busy={waking ? "Waking" : null}
-        menuLabel={actions.length ? `${power ? "Shut down or reboot" : "Wake"} ${title}` : undefined}
+        menuLabel={actions.length ? `Actions for ${title}` : undefined}
       />
       {asking && (
         <ConfirmPower

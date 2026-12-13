@@ -368,3 +368,31 @@ def test_names_and_idle_fans(state, admin):
     assert "names" not in state.db.get_node("node-a").prefs
     assert admin.patch("/api/v1/nodes/node-a", json={"names": {"bogus": "x"}}).status_code == 422
     assert admin.patch("/api/v1/nodes/node-a", json={"names": {"disk:/": "x" * 41}}).status_code == 422
+
+
+def test_snoozed_node_is_recorded_but_not_alerted(state, admin):
+    from ops_hub.monitor import Monitor as Mon
+
+    from .test_notify_kinds import Recorder
+
+    state.notifier = Recorder()
+    state.db.add_node("node-a", KEY)
+    t0 = time.time()
+    state.db.touch_node("node-a", t0 - 300)
+    r = admin.put("/api/v1/nodes/node-a/snooze", json={"hours": 8})
+    assert r.status_code == 200 and r.json()["snoozed_until"] > t0 + 7 * 3600
+    node = admin.get("/api/v1/dashboard").json()["nodes"][0]
+    assert node["snoozed_until"] == r.json()["snoozed_until"]
+
+    monitor = Mon(state, started_at=t0 - 1000)
+    asyncio.run(monitor.tick(t0))
+    assert set(state.db.open_outages()) == {"node-a"}  # still recorded
+    assert state.notifier.sent == []
+
+    assert admin.put("/api/v1/nodes/node-a/snooze", json={"hours": 0}).json()["snoozed_until"] is None
+    state.db.touch_node("node-a", t0 + 20)
+    asyncio.run(monitor.tick(t0 + 25))
+    assert state.notifier.sent == ["node-a is back"]
+
+    assert admin.put("/api/v1/nodes/missing/snooze", json={"hours": 1}).status_code == 404
+    assert admin.put("/api/v1/nodes/node-a/snooze", json={"hours": 24 * 31}).status_code == 422

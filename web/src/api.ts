@@ -104,6 +104,8 @@ export const api = {
   updates: () => request<UpdatesResponse>("GET", "/updates"),
   releaseNotes: (key: string) => request<ReleaseNotes>("GET", `/updates/notes?key=${encodeURIComponent(key)}`),
   previewUpdates: (keys: string[]) => request<{ items: PreviewItem[] }>("POST", "/updates/preview", { keys }),
+  snoozeNode: (name: string, hours: number) =>
+    request<{ node: string; snoozed_until: number | null }>("PUT", `/nodes/${encodeURIComponent(name)}/snooze`, { hours }),
   applyUpdates: (keys: string[], stopOnFailure = false) =>
     request<UpdateJob>("POST", "/updates/apply", { keys, confirm: true, stop_on_failure: stopOnFailure }),
   rollback: (key: string) => request<UpdateJob>("POST", "/updates/rollback", { key, confirm: true }),

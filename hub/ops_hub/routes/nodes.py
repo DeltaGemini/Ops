@@ -13,6 +13,7 @@ from ..models import (
     NodePatch,
     NotificationKinds,
     PowerBody,
+    SnoozeBody,
 )
 from ..ntfy import KIND_IDS, KINDS_SETTING, kinds_view
 from ..state import HubState
@@ -161,6 +162,31 @@ async def test_alert(state: HubState = Depends(get_state)) -> dict[str, bool]:
     if not ok:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "ntfy did not accept the message. Check the hub's log.")
     return {"ok": True}
+
+
+@router.put(
+    "/nodes/{name}/snooze",
+    tags=["nodes"],
+    dependencies=[Depends(require_admin), Depends(require_writable)],
+)
+def snooze_node(name: str, body: SnoozeBody, state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """Pause the node's offline, back and running-hot notifications for a
+    while (outages are still recorded); hours 0 ends it. The standby gets
+    it with the setup copy, so it stays quiet too."""
+    import time
+
+    from ..monitor import SNOOZE_SETTING
+
+    if state.db.get_node(name) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such node")
+    now = time.time()
+    snoozed = {n: u for n, u in (state.db.get_setting(SNOOZE_SETTING) or {}).items() if u > now}
+    if body.hours > 0:
+        snoozed[name] = now + body.hours * 3600
+    else:
+        snoozed.pop(name, None)
+    state.db.set_setting(SNOOZE_SETTING, snoozed)
+    return {"node": name, "snoozed_until": snoozed.get(name)}
 
 
 @router.post(

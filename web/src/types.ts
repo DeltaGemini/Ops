@@ -413,6 +413,8 @@ export interface NodeView {
   containers: Container[];
   metrics?: Metrics | null;
   metrics_at?: number | null;
+  /** Until when its alerts are paused (missing from older hubs). */
+  snoozed_until?: number | null;
   /** Days until each filling disk is full, by mount (missing from older hubs). */
   disk_forecast?: Record<string, number>;
   temp?: { label: string; value: number; max: number; max_source: MaxSource } | null;
