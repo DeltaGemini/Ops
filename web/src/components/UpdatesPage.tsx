@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../api";
+import { useLatest, usePoll } from "../polling";
 import { ago, clock, duration } from "../format";
 import type { Dashboard, JobItem, UpdateItem, UpdateJob, UpdatesResponse } from "../types";
 import { RollbackDialog } from "./History";
@@ -39,19 +40,13 @@ export function UpdatesPage({ data }: Props) {
   const [jobs, setJobs] = useState<UpdateJob[]>([]);
   const [rollbackFor, setRollbackFor] = useState<JobItem | null>(null);
 
+  const latestJobs = useLatest();
   const loadJobs = useCallback(() => {
-    api
-      .updateJobs()
-      .then((r) => setJobs(r.jobs))
-      .catch(() => undefined);
-  }, []);
+    latestJobs(api.updateJobs(), (r) => setJobs(r.jobs));
+  }, [latestJobs]);
   useEffect(loadJobs, [loadJobs]);
   const jobRunning = jobs.some((j) => j.status === "running");
-  useEffect(() => {
-    if (!jobRunning) return;
-    const t = window.setInterval(loadJobs, POLL_MS);
-    return () => window.clearInterval(t);
-  }, [jobRunning, loadJobs]);
+  usePoll(loadJobs, POLL_MS, jobRunning);
 
   const mates = (key: string): UpdateItem[] => {
     const u = result?.items.find((i) => i.key === key);
@@ -127,21 +122,15 @@ export function UpdatesPage({ data }: Props) {
     setRollbackFor(null);
   }
 
+  const latestResult = useLatest();
   const load = useCallback(() => {
-    api
-      .updates()
-      .then(setResult)
-      .catch(() => setMessage("Could not load update results."));
-  }, []);
+    latestResult(api.updates(), setResult, () => setMessage("Could not load update results."));
+  }, [latestResult]);
 
   useEffect(load, [load, data.generated_at]);
 
   const running = result?.summary.running ?? false;
-  useEffect(() => {
-    if (!running) return;
-    const t = window.setInterval(load, POLL_MS);
-    return () => window.clearInterval(t);
-  }, [running, load]);
+  usePoll(load, POLL_MS, running);
 
   async function checkNow() {
     setMessage(null);

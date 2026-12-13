@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../api";
+import { useLatest, usePoll } from "../polling";
 import { linePath, segments, timeTicks, VIEW_H, VIEW_W } from "../chart";
 import { fanValue } from "../format";
 import { defaultDiskName, nameKey, sensorName } from "../names";
@@ -43,21 +44,22 @@ export function NodeChart({ node, writable }: Props) {
   // Compact tiles show the first three lines of the legend until asked.
   const [allLegend, setAllLegend] = useState(false);
 
+  const latest = useLatest();
   const load = useCallback(() => {
-    api
-      .nodeMetrics(node.name, window_)
-      .then((d) => {
+    latest(
+      api.nodeMetrics(node.name, window_),
+      (d) => {
         setData(d);
         setFailed(false);
-      })
-      .catch(() => setFailed(true));
-  }, [node.name, window_]);
+      },
+      () => setFailed(true),
+    );
+  }, [node.name, window_, latest]);
 
   useEffect(() => {
     load();
-    const t = window.setInterval(load, REFRESH_MS);
-    return () => window.clearInterval(t);
   }, [load]);
+  usePoll(load, REFRESH_MS);
 
   if (!data) {
     return <div className="chart chart-empty">{failed ? "History unavailable" : "Loading history…"}</div>;

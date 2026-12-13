@@ -209,7 +209,13 @@ class Replicator:
         stale = self.last_setup_at is None or self.last_ok - self.last_setup_at >= SETUP_MAX_AGE
         if theirs == mine and not stale:
             return False
-        body, _ = self._get(SETUP_PATH, {"X-Ops-Hub-Name": s.hub_name})
+        headers = {"X-Ops-Hub-Name": s.hub_name}
+        have = json.dumps(db.setting_digests(), separators=(",", ":"))
+        if len(have) <= 16384 and not stale:
+            # Only the settings that changed are sent; a full copy at least
+            # once a day.
+            headers["X-Ops-Have-Settings"] = have
+        body, _ = self._get(SETUP_PATH, headers)
         setup = _json(body)
         try:
             db.import_setup(setup)

@@ -386,7 +386,9 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   the standby connects to `OPS_PRIMARY_URL`, checks the certificate against
   `OPS_PRIMARY_FINGERPRINT` **before** sending its key, and checks in. It
   fetches the setup when the primary's setup version differs from its own,
-  and at least once a day, then applies it in one transaction. It sends
+  and at least once a day, then applies it in one transaction. With the
+  request it sends a short digest of each setting it holds
+  (`X-Ops-Have-Settings`), so the primary leaves out the unchanged ones. It sends
   nothing else to the primary and never writes to it, except while it is
   in control after a takeover: then it sends its setup and update history
   to `POST /peer/v1/takeover-copy` instead of copying the primary's, and

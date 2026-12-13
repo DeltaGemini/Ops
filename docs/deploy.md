@@ -515,7 +515,9 @@ dashboard is read-only. It never takes over by itself; see
 Every `OPS_PEER_INTERVAL` seconds (60 by default) the standby checks in
 with the primary. The check-in tells each hub the other is alive and
 carries a version of the primary's setup; the standby fetches the setup
-when that version changes, and at least once a day.
+when that version changes, and at least once a day. It says which settings
+it already holds, so only the ones that changed travel (an update check
+doesn't send the background image again); the daily copy is complete.
 
 **On the primary**, register the standby. The key is printed once:
 

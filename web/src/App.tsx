@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { staleVersion, WEB_VERSION } from "./version";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePoll } from "./polling";
 import { api, ApiError } from "./api";
 import { ActionsPage } from "./components/ActionsPage";
 import { AlertsPage } from "./components/AlertsPage";
@@ -33,7 +34,6 @@ export function App() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [themes, setThemes] = useState<Theme[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const timer = useRef<number | undefined>(undefined);
   const [view, setView] = useState<View>(viewFromHash);
   const [query, setQuery] = useState("");
   const [bgOpen, setBgOpen] = useState(false);
@@ -89,11 +89,8 @@ export function App() {
     load();
   }, [load]);
 
-  useEffect(() => {
-    if (status !== "ready" && status !== "error") return;
-    timer.current = window.setInterval(load, REFRESH_MS);
-    return () => window.clearInterval(timer.current);
-  }, [status, load]);
+  // Paused while the tab is hidden; refreshed as soon as it's shown again.
+  usePoll(load, REFRESH_MS, status === "ready" || status === "error");
 
   useEffect(() => {
     if (status === "ready") api.themes().then(setThemes).catch(() => undefined);
