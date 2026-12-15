@@ -349,7 +349,7 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   list and Check now). A token never reaches the admin pages, the setup or
   other tokens. At most 20 event streams are open at once.
 - **Stored encrypted:** service widget credentials (API keys; AdGuard Home
-  username and password), with Fernet (AES-128-CBC and HMAC-SHA256) using
+  and qBittorrent username and password), with Fernet (AES-128-CBC and HMAC-SHA256) using
   the widget secrets key above. The API never returns them, only whether a
   tile has them. Keep the key file out of database copies you store
   elsewhere; a standby hub needs the same file.
@@ -425,6 +425,14 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   - Immich: `/api/server/ping`, `/api/server/version`,
     `/api/server/statistics` (admin keys) or `/api/assets/statistics`
   - AdGuard Home: `/control/status`, `/control/stats`
+  - qBittorrent: `/api/v2/app/version`, `/api/v2/transfer/info`,
+    `/api/v2/torrents/info` (filtered to downloading, stalled and errored
+    torrents). The one exception to GET only: its API needs a session, so
+    each check first POSTs the username and password to
+    `/api/v2/auth/login` and ends with a POST to `/api/v2/auth/logout`.
+    Nothing in qBittorrent is changed. After a refused login the hub waits
+    an hour before trying the same credentials again, so it never runs
+    into qBittorrent's ban on repeated failed logins.
   - Sonarr, Radarr (`/api/v3`), Lidarr, Readarr, Prowlarr (`/api/v1`):
     `/ping`, `system/status`, `queue`, `wanted/missing` (`indexer` for
     Prowlarr), `health`

@@ -274,7 +274,7 @@ export interface UpdatesResponse {
 export interface WidgetStat {
   label: string;
   value: number | string | null;
-  kind: "count" | "live" | "warn" | "bytes" | "percent" | "ms" | "text";
+  kind: "count" | "live" | "warn" | "bytes" | "rate" | "percent" | "ms" | "text";
 }
 
 export interface WidgetView {

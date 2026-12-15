@@ -406,6 +406,8 @@ function statValue(s: WidgetStat): string {
   switch (s.kind) {
     case "bytes":
       return bytes(Number(s.value));
+    case "rate":
+      return `${bytes(Number(s.value))}/s`;
     case "percent":
       return `${s.value} %`;
     case "ms":
