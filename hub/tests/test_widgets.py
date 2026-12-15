@@ -18,9 +18,33 @@ NODE_KEY = "opsn_test-key"
 
 
 class FakeServices(BaseHTTPRequestHandler):
-    """Answers like Jellyfin, Immich, AdGuard Home and Sonarr, enough for the widgets."""
+    """Answers like Jellyfin, Immich, AdGuard Home, Sonarr and qBittorrent, enough for the widgets."""
 
     seen: list[tuple[str, dict]] = []
+    qbit_logins: list[dict] = []
+    qbit_logouts: list[str] = []
+    qbit_status = 200  # 403: the address is banned
+
+    def do_POST(self):  # noqa: N802
+        import urllib.parse
+
+        length = int(self.headers.get("Content-Length") or 0)
+        form = dict(urllib.parse.parse_qsl(self.rfile.read(length).decode()))
+        if self.path == "/qb/api/v2/auth/login":
+            FakeServices.qbit_logins.append(form)
+            if FakeServices.qbit_status != 200:
+                return self._send(FakeServices.qbit_status)
+            ok = form == {"username": "admin", "password": "CHANGE_ME"}
+            self.send_response(200)
+            if ok:
+                self.send_header("Set-Cookie", "SID=s3ss10n; HttpOnly; SameSite=Strict; path=/")
+            self.end_headers()
+            self.wfile.write(b"Ok." if ok else b"Fails.")
+            return
+        if self.path == "/qb/api/v2/auth/logout":
+            FakeServices.qbit_logouts.append(self.headers.get("Cookie", ""))
+            return self._send(200)
+        self._send(404)
 
     def _send(self, status: int, body: object = None) -> None:
         data = json.dumps(body).encode() if body is not None else b""
@@ -69,6 +93,21 @@ class FakeServices(BaseHTTPRequestHandler):
                     "health": [{"type": "warning"}],
                 }.get(sub, {}),
             )
+        if p.startswith("/qb/api/v2/"):
+            if h.get("Cookie") != "SID=s3ss10n":
+                return self._send(403)
+            sub = p.removeprefix("/qb/api/v2/")
+            if sub == "app/version":
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"v5.1.2")
+                return
+            return self._send(200, {
+                "transfer/info": {"dl_info_speed": 2_500_000, "up_info_speed": 40_000, "connection_status": "firewalled"},
+                "torrents/info?filter=downloading": [{"name": "a"}, {"name": "b"}],
+                "torrents/info?filter=stalled_downloading": [{"name": "b"}],
+                "torrents/info?filter=errored": [],
+            }.get(sub))
         if p == "/broken/":
             return self._send(500)
         if p == "/garbage/System/Info/Public":
@@ -115,6 +154,42 @@ def test_adguard(services):
     assert r.version == "v0.107.60"
     assert stats(r) == {"Queries": 1000, "Blocked": 250, "Blocked %": 25.0, "Latency": 4.2}
     assert widgets.run("adguardhome", services + "/adguard", {"username": "admin", "password": "x"}).status == "auth"
+
+
+def test_qbittorrent(services):
+    FakeServices.qbit_logins.clear()
+    FakeServices.qbit_logouts.clear()
+    base = services + "/qb"
+    r = widgets.run("qbittorrent", base, {"username": "admin", "password": "CHANGE_ME"})
+    assert r.status == "up" and r.version == "v5.1.2"
+    assert stats(r) == {"Down": 2_500_000, "Up": 40_000, "Downloading": 2, "Stalled": 1, "Connection": "firewalled"}
+    assert {s["label"]: s["kind"] for s in r.stats}["Down"] == "rate"
+    assert FakeServices.qbit_logouts == ["SID=s3ss10n"]  # logs out again
+
+
+def test_qbittorrent_wrong_password_is_not_retried(services, monkeypatch):
+    monkeypatch.setattr(widgets, "_qbit_refused", {})
+    FakeServices.qbit_logins.clear()
+    ctx = widgets.Ctx(services + "/qb", {"username": "admin", "password": "wrong"})
+    assert widgets.qbittorrent(ctx, now=1000.0).status == "auth"
+    assert widgets.qbittorrent(ctx, now=1000.0 + 600).status == "auth"
+    assert len(FakeServices.qbit_logins) == 1  # no second try within the hour: qBittorrent bans repeat failures
+    widgets.qbittorrent(ctx, now=1000.0 + widgets.QBIT_RETRY_AFTER + 1)
+    assert len(FakeServices.qbit_logins) == 2
+    # New credentials are tried straight away.
+    good = widgets.Ctx(services + "/qb", {"username": "admin", "password": "CHANGE_ME"})
+    assert widgets.qbittorrent(good, now=1000.0 + 700).status == "up"
+
+
+def test_qbittorrent_banned(services, monkeypatch):
+    monkeypatch.setattr(widgets, "_qbit_refused", {})
+    monkeypatch.setattr(FakeServices, "qbit_status", 403)
+    r = widgets.run("qbittorrent", services + "/qb", {"username": "admin", "password": "CHANGE_ME"})
+    assert r.status == "auth" and "banned" in r.error
+
+
+def test_qbittorrent_without_login_checks_reachability(services):
+    assert widgets.run("qbittorrent", services + "/broken/", {}).status == "down"
 
 
 def test_sonarr(services):

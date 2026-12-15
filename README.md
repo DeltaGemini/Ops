@@ -27,7 +27,7 @@ them back when you ask, and checks the whole setup for security problems.
   how many tiles each section shows per row, add link tiles of your own,
   pick icons from the common homelab icon sets, and filter tiles with the
   search box (press `/`). Service widgets show figures from apps such as
-  AdGuard Home.
+  AdGuard Home and qBittorrent.
 - **Updates.** Ops checks the registries every 6 hours (or when you press
   **Check now**) and lists containers with newer images, with release notes.
   Tick containers, read the exact commands in a preview, confirm, and Ops
@@ -236,7 +236,7 @@ sudo chown 10001:10001 /srv/ops-secrets/admin_password /srv/ops-secrets/widget_s
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.40
+    image: ghcr.io/OWNER/ops-hub:0.41
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -310,7 +310,7 @@ services:
       - "127.0.0.1:2375:2375"   # reachable from this machine only
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.40
+    image: ghcr.io/OWNER/ops-agent:0.41
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
@@ -482,7 +482,7 @@ run the same image as a standby:
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.40
+    image: ghcr.io/OWNER/ops-hub:0.41
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -539,7 +539,7 @@ services:
       - ops-scanner:/scanner
 
   ops-worker:
-    image: ghcr.io/OWNER/ops-worker:0.40
+    image: ghcr.io/OWNER/ops-worker:0.41
     container_name: ops-worker
     restart: unless-stopped
     depends_on:

@@ -43,7 +43,7 @@ writing files by hand.
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.40
+    image: ghcr.io/OWNER/ops-hub:0.41
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -218,7 +218,7 @@ services:
       - "127.0.0.1:2375:2375"   # reachable from this host only
 
   ops-agent:
-    image: ghcr.io/OWNER/ops-agent:0.40
+    image: ghcr.io/OWNER/ops-agent:0.41
     container_name: ops-agent
     restart: unless-stopped
     network_mode: host
@@ -474,11 +474,21 @@ either on, what is already waiting isn't announced again: only what turns up
 after that.
 
 **Service widgets.** Every discovered service gets a reachability check.
-For Jellyfin, Immich, AdGuard Home, Sonarr, Radarr, Lidarr, Readarr and
-Prowlarr, open **Edit**, press the key button on the tile and paste
-an API key (AdGuard Home: its username and password). The hub must be able
-to reach each service at the address shown; set another one on the tile if
-not. Credentials are stored encrypted and never shown again.
+For Jellyfin, Immich, AdGuard Home, qBittorrent, Sonarr, Radarr, Lidarr,
+Readarr and Prowlarr, open **Edit**, press the key button on the tile and
+paste an API key (AdGuard Home and qBittorrent: the username and password
+of their web interface). The hub must be able to reach each service at the
+address shown; set another one on the tile if not. Credentials are stored
+encrypted and never shown again.
+
+qBittorrent shows download and upload speed, torrents downloading, and
+stalled or errored torrents and a firewalled connection when there are
+any. Its API needs a session, so every minute the hub logs in, reads, and
+logs out again. qBittorrent bans an address after a few failed logins, so
+after a refused password the hub waits an hour before trying it again
+(saving a new one tries straight away). If qBittorrent's **Bypass
+authentication for clients in whitelisted IP subnets** covers the hub,
+any username and password will do.
 
 ### Since your last visit
 
@@ -587,7 +597,7 @@ way (same owner and mode).
 ```yaml
 services:
   ops-hub:
-    image: ghcr.io/OWNER/ops-hub:0.40
+    image: ghcr.io/OWNER/ops-hub:0.41
     container_name: ops-hub
     restart: unless-stopped
     environment:
@@ -1033,7 +1043,7 @@ services:
       - ops-scanner:/scanner
 
   ops-worker:
-    image: ghcr.io/OWNER/ops-worker:0.40
+    image: ghcr.io/OWNER/ops-worker:0.41
     container_name: ops-worker
     restart: unless-stopped
     depends_on:

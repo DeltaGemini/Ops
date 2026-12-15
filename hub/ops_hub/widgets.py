@@ -2,9 +2,12 @@
 """Service widgets.
 
 Every discovered service with an address gets a reachability check. Known
-services show more once their API key (or, for AdGuard Home, username and
-password) is pasted in through the UI; credentials are encrypted at rest
-and never returned by the API.
+services show more once their API key (or, for AdGuard Home and
+qBittorrent, username and password) is pasted in through the UI;
+credentials are encrypted at rest and never returned by the API.
+
+Widgets only read. qBittorrent is the one exception to "GET only": its API
+needs a session, so the hub POSTs its login form, reads, and logs out.
 
 The hub polls services in the background and the dashboard reads the
 cache, so a slow service never slows the page.
@@ -13,6 +16,7 @@ cache, so a slow service never slows the page.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import time
 import urllib.parse
@@ -67,6 +71,14 @@ class Ctx:
             urllib.parse.urljoin(self.base.rstrip("/") + "/", path.lstrip("/")),
             headers=headers,
             basic=basic,
+            insecure_tls=self.insecure_tls,
+        )
+
+    def post_form(self, path: str, fields: dict[str, str], headers: dict[str, str] | None = None) -> Response:
+        return httpget.post_form(
+            urllib.parse.urljoin(self.base.rstrip("/") + "/", path.lstrip("/")),
+            fields,
+            headers=headers,
             insecure_tls=self.insecure_tls,
         )
 
@@ -190,6 +202,72 @@ def adguard(ctx: Ctx) -> Result:
     return result
 
 
+# --- qBittorrent ------------------------------------------------------------
+
+# qBittorrent bans an address after a few failed logins (5 by default, for
+# an hour). After a refused login the hub waits this long before trying the
+# same credentials again, so a wrong password never gets it banned.
+QBIT_RETRY_AFTER = 3600.0
+_qbit_refused: dict[str, float] = {}
+
+
+def _qbit_key(base: str, user: str, password: str) -> str:
+    return hashlib.sha256(f"{base}\0{user}\0{password}".encode()).hexdigest()
+
+
+def _count(resp: Response) -> int | None:
+    body = resp.json() if resp.ok else None
+    return len(body) if isinstance(body, list) else None
+
+
+def qbittorrent(ctx: Ctx, now: float | None = None) -> Result:
+    user, password = ctx.creds.get("username"), ctx.creds.get("password")
+    if not (user and password):
+        return reachability(ctx)
+    now = time.time() if now is None else now
+    key = _qbit_key(ctx.base, user, password)
+    refused = _qbit_refused.get(key)
+    if refused is not None and now - refused < QBIT_RETRY_AFTER:
+        return Result("auth", error="qBittorrent refused the username or password. Ops tries again within an hour, "
+                                    "or when you save new ones.")
+    login = ctx.post_form("/api/v2/auth/login", {"username": user, "password": password})
+    if login.status == 0 or login.status >= 500 or login.status == 404:
+        return _down(login)
+    # A refused login is HTTP 200 with "Fails."; a banned address gets 403.
+    if login.status in (401, 403) or not login.ok or login.body.strip() != b"Ok.":
+        _qbit_refused[key] = now
+        if login.status == 403:
+            return Result("auth", error="qBittorrent has banned the hub's address after failed logins. "
+                                        "It lifts the ban by itself (after an hour by default).",
+                          elapsed_ms=login.elapsed_ms)
+        return _auth(login)
+    _qbit_refused.pop(key, None)
+    session = next((c for c in login.cookies if "=" in c), None)
+    headers = {"Cookie": session} if session else {}
+    try:
+        version = ctx.get("/api/v2/app/version", headers)
+        if version.status in (401, 403):
+            return _auth(version)
+        text = version.body.decode("utf-8", "replace").strip()[:40] if version.ok else ""
+        result = Result("up", version=text or None, elapsed_ms=login.elapsed_ms)
+        info = ctx.get("/api/v2/transfer/info", headers).json() or {}
+        result.stats += [stat("Down", info.get("dl_info_speed"), "rate"), stat("Up", info.get("up_info_speed"), "rate")]
+        result.stats.append(stat("Downloading", _count(ctx.get("/api/v2/torrents/info?filter=downloading", headers))))
+        stalled = _count(ctx.get("/api/v2/torrents/info?filter=stalled_downloading", headers))
+        if stalled:
+            result.stats.append(stat("Stalled", stalled, "warn"))
+        errored = _count(ctx.get("/api/v2/torrents/info?filter=errored", headers))
+        if errored:
+            result.stats.append(stat("Errors", errored, "warn"))
+        connection = info.get("connection_status")
+        if connection in ("firewalled", "disconnected"):
+            result.stats.append(stat("Connection", connection, "warn"))
+        return result
+    finally:
+        if session:
+            ctx.post_form("/api/v2/auth/logout", {}, headers)
+
+
 # --- the *arr apps ----------------------------------------------------------
 
 
@@ -236,6 +314,13 @@ TYPES: dict[str, WidgetType] = {
             (Field_("username", "Username", secret=False), Field_("password", "Password")),
             adguard,
             "The login you use for AdGuard Home's web interface",
+        ),
+        WidgetType(
+            "qbittorrent",
+            "qBittorrent",
+            (Field_("username", "Username", secret=False), Field_("password", "Password")),
+            qbittorrent,
+            "The login of qBittorrent's Web UI (Tools → Options → Web UI → Authentication)",
         ),
         WidgetType("sonarr", "Sonarr", API_KEY, arr("v3"), _ARR_HELP),
         WidgetType("radarr", "Radarr", API_KEY, arr("v3"), _ARR_HELP),
