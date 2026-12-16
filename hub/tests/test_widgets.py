@@ -41,7 +41,14 @@ class FakeServices(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b"Ok." if ok else b"Fails.")
             return
-        if self.path == "/qb/api/v2/auth/logout":
+        if self.path == "/qb5/api/v2/auth/login":
+            ok = form == {"username": "admin", "password": "CHANGE_ME"}
+            self.send_response(200 if ok else 401)
+            if ok:
+                self.send_header("Set-Cookie", "SID=s3ss10n; HttpOnly; SameSite=Strict; path=/")
+            self.end_headers()
+            return
+        if self.path in ("/qb/api/v2/auth/logout", "/qb5/api/v2/auth/logout"):
             FakeServices.qbit_logouts.append(self.headers.get("Cookie", ""))
             return self._send(200)
         self._send(404)
@@ -93,10 +100,12 @@ class FakeServices(BaseHTTPRequestHandler):
                     "health": [{"type": "warning"}],
                 }.get(sub, {}),
             )
-        if p.startswith("/qb/api/v2/"):
-            if h.get("Cookie") != "SID=s3ss10n":
-                return self._send(403)
-            sub = p.removeprefix("/qb/api/v2/")
+        if p.startswith(("/qb/api/v2/", "/qb5/api/v2/")):
+            modern = p.startswith("/qb5/")
+            key_ok = modern and h.get("X-API-Key") == API_KEY
+            if not key_ok and h.get("Cookie") != "SID=s3ss10n":
+                return self._send(401 if modern else 403)
+            sub = p.removeprefix("/qb5/api/v2/" if modern else "/qb/api/v2/")
             if sub == "app/version":
                 self.send_response(200)
                 self.end_headers()
@@ -179,6 +188,19 @@ def test_qbittorrent_wrong_password_is_not_retried(services, monkeypatch):
     # New credentials are tried straight away.
     good = widgets.Ctx(services + "/qb", {"username": "admin", "password": "CHANGE_ME"})
     assert widgets.qbittorrent(good, now=1000.0 + 700).status == "up"
+
+
+def test_qbittorrent_5_2_api_key_and_login(services, monkeypatch):
+    monkeypatch.setattr(widgets, "_qbit_refused", {})
+    FakeServices.qbit_logouts.clear()
+    base = services + "/qb5"
+    r = widgets.run("qbittorrent", base, {"api_key": API_KEY, "username": "old", "password": "stale"})
+    assert r.status == "up" and r.version == "v5.1.2" and stats(r)["Downloading"] == 2  # the key wins
+    assert FakeServices.qbit_logouts == []  # no session with a key
+    assert widgets.run("qbittorrent", base, {"api_key": "wrong"}).status == "auth"
+    # 5.2+ answers a good login with an empty 200 and a bad one with 401.
+    assert widgets.run("qbittorrent", base, {"username": "admin", "password": "CHANGE_ME"}).status == "up"
+    assert widgets.run("qbittorrent", base, {"username": "admin", "password": "nope"}).status == "auth"
 
 
 def test_qbittorrent_banned(services, monkeypatch):

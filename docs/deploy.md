@@ -476,17 +476,20 @@ after that.
 **Service widgets.** Every discovered service gets a reachability check.
 For Jellyfin, Immich, AdGuard Home, qBittorrent, Sonarr, Radarr, Lidarr,
 Readarr and Prowlarr, open **Edit**, press the key button on the tile and
-paste an API key (AdGuard Home and qBittorrent: the username and password
-of their web interface). The hub must be able to reach each service at the
-address shown; set another one on the tile if not. Credentials are stored
+paste an API key (AdGuard Home: the username and password of its web
+interface). The hub must be able to reach each service at the address
+shown; set another one on the tile if not. Credentials are stored
 encrypted and never shown again.
 
 qBittorrent shows download and upload speed, torrents downloading, and
 stalled or errored torrents and a firewalled connection when there are
-any. Its API needs a session, so every minute the hub logs in, reads, and
-logs out again. qBittorrent bans an address after a few failed logins, so
-after a refused password the hub waits an hour before trying it again
-(saving a new one tries straight away). If qBittorrent's **Bypass
+any. With qBittorrent 5.2 or later, use an API key: **Tools → Options →
+Web UI → API Key**, press **Generate API key** and copy it. Older versions
+have no API key: leave it empty and enter the Web UI's username and
+password. That API needs a session, so every minute the hub logs in,
+reads, and logs out again; qBittorrent bans an address after a few failed
+logins, so after a refused password the hub waits an hour before trying it
+again (saving a new one tries straight away). If qBittorrent's **Bypass
 authentication for clients in whitelisted IP subnets** covers the hub,
 any username and password will do.
 
