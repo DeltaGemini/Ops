@@ -334,7 +334,10 @@ the tiles on a frosted, translucent bar, so the tiles and background stay
 faintly visible behind them. A page left open after the hub is updated
 says so and offers **Reload**. On a computer the search box has the focus
 when the dashboard opens, so you can type a name straight away (`/` jumps
-back to it later).
+back to it later). Search also works while you edit the layout, hidden
+tiles included, so you can find one tile to change it; a search you typed
+before clicking **Edit** stays. Dragging a match moves only that tile, and
+the tiles the search leaves out stay where they were.
 
 **Problems only.** The funnel button next to **Edit** shows just the
 tiles that need attention: nodes that are offline or running hot, disks
@@ -484,7 +487,8 @@ encrypted and never shown again.
 qBittorrent shows download and upload speed, torrents downloading, and
 stalled or errored torrents and a firewalled connection when there are
 any. With qBittorrent 5.2 or later, use an API key: **Tools → Options →
-Web UI → API Key**, press **Generate API key** and copy it. Older versions
+Web UI → API Key**, press **Generate API key** and copy it (Ops 0.41.2 or later; 0.41.1
+sent the key in a header qBittorrent ignores). Older versions
 have no API key: leave it empty and enter the Web UI's username and
 password. That API needs a session, so every minute the hub logs in,
 reads, and logs out again; qBittorrent bans an address after a few failed

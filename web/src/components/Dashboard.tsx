@@ -172,20 +172,22 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
 
   const offline = data.nodes.filter((n) => !n.online);
 
-  // Search filters tiles by name. It is off while editing, so dragging always
-  // works on the full layout.
-  const searching = !editing && query.trim() !== "";
+  // Search filters tiles by name, also while editing, so one tile can be
+  // found to change it. Editing still finds hidden tiles (shown faded), and
+  // drags place tiles by their position in the full layout, so moving a match
+  // keeps the tiles the search hides where they were.
+  const searching = query.trim() !== "";
   const problems = !editing && problemsOnly;
-  const shown = (key: string) => {
+  const matching = (key: string) => {
     const item = items.get(key);
-    return (
-      !!item &&
-      !hidden.has(key) &&
-      (!searching || matchesSearch(item, layout, query)) &&
-      (!problems || needsAttention(item, data))
-    );
+    return !!item && (!searching || matchesSearch(item, layout, query));
   };
-  const visibleCount = editing ? 0 : shownGroups.reduce((n, g) => n + g.items.filter(shown).length, 0);
+  const shown = (key: string) => {
+    if (editing) return matching(key);
+    const item = items.get(key);
+    return !!item && !hidden.has(key) && matching(key) && (!problems || needsAttention(item, data));
+  };
+  const visibleCount = shownGroups.reduce((n, g) => n + g.items.filter(shown).length, 0);
 
   // The layout controls sit in the page header, next to the hub's name.
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
@@ -200,7 +202,6 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
 
   function startEditing() {
     setError(null);
-    onQuery("");
     setDraft({
       groups: groups.map(({ id, title, collapsed, columns, items }) => ({ id, title, collapsed, columns, items: [...items] })),
       hidden: [...data.layout.hidden],
@@ -457,9 +458,17 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
                 </button>
               </span>
             )}
-            {!editing && searching && !problems && (
+            {searching && !problems && (
               <span className="group-count" aria-live="polite">
                 {visibleCount} {visibleCount === 1 ? "match" : "matches"} for “{query.trim()}”
+                {editing && visibleCount > 0 && (
+                  <>
+                    {" "}
+                    <button className="link-button" onClick={() => onQuery("")}>
+                      Show all tiles
+                    </button>
+                  </>
+                )}
               </span>
             )}
             {error && (
@@ -487,7 +496,7 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
                 colour: (index % SECTION_COLOURS) + 1,
                 health: sectionHealth(g.items.filter((k) => !hidden.has(k)).map((k) => items.get(k))),
               }))
-              .filter(({ group }) => editing || group.items.some(shown))}
+              .filter(({ group }) => (editing && !searching) || group.items.some(shown))}
           />
           <div className="dash-main">
           <DndContext
@@ -508,8 +517,10 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
             )}
             <SortableContext items={shownGroups.map((g) => sectionId(g.id))} strategy={verticalListSortingStrategy}>
             {shownGroups.map((group, index) => {
-              const visible = editing ? group.items : group.items.filter(shown);
-              if (!editing && visible.length === 0) return null;
+              const visible = editing && !searching ? group.items : group.items.filter(shown);
+              // Editing keeps empty sections as drop targets, unless a search
+              // is narrowing the view.
+              if ((!editing || searching) && visible.length === 0) return null;
               // A section holding one node's own tile: its container tiles
               // needn't repeat the node's name.
               const nodeTiles = visible.map((k) => items.get(k)).filter((i) => i?.kind === "node");
