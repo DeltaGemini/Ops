@@ -428,7 +428,7 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   - qBittorrent: `/api/v2/app/version`, `/api/v2/transfer/info`,
     `/api/v2/torrents/info` (filtered to downloading, stalled and errored
     torrents). With an API key (qBittorrent 5.2 or later, sent as
-    `X-API-Key`) these are the only requests. With a username and password
+    `Authorization: Bearer`) these are the only requests. With a username and password
     instead, its API needs a session: the one exception to GET only, each
     check first POSTs them to `/api/v2/auth/login` and ends with a POST to
     `/api/v2/auth/logout`. Nothing in qBittorrent is changed. After a
