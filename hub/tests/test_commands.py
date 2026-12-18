@@ -588,3 +588,33 @@ def test_stop_on_failure_skips_the_rest(state):
     # Without the option, every container is tried.
     job = asyncio.run(run())
     assert [i["status"] for i in job["items"]] == ["failed", "failed"]
+
+
+def test_update_check_older_than_the_image_learns_from_the_pull(state):
+    """A release published after the last update check: the container runs
+    the new image but the results only know the old one. Updating it pulls
+    nothing new, and from then on it no longer counts as waiting."""
+    from ops_hub.registry import parse_ref
+    from ops_hub.updates import SETTING, container_update, image_key, record_pulled
+
+    image = "ghcr.io/example/ops-agent:latest"
+    _self_node(state, image=image)
+    _move_to(state, "ops-agent", "sha256:new")
+    key = image_key(parse_ref(image), "amd64")
+    state.db.set_setting(SETTING, {"images": {key: {"ids": {"amd64": "sha256:old"}, "error": None}}})
+
+    def status():
+        c = next(c for c in state.db.get_node("node-a").snapshot["containers"] if c["name"] == "ops-agent")
+        return container_update(c, "amd64", state.db.get_setting(SETTING))["status"]
+
+    assert status() == "update"
+    state.connections["node-a"] = FakeAgent(
+        state, {"self_update": {"image_before": "sha256:new", "image_after": "sha256:new"}})
+    job = asyncio.run(_start_self(state))
+    [item] = job["items"]
+    assert item["status"] == "unchanged" and "newest image" in item["note"]
+    assert status() == "current"
+    # Digest-pinned, unknown and erroring images are left alone.
+    assert not record_pulled(state.db, image + "@sha256:" + "a" * 64, "amd64", "sha256:x")
+    assert not record_pulled(state.db, "example/other:1", "amd64", "sha256:x")
+    assert not record_pulled(state.db, image, "amd64", "sha256:new")  # already known

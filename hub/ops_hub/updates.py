@@ -181,6 +181,40 @@ def container_update(container: dict[str, Any], arch: str, results: dict[str, An
     return out
 
 
+# Image IDs learnt from pulls, kept per image beyond what the registry said.
+MAX_PULLED = 8
+
+
+def record_pulled(db: Any, image: str, arch: str, image_id: str) -> bool:
+    """Remember that pulling `image` on a node of `arch` gave `image_id`.
+
+    The executor just pulled the tag, so that ID is what the tag points to
+    now, even when the last update check is older than the image (a release
+    published after the check). Without this the container would still
+    look out of date until the next check, and updating it again would
+    change nothing. Returns whether the results changed."""
+    ref = parse_ref(image)
+    if ref is None or ref.digest or not image_id.startswith("sha256:"):
+        return False
+    from .db import serialized
+
+    @serialized
+    def update(db: Any) -> bool:
+        results = db.get_setting(SETTING) or {}
+        entry = (results.get("images") or {}).get(image_key(ref, arch))
+        if not entry or entry.get("error") or not entry.get("ids"):
+            return False
+        known = {v for v in entry["ids"].values() if v} | set(entry.get("variants") or [])
+        if image_id in known:
+            return False
+        entry["pulled"] = ([image_id] + [v for v in entry.get("pulled") or [] if v != image_id])[:MAX_PULLED]
+        entry["variants"] = list(entry.get("variants") or []) + [image_id]
+        db.set_setting(SETTING, results)
+        return True
+
+    return update(db)
+
+
 # What counts as waiting: things Ops can update. A newer tag ("newer") or a
 # new major version needs a change in the deploy backend, so it is listed
 # separately and not counted.

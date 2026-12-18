@@ -53,7 +53,7 @@ export function itemText(item: JobItem, kind: UpdateJob["kind"]): string {
       case "done":
         return "Updated and running on the new image.";
       case "unchanged":
-        return "Already had the newest image; left as it was.";
+        return item.note ?? "Already had the newest image; left as it was.";
       case "unhealthy":
         return `Not updated: ${last?.error ?? "check the container"}.`;
     }
