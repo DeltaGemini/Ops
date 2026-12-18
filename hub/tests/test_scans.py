@@ -9,7 +9,7 @@ import pytest
 
 from ops_hub import audit, scans
 from ops_hub.config import ConfigError, Settings
-from ops_hub.models import ScanResult, WorkerPoll
+from ops_hub.models import PackageSummary, ScanResult, WorkerPoll
 
 KEY = "opsn_test-key"
 WKEY = "opsw_test-worker-key"
@@ -162,6 +162,41 @@ def test_cve_finding_severity_and_detail(state):
     assert _cve_findings(state) == []  # medium and low vulnerabilities make no finding
 
 
+def test_cve_finding_sums_up_packages(state):
+    _updates(state)
+    _node(state)
+    # An older worker sends no summary: the hub sums up what's listed.
+    state.scans.record("scanner", _result(crit=2, crit_fix=2, high=1), now=time.time())
+    [f] = _cve_findings(state)
+    assert f["packages"] == [
+        {"name": "openssl", "installed": "3.0.1", "fixed": "3.0.2", "critical": 2, "high": 0, "fixable": 2},
+        {"name": "zlib", "installed": "1.2", "fixed": "", "critical": 0, "high": 1, "fixable": 0},
+    ]
+    assert f["packages_partial"] is False
+
+    # A newer worker's summary covers more than the listed vulnerabilities.
+    r = _result(crit=1, high=2)
+    r = r.model_copy(update={"counts": r.counts.model_copy(update={"high": 300}), "packages": [
+        PackageSummary(name="chromium, chromium-common", installed="152", fixed="153.0.1, 155.0.8, 154.2",
+                       high=298, fixable=298),
+        PackageSummary(name="openssl", installed="3.0.1", fixed="3.0.2", critical=1, fixable=1),
+    ]})
+    state.scans.record("scanner", r, now=time.time())
+    [f] = _cve_findings(state)
+    assert [(p["name"], p["fixed"], p["high"]) for p in f["packages"]] == [
+        ("chromium, chromium-common", "155.0.8", 298), ("openssl", "3.0.2", 0)]
+    assert f["packages_partial"] is False
+
+
+def test_package_summary_without_a_worker_summary_says_partial():
+    scan = {"counts": {"critical": 1, "high": 40},
+            "vulns": [{"id": "CVE-1", "severity": "critical", "package": "perl-base", "installed": "5.36",
+                       "fixed": "5.36.0-7+deb12u4, 5.36.0-7+deb12u10"}]}
+    packages, partial = scans.package_summary(scan)
+    assert partial and packages[0]["fixed"] == "5.36.0-7+deb12u10"
+    assert scans.highest_version("1.2.13, 1.2.9, 1.10") == "1.10" and scans.highest_version("") == ""
+
+
 def test_cve_finding_notes_an_older_running_image(state):
     _updates(state)
     _node(state, image_id="sha256:" + "d" * 64)
@@ -288,6 +323,35 @@ def test_report_kernel_unverified_and_order(state):
     # A worker older than 0.21 doesn't say what it checked.
     state.db.set_setting(scans.SCANS_SETTING, {c: base | {"image": "proxy:latest", "os": "", "counts": {}}})
     assert "older than 0.21" in vulnreport.report(state)
+
+
+def test_report_by_container_and_by_package(state):
+    from ops_hub import vulnreport
+
+    _updates(state)
+    _node(state)
+    r = _result(crit=1, high=2)
+    r = r.model_copy(update={"packages": [
+        PackageSummary(name="openssl", installed="3.0.1", fixed="3.0.2", critical=1, fixable=1),
+        PackageSummary(name="zlib", installed="1.2", high=2),
+    ]})
+    state.scans.record("scanner", r, now=time.time())
+    text = vulnreport.report(state)
+    head = text[text.index("By container"):text.index("Image:")]
+    assert "  web on node-a: 1 critical (1 fixable), 2 high. Mostly in: openssl (1), zlib (2)" in head
+    section = text[text.index("Image:"):]
+    assert "Critical and high by package:" in section
+    assert "  openssl 3.0.1: 1 critical (1 fixable, fixed in 3.0.2)" in section
+    assert "  zlib 1.2: 2 high (no fix yet)" in section
+    assert section.index("by package") < section.index("CVE-2026-0000")
+
+    # Without the worker's summary, and fewer listed than found: says so.
+    stored = scans.scans(state.db)
+    entry = stored[MANIFEST]
+    entry.pop("packages")
+    entry["counts"]["high"] = 40
+    state.db.set_setting(scans.SCANS_SETTING, stored)
+    assert "Critical and high by package (from the 3 listed below only):" in vulnreport.report(state)
 
 
 def test_record_keeps_kernel_and_checked_and_flags_pinned(state):

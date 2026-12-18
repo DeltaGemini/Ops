@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { findingPlace, groupByRule, hostReportText, portScanText, scannerText, tailscaleText, trendText } from "./security";
+import { countsText, findingPlace, groupByPlace, groupByRule, placeName, hostReportText, portScanText, scannerText, tailscaleText, trendText } from "./security";
 import type { Finding, ScannerStatus } from "./types";
 
 const base: ScannerStatus = {
@@ -139,6 +139,63 @@ describe("groupByRule", () => {
       ["root_user", 1],
     ]);
     expect(groups[2].label).toBe("Made up rule");
+  });
+});
+
+describe("groupByPlace", () => {
+  const f = (
+    id: string,
+    node: string,
+    container: string,
+    rule: string,
+    severity: Finding["severity"],
+    extra: Partial<Finding> = {},
+  ) =>
+    ({
+      id,
+      node,
+      container,
+      rule,
+      severity,
+      accepted: false,
+      node_online: true,
+      key: container ? `container:${node}/${container}` : `node:${node}`,
+      ...extra,
+    }) as Finding;
+
+  it("groups by container and node, worst and largest first", () => {
+    const groups = groupByPlace([
+      f("1", "node-a", "web", "no_limits", "medium"),
+      f("2", "node-a", "web", "image_cves", "high"),
+      f("3", "node-b", "web", "image_cves", "high"),
+      f("4", "node-b", "web", "privileged", "high"),
+      f("5", "node-a", "", "ssh_failures", "medium"),
+      f("6", "node-a", "db", "image_cves", "critical", { accepted: true }),
+      f("7", "node-a", "db", "root_user", "low"),
+      f("8", "node-b", "cache", "root_user", "low", { accepted: true }),
+    ]);
+    expect(groups.map((g) => [placeName(g), g.node, g.open.length, g.severity])).toEqual([
+      ["web", "node-b", 2, "high"],
+      ["web", "node-a", 2, "high"],
+      ["node-a (host)", "node-a", 1, "medium"],
+      ["db", "node-a", 1, "low"],
+      ["cache", "node-b", 0, "low"],
+    ]);
+    const web = groups[1];
+    expect(web.open.map((x) => x.id)).toEqual(["2", "1"]);
+    expect(web.kinds).toEqual(["Image vulnerabilities", "No memory or CPU limit"]);
+    expect(countsText(web.counts)).toBe("1 high, 1 medium");
+    expect(groups[3].accepted.map((x) => x.id)).toEqual(["6"]);
+    expect(groups[4].key).toBe("container:node-b/cache");
+  });
+
+  it("marks a group on an offline node", () => {
+    const [g] = groupByPlace([f("1", "node-a", "web", "privileged", "high", { node_online: false })]);
+    expect(g.nodeOnline).toBe(false);
+  });
+
+  it("writes nothing for no counts", () => {
+    expect(countsText({ critical: 0, high: 0, medium: 0, low: 0 })).toBe("");
   });
 });
 

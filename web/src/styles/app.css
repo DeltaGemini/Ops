@@ -2302,6 +2302,72 @@ select {
   margin: var(--ops-space-1) 0;
 }
 
+/* Findings grouped by container: one summary line each, opening to the cards. */
+.place-list {
+  list-style: none;
+  margin: var(--ops-space-3) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--ops-space-2);
+}
+
+.place {
+  border: var(--ops-border-width) solid var(--ops-color-border);
+  border-left-width: calc(var(--ops-border-width) * 4);
+  border-radius: var(--ops-radius-md);
+  padding: 0 var(--ops-space-3);
+}
+
+.place[data-severity="critical"],
+.place[data-severity="high"] {
+  border-left-color: var(--ops-color-critical);
+}
+
+.place[data-severity="medium"] {
+  border-left-color: var(--ops-color-warning);
+}
+
+.place[data-severity="low"] {
+  border-left-color: var(--ops-color-text-muted);
+}
+
+.place[data-offline] .place-head {
+  opacity: 0.7;
+}
+
+.place-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ops-space-1) var(--ops-space-2);
+  width: 100%;
+  padding: var(--ops-space-2) 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.place-chevron {
+  width: 1ch;
+  color: var(--ops-color-text-muted);
+}
+
+.place-counts {
+  margin-left: auto;
+}
+
+.place-kinds {
+  flex-basis: 100%;
+  padding-left: calc(1ch + var(--ops-space-2));
+}
+
+.place .finding-list {
+  margin: 0 0 var(--ops-space-3);
+}
+
 .finding-head {
   display: flex;
   flex-wrap: wrap;
