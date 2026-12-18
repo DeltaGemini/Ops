@@ -11,6 +11,7 @@ from . import __version__, audit, background
 from .containerwatch import live_problems
 from .control import status as control_status
 from .discovery import container_url, image_repository, service_for
+from .diskwatch import live_disks
 from .icons import container_icon, node_icon
 from .metrics import primary_temp, temp_max
 from .monitor import snoozed_until
@@ -222,6 +223,7 @@ def build_alerts(nodes: list[dict[str, Any]], hub: dict[str, Any] | None = None)
             alerts.append(
                 {"kind": "hot", "severity": "warning", "node": n["name"], "value": t["value"], "max": t["max"]}
             )
+    alerts += live_disks(nodes)
     alerts += live_problems(nodes)
     return alerts
 

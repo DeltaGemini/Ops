@@ -79,6 +79,21 @@ type fakeBackend struct {
 	// one of them fail.
 	followers  []string
 	failFollow string
+	// health overrides the container's state and health check ("state/health").
+	health  string
+	untag   []string
+	untagFn func(string) error
+}
+
+func (f *fakeBackend) Untag(_ context.Context, ref string) error {
+	f.log("untag " + ref)
+	if f.untagFn != nil {
+		if err := f.untagFn(ref); err != nil {
+			return err
+		}
+	}
+	f.untag = append(f.untag, ref)
+	return nil
 }
 
 func (f *fakeBackend) Followers(_ context.Context, c string) ([]string, error) {
@@ -100,6 +115,10 @@ func (f *fakeBackend) Health(context.Context, string) (string, string, error) {
 	f.calls = append(f.calls, "health")
 	if f.badID != "" && f.target.ImageID == f.badID {
 		return "restarting", "", nil
+	}
+	if f.health != "" {
+		st, h, _ := strings.Cut(f.health, "/")
+		return st, h, nil
 	}
 	return "running", "healthy", nil
 }
@@ -501,10 +520,17 @@ func TestLoadConfig(t *testing.T) {
 	p := filepath.Join(dir, "c.json")
 	os.WriteFile(p, []byte(good), 0o644)
 	c, keys, err := LoadConfig(p)
-	if err != nil || c.Socket != defaultSocket || c.MaxSkew != 120 || len(keys) != 1 {
+	if err != nil || c.Socket != defaultSocket || c.MaxSkew != 120 || len(keys) != 1 || *c.RollbackKeepDays != 7 {
 		t.Fatalf("%+v %v", c, err)
 	}
+	key := base64.StdEncoding.EncodeToString(hub.pub)
+	os.WriteFile(p, []byte(`{"node":"node-a","rollback_keep_days":0,"hub_keys":{"hub-a":"`+key+`"}}`), 0o644)
+	if c, _, err := LoadConfig(p); err != nil || *c.RollbackKeepDays != 0 {
+		t.Fatalf("rollback_keep_days 0: %+v %v", c, err)
+	}
 	for _, bad := range []string{
+		`{"node":"node-a","rollback_keep_days":-1,"hub_keys":{"hub-a":"` + key + `"}}`,
+		`{"node":"node-a","rollback_keep_days":366,"hub_keys":{"hub-a":"` + key + `"}}`,
 		`{"node":"","hub_keys":{"a":"x"}}`,
 		`{"node":"node-a","hub_keys":{}}`,
 		`{"node":"node-a","hub_keys":{"a":"bm90IGEga2V5"}}`,

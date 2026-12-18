@@ -277,8 +277,14 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   see above), `docker image inspect` (image IDs), and `docker image
   tag`: before an update replaces an image, the old one is tagged
   `ops-rollback/<container>:previous` so it isn't pruned; a rollback tags it
-  back to the container's image reference and redeploys. These copies use
-  disk space until you delete them (`docker image rm ops-rollback/...`).
+  back to the container's image reference and redeploys. `docker image
+  rm ops-rollback/<container>:previous` (no `--force`, and only tags of
+  exactly that form): once an hour the executor releases rollback copies
+  older than `rollback_keep_days` (7 by default; `0` keeps them until the
+  next update) for containers that run their newer image and are running
+  and healthy. Docker deletes the image only when no container uses it and
+  it has no other name. Each release goes to the audit log as
+  `expire_rollback`; it is the executor's own action, not a hub command.
   If Docker no longer has the image a container runs (it was force-removed
   while the container kept running), nothing can be kept: the preview says
   so before you confirm, the update keeps no copy, and any older rollback
@@ -286,8 +292,8 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
 - **Files:**
   - `/etc/ops-executor/config.json` (read): node name, hub public keys,
     paths, backend, `compose_roots` (compose backend, or the compose
-    fallback) and whether container
-    control is on. No secrets.
+    fallback), whether container
+    control is on, and how many days rollback copies are kept. No secrets.
   - `/var/lib/ops-executor/state.json` (mode 0600): highest term seen,
     recent nonces, one rollback point per container (image reference and
     old image ID).

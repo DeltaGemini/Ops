@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Background checks: node and hub outages, temperature alerts and
-history upkeep.
+"""Background checks: node and hub outages, temperature, container and
+disk space alerts, and history upkeep.
 
 Every hub hears from every agent, so each records node outages as it sees
 them. Alerts come from the primary. The two hubs also watch each other: the
@@ -20,6 +20,7 @@ from typing import Any
 
 from . import audit
 from .containerwatch import ContainerWatch, Event
+from .diskwatch import DiskWatch
 from .metrics import maintain, primary_temp, temp_max
 from .replication import peer_timeout
 from .state import HubState
@@ -67,6 +68,7 @@ class Monitor:
     last_forecast: float = 0.0
     hot: set[str] = field(default_factory=set)
     containers: ContainerWatch = field(default_factory=ContainerWatch)
+    disks: DiskWatch = field(default_factory=DiskWatch)
     last_auto_update: float = 0.0
     auto_task: asyncio.Task | None = None
 
@@ -96,6 +98,7 @@ class Monitor:
         await self.check_outages(now)
         await self.check_temperatures()
         await self.check_containers(now)
+        await self.check_disks(now)
         if self.state.writable:
             if self.state.hostchecks is not None:
                 self.state.hostchecks.tick(now)
@@ -267,6 +270,17 @@ class Monitor:
             title, priority, tags = f"{where} {e.detail.split(',')[0]}", "high", ["red_circle"]
         log.warning("container alert: %s (%s)", title, e.detail)
         await self.alert(title, e.detail or "See the dashboard.", priority, tags, kind="containers", node=e.node)
+
+    async def check_disks(self, now: float) -> None:
+        """Alert when a disk is nearly full, critically full or filling up
+        fast. Offline nodes are skipped: their disk lists are old."""
+        for node in self.state.db.list_nodes():
+            if not self.state.is_online(node.name, node.last_seen, now):
+                continue
+            for e in self.disks.step(node, self.state.forecasts.get(node.name)):
+                log.warning("disk alert: %s", e.title)
+                priority = "high" if e.kind in ("critical", "fast") else "default"
+                await self.alert(e.title, e.detail, priority, ["floppy_disk"], kind="disks", node=e.node)
 
     async def check_temperatures(self) -> None:
         for node in self.state.db.list_nodes():

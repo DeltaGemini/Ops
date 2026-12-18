@@ -195,6 +195,10 @@ func (c *Compose) Tag(ctx context.Context, id, ref string) error {
 	return dockerTag(ctx, c.Run, id, ref)
 }
 
+func (c *Compose) Untag(ctx context.Context, ref string) error {
+	return dockerUntag(ctx, c.Run, ref)
+}
+
 // NewBackend builds the backend named in the config.
 func (c *Compose) Health(ctx context.Context, container string) (string, string, error) {
 	return dockerHealth(ctx, c.Run, container)
@@ -273,6 +277,7 @@ func (f *Fallback) HasImage(ctx context.Context, id string) (bool, error) {
 	return f.OMV.HasImage(ctx, id)
 }
 func (f *Fallback) Tag(ctx context.Context, id, ref string) error { return f.OMV.Tag(ctx, id, ref) }
+func (f *Fallback) Untag(ctx context.Context, ref string) error   { return f.OMV.Untag(ctx, ref) }
 func (f *Fallback) Health(ctx context.Context, container string) (string, string, error) {
 	return f.OMV.Health(ctx, container)
 }
@@ -292,6 +297,7 @@ func (None) Up(context.Context, Target) (string, error)              { return ""
 func (None) ImageID(context.Context, string) (string, error)         { return "", errNone }
 func (None) HasImage(context.Context, string) (bool, error)          { return false, errNone }
 func (None) Tag(context.Context, string, string) error               { return errNone }
+func (None) Untag(context.Context, string) error                     { return errNone }
 func (None) Control(context.Context, Target, string) (string, error) { return "", errNone }
 func (None) Health(context.Context, string) (string, string, error)  { return "", "", errNone }
 func (None) Followers(context.Context, string) ([]string, error)     { return nil, errNone }

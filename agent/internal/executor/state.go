@@ -147,6 +147,17 @@ func (s *State) ClearRollback(container string) error {
 	return s.save()
 }
 
+// Rollbacks returns a copy of every rollback point, by container.
+func (s *State) Rollbacks() map[string]RollbackPoint {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]RollbackPoint, len(s.Rollback))
+	for k, v := range s.Rollback {
+		out[k] = v
+	}
+	return out
+}
+
 func (s *State) GetRollback(container string) (RollbackPoint, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

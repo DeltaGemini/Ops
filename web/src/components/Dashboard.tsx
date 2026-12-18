@@ -206,6 +206,14 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery, toolsSlot 
               {a.node} is running hot: {Math.round(a.value ?? 0)} °C of {Math.round(a.max ?? 0)} °C.
             </div>
           ))}
+        {(data.alerts ?? [])
+          .filter((a) => a.kind === "disk_full" && a.severity === "critical")
+          .map((a) => (
+            <div key={`disk-${a.node}-${a.disk}`} className="banner" data-tone="critical" role="status">
+              {a.disk} on {a.node} is critically full ({Math.round(a.value ?? 0)} %). Containers start failing when it is
+              completely full.
+            </div>
+          ))}
 
         {headerSlot &&
           createPortal(
