@@ -5,6 +5,7 @@ import { useLatest, usePoll } from "../polling";
 import { ago, duration, inTime } from "../format";
 import type { Dashboard, JobItem, UpdateItem, UpdateJob, UpdatesResponse } from "../types";
 import { RollbackDialog } from "./History";
+import { ImageCleanup } from "./ImageCleanup";
 import { NotesDialog, PreviewDialog, RunningJobs } from "./UpdateDialogs";
 import { Section, type PolicyChange, type Selection } from "./UpdatesTable";
 
@@ -262,6 +263,7 @@ export function UpdatesPage({ data }: Props) {
           <Section title="Up to date" items={current} onNotes={setNotesFor} onPolicy={onPolicy} />
         </>
       )}
+      <ImageCleanup />
       {notesFor && <NotesDialog item={notesFor} onClose={() => setNotesFor(null)} />}
       {previewing && (
         <PreviewDialog

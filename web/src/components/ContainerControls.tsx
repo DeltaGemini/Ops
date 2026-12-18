@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Start, stop and restart a container from its tile. Each action is
 // confirmed, runs on the node's executor as a job, and shows in History.
+// The same menu offers the container's log when its node allows reading it.
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, ApiError } from "../api";
 import { CONTROL_VERBS, itemText } from "../jobs";
 import type { Container, ControlAction, NodeView, UpdateJob } from "../types";
 import type { Health } from "../layout";
-import { PlayIcon, RestartIcon, StopIcon } from "./Icons";
+import { LogIcon, PlayIcon, RestartIcon, StopIcon } from "./Icons";
+import { LogDialog } from "./LogDialog";
 import { StateChip, type ChipAction } from "./StateChip";
 import { Modal } from "./Modal";
 
@@ -120,9 +122,10 @@ export function ContainerControls({
   label: string;
 }) {
   const ctl = useContext(ControlContext);
+  const [showLog, setShowLog] = useState(false);
   const r = ctl?.running[container.key];
   const busy = r?.job.status === "running" ? CONTROL_VERBS[r.action].doing : null;
-  const actions: ChipAction[] =
+  const control: ChipAction[] =
     ctl && node.executor && node.online
       ? actionsFor(container).map((action) => {
           const Icon = ICONS[action];
@@ -137,15 +140,30 @@ export function ContainerControls({
           };
         })
       : [];
+  const actions: ChipAction[] =
+    node.logs && node.online
+      ? [...control, { key: "log", label: "Show log…", icon: <LogIcon />, onSelect: () => setShowLog(true) }]
+      : control;
   return (
-    <StateChip
-      health={health}
-      label={label}
-      summary={node.online ? container.status || undefined : undefined}
-      actions={actions}
-      busy={busy}
-      menuLabel={actions.length ? `Start, stop or restart ${title}` : undefined}
-    />
+    <>
+      <StateChip
+        health={health}
+        label={label}
+        summary={node.online ? container.status || undefined : undefined}
+        actions={actions}
+        busy={busy}
+        menuLabel={
+          control.length
+            ? `Start, stop or restart ${title}${actions.length > control.length ? ", or show its log" : ""}`
+            : actions.length
+              ? `Show the log of ${title}`
+              : undefined
+        }
+      />
+      {showLog && (
+        <LogDialog node={node.name} container={container.name} title={title} onClose={() => setShowLog(false)} />
+      )}
+    </>
   );
 }
 

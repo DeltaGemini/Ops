@@ -147,6 +147,8 @@ def build_nodes(state: HubState, now: float | None = None, with_widgets: bool = 
                 "address": address,
                 "agent_version": agent.get("agent_version") or None,
                 "executor": bool(agent.get("executor")),
+                # The agent answers log tail requests (its owner turned them on).
+                "logs": bool(agent.get("logs")),
                 "wake": wake_for(state, row.name, all_actions),
                 "host": snapshot.get("host"),
                 "icon": node_icon((snapshot.get("host") or {}).get("os")),

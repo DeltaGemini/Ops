@@ -5,10 +5,12 @@ interface Props {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  /** Room for wide content, such as log lines. */
+  wide?: boolean;
 }
 
 /** A dialog built on the native <dialog> element (focus trap and Escape for free). */
-export function Modal({ title, onClose, children }: Props) {
+export function Modal({ title, onClose, children, wide = false }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -16,7 +18,7 @@ export function Modal({ title, onClose, children }: Props) {
     return () => el?.close();
   }, []);
   return (
-    <dialog ref={ref} className="modal" aria-label={title} onClose={onClose} onCancel={onClose}>
+    <dialog ref={ref} className={wide ? "modal modal-wide" : "modal"} aria-label={title} onClose={onClose} onCancel={onClose}>
       <div className="modal-head">
         <h2>{title}</h2>
         <button className="icon-button" aria-label="Close" onClick={onClose}>

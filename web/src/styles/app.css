@@ -1694,6 +1694,60 @@ button.state-chip:focus-visible {
 
 .modal::backdrop { background: rgba(0, 0, 0, 0.55); }
 
+.modal-wide { width: min(64rem, calc(100vw - 2rem)); }
+
+/* Container log tail */
+.log-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ops-space-3);
+  margin-bottom: var(--ops-space-3);
+}
+
+.log-filter { flex: 1 1 10rem; min-width: 0; }
+
+.log-lines {
+  height: min(60vh, 36rem);
+  margin: 0 0 var(--ops-space-2);
+  padding: var(--ops-space-3);
+  overflow: auto;
+  border: var(--ops-border-width) solid var(--ops-color-border);
+  border-radius: var(--ops-radius-md);
+  background: var(--ops-color-surface-2);
+  color: var(--ops-color-text);
+  font-family: var(--ops-font-mono);
+  font-size: var(--ops-text-xs);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log-line[data-stream="stderr"] {
+  color: var(--ops-color-warning);
+  border-left: 2px solid var(--ops-color-warning);
+  padding-left: var(--ops-space-2);
+}
+
+.log-time { color: var(--ops-color-text-muted); }
+
+/* Image cleanup report */
+.image-node + .image-node {
+  margin-top: var(--ops-space-4);
+  padding-top: var(--ops-space-3);
+  border-top: var(--ops-border-width) solid var(--ops-color-border);
+}
+
+.image-node.stale { opacity: 0.6; filter: grayscale(0.7); }
+
+.image-node-title {
+  margin: 0 0 var(--ops-space-2);
+  font-size: var(--ops-text-md);
+}
+
+.image-table code,
+.image-tag { overflow-wrap: anywhere; }
+
 .modal-head {
   display: flex;
   align-items: center;
@@ -1729,6 +1783,7 @@ button.state-chip:focus-visible {
 
 .form input:not([type="checkbox"]),
 .accept-form input,
+.log-filter,
 .form select,
 select {
   padding: var(--ops-space-2);

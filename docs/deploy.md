@@ -209,6 +209,7 @@ services:
     restart: unless-stopped
     environment:
       CONTAINERS: 1   # GET /containers/*
+      IMAGES: 1       # GET /images/* (image cleanup report)
       VERSION: 1      # GET /version
       EVENTS: 0
       POST: 0         # no changes, ever
@@ -507,6 +508,19 @@ until something new happens. Each browser remembers its own last visit,
 so a phone and a desktop each see what they missed. Nothing is shown on
 a browser's first visit.
 
+### Container logs (optional)
+
+With `OPS_CONTAINER_LOGS=on` in a node's agent, container tiles on that
+node get **Show log…** in their state menu: the last 100 to 1,000 lines of
+the container's output, read from the node when you ask (every 5 seconds
+with **Follow**), with lines from the error stream marked and a filter. The
+lines go from the agent through the hub to your browser and are never
+stored or written to any log; the hub only logs who read which
+container's log. It is off by default because logs can hold passwords and
+tokens. The socket proxy needs `CONTAINERS: 1`, which agents already use.
+For a log viewer that keeps history, run one in your deploy backend and
+link it from a tile.
+
 ### Live tiles
 
 While the dashboard is open, CPU, memory, temperature and disk readings on
@@ -562,6 +576,28 @@ primary's results, copied with the setup, and never contacts registries.
   migration get a **Possibly breaking** box with those lines, and a note
   at the top of the dialog. It is only a hint: notes that don't say so
   can still change something you rely on.
+
+### Image cleanup
+
+Updates leave old images behind. Under **Image cleanup** at the bottom of
+the Updates page, Ops lists, per node, the images no container uses
+(stopped containers count as users) and how much space removing them
+would free. It reads each node's image list when you open the section or
+press **Read again**, through the agent's socket proxy (`GET` only, which
+needs `IMAGES: 1` on the proxy), and keeps the lists in memory only. A node
+that is offline shows the last list read, greyed out.
+
+- **Untagged** images are older versions an update replaced:
+  `docker image prune` on the node removes them all.
+- **Tagged** images no container uses: remove single ones with
+  `docker image rm NAME:TAG`.
+- **Rollback copies kept by Ops** (`ops-rollback/NAME:previous`) are listed
+  apart: removing one takes away the rollback of that container's last
+  update. `docker image prune -a` removes them too.
+
+Ops itself never removes an image. Sizes count layers shared with other
+images only once where Docker says how much each image shares, so the
+total is a range; it is "up to" a size when Docker doesn't say.
 
 ## 8. Standby hub (optional)
 
@@ -1372,6 +1408,7 @@ Agent:
 | `OPS_GLANCES_URL` | `http://127.0.0.1:61208` | Glances web server, or `off` |
 | `OPS_METRIC_SOURCES` | – | JSON list of custom sensor sources (section 6) |
 | `OPS_METRICS_INTERVAL` | `30` | seconds between metrics (10 to 60) |
+| `OPS_CONTAINER_LOGS` | `off` | `on` lets the dashboard show the last lines of a container's log, read when asked and never stored (section 6) |
 
 Scanner worker:
 

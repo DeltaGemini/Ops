@@ -197,3 +197,12 @@ export const ChartIcon = ({ off = false }: { off?: boolean }) => (
     {off && <path d="m3 3 18 18" />}
   </Svg>
 );
+
+export const LogIcon = () => (
+  <Svg>
+    <path d="M5 3h10l4 4v14H5Z" />
+    <path d="M9 11h6" />
+    <path d="M9 15h6" />
+    <path d="M9 7h3" />
+  </Svg>
+);

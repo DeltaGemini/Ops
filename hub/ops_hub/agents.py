@@ -20,14 +20,16 @@ from . import __version__
 from . import control, hostcheck
 from . import metrics as history
 from . import scans as scanning
-from .models import ExecResult, Heartbeat, Hello, HostReportMessage, LiveMetrics, Metrics, OutageReport, PortScanResult, ScanResult, Snapshot, WorkerPoll
+from .models import (ExecResult, Heartbeat, Hello, HostReportMessage, ImagesResult, LiveMetrics, LogsResult, Metrics,
+                     OutageReport, PortScanResult, ScanResult, Snapshot, WorkerPoll)
 from .replication import CHECKIN_PATH, COPY_PATH, MAX_SETUP, MIN_REQUEST_GAP, SETUP_PATH
 from .state import HubState
 
 log = logging.getLogger("ops.agents")
 
 AgentMessage = TypeAdapter(
-    Annotated[Union[Hello, Snapshot, Heartbeat, Metrics, LiveMetrics, OutageReport, ExecResult, HostReportMessage], Field(discriminator="type")]
+    Annotated[Union[Hello, Snapshot, Heartbeat, Metrics, LiveMetrics, OutageReport, ExecResult, HostReportMessage,
+                    ImagesResult, LogsResult], Field(discriminator="type")]
 )
 
 AGENT_BODY_LIMIT = 2 * 1024 * 1024 + 64 * 1024  # a scan result is the largest
@@ -136,6 +138,11 @@ def create_agent_app(state: HubState) -> FastAPI:
                 if isinstance(msg, ExecResult):
                     if state.commands is not None:
                         state.commands.resolve(msg.request, msg.result)
+                    continue
+                if isinstance(msg, (ImagesResult, LogsResult)):
+                    # Only answers to this node's own requests are taken.
+                    if state.reads is not None:
+                        state.reads.resolve(name, msg.request, msg.result)
                     continue
                 db = state.db
                 if isinstance(msg, Hello):

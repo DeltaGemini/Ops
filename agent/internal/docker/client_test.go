@@ -5,6 +5,7 @@ package docker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -113,5 +114,73 @@ func TestInspectNeverDecodesTheEnvironment(t *testing.T) {
 	}
 	if b, _ := json.Marshal(in); strings.Contains(string(b), "hunter2") {
 		t.Fatal("the environment was decoded")
+	}
+}
+
+func TestImagesAsksForSharedSize(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/images/json" || r.URL.Query().Get("shared-size") != "1" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+		}
+		w.Write([]byte(`[{"Id":"sha256:aaa","RepoTags":["nginx:1.27"],"Created":1700000000,"Size":1000,"SharedSize":400,"Labels":{"secret":"x"}}]`))
+	}))
+	defer srv.Close()
+	c, _ := New(srv.URL)
+	got, err := c.Images(context.Background())
+	if err != nil || len(got) != 1 || got[0].SharedSize != 400 || got[0].RepoTags[0] != "nginx:1.27" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
+func TestProxyRefusalIsForbidden(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "forbidden by proxy", http.StatusForbidden)
+	}))
+	defer srv.Close()
+	c, _ := New(srv.URL)
+	var forbidden ErrForbidden
+	if _, err := c.Images(context.Background()); !errors.As(err, &forbidden) || forbidden.Path != "/images/json" {
+		t.Fatalf("images: %v", err)
+	}
+	if _, _, err := c.Logs(context.Background(), "abc", 10, 1024); !errors.As(err, &forbidden) {
+		t.Fatalf("logs: %v", err)
+	}
+}
+
+func TestLogsReadsTheTailWithoutFollowing(t *testing.T) {
+	var contentType string
+	body := "\x01\x00\x00\x00\x00\x00\x00\x03hi\n"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if r.Method != http.MethodGet || r.URL.Path != "/containers/abc/logs" || q.Get("tail") != "50" ||
+			q.Get("timestamps") != "1" || q.Get("follow") != "" || q.Get("stdout") != "1" || q.Get("stderr") != "1" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+		}
+		if contentType != "" {
+			w.Header().Set("Content-Type", contentType)
+		}
+		w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	c, _ := New(srv.URL)
+	for _, tc := range []struct {
+		ct, body string
+		mux      bool
+	}{
+		{"application/vnd.docker.multiplexed-stream", body, true},
+		{"application/vnd.docker.raw-stream", body, false},
+		{"application/octet-stream", body, true},
+		{"application/octet-stream", "plain tty output\n", false},
+	} {
+		contentType, body = tc.ct, tc.body
+		got, mux, err := c.Logs(context.Background(), "abc", 50, 1<<20)
+		if err != nil || mux != tc.mux || string(got) != tc.body {
+			t.Errorf("%s: got %q, %v, %v", tc.ct, got, mux, err)
+		}
+	}
+	body = strings.Repeat("x", 100)
+	got, _, _ := c.Logs(context.Background(), "abc", 50, 10)
+	if len(got) != 10 {
+		t.Errorf("read %d bytes past the limit", len(got))
 	}
 }

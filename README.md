@@ -301,6 +301,7 @@ services:
     restart: unless-stopped
     environment:
       CONTAINERS: 1   # GET /containers/*
+      IMAGES: 1       # GET /images/* (image cleanup report)
       VERSION: 1      # GET /version
       EVENTS: 0
       POST: 0         # no changes, ever

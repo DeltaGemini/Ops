@@ -127,6 +127,11 @@ class Hello(Strict):
     address: Short = ""
     # True when the node has an executor the agent can hand commands to.
     executor: bool = False
+    # True when the agent answers image list requests (agent 0.43 and
+    # later, with Docker), and log tail requests (only when the node's
+    # owner turned them on with OPS_CONTAINER_LOGS=on).
+    images: bool = False
+    logs: bool = False
 
 
 class ExecResult(Strict):
@@ -135,6 +140,49 @@ class ExecResult(Strict):
     type: Literal["exec_result"]
     request: Annotated[str, StringConstraints(min_length=1, max_length=64)]
     result: dict[str, Any] = Field(default_factory=dict)
+
+
+class ImageEntry(Strict):
+    id: Annotated[str, StringConstraints(max_length=80)]
+    tags: list[Short] = Field(default_factory=list, max_length=20)
+    created: int = 0
+    size: int = Field(default=0, ge=0)
+    shared_size: int = -1  # -1 when the daemon didn't work it out
+
+
+class ImageList(Strict):
+    read_at: float = 0
+    images: list[ImageEntry] = Field(default_factory=list, max_length=2000)
+    error: Short = ""
+
+
+class ImagesResult(Strict):
+    """A node's image list, read when a hub asked; kept in memory only."""
+
+    type: Literal["images_result"]
+    request: Annotated[str, StringConstraints(min_length=1, max_length=64)]
+    result: ImageList = Field(default_factory=ImageList)
+
+
+class LogLine(Strict):
+    stream: Literal["stdout", "stderr", ""] = ""
+    time: Annotated[str, StringConstraints(max_length=40)] = ""
+    text: Annotated[str, StringConstraints(max_length=2100)] = ""
+
+
+class LogTail(Strict):
+    lines: list[LogLine] = Field(default_factory=list, max_length=1000)
+    truncated: bool = False
+    error: Short = ""
+
+
+class LogsResult(Strict):
+    """The tail of one container's log, passed on to whoever asked and
+    never stored."""
+
+    type: Literal["logs_result"]
+    request: Annotated[str, StringConstraints(min_length=1, max_length=64)]
+    result: LogTail = Field(default_factory=LogTail)
 
 
 class Socket(Strict):

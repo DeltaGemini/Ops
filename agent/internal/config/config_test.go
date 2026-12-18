@@ -112,3 +112,18 @@ func TestMetricsSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestContainerLogsAreOffUnlessTurnedOn(t *testing.T) {
+	base := map[string]string{"OPS_HUB_URLS": "wss://h:8443", "OPS_HUB_FINGERPRINTS": fp, "OPS_AGENT_KEY_FILE": keyFile(t)}
+	for value, want := range map[string]bool{"": false, "off": false, "on": true, " ON ": true} {
+		base["OPS_CONTAINER_LOGS"] = value
+		c, err := Load(env(base))
+		if err != nil || c.ContainerLogs != want {
+			t.Errorf("%q: got %v, %v", value, c, err)
+		}
+	}
+	base["OPS_CONTAINER_LOGS"] = "yes"
+	if _, err := Load(env(base)); err == nil || !strings.Contains(err.Error(), "OPS_CONTAINER_LOGS") {
+		t.Errorf("expected an error, got %v", err)
+	}
+}

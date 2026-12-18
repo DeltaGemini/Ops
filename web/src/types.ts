@@ -408,6 +408,8 @@ export interface NodeView {
   agent_version: string | null;
   /** The node has an executor, so containers can be changed from Ops. */
   executor?: boolean;
+  /** Its agent lets the hub read container logs (its owner turned them on). */
+  logs?: boolean;
   /** The wake action that names this node, so its tile can offer Wake. */
   wake?: NodeWake | null;
   host: HostInfo | null;
@@ -682,4 +684,57 @@ export interface TimelineEvent {
   detail: string;
   node: string | null;
   job?: string;
+}
+
+/** An image no container uses, in the image cleanup report. */
+export interface UnusedImage {
+  id: string;
+  tags: string[];
+  created: number;
+  size: number;
+  /** What removing it alone frees: its size less the layers it shares. */
+  unique_size: number;
+  shared_known: boolean;
+  /** "dangling" has no tag (left behind by an update); "unused" is tagged. */
+  kind?: "unused" | "dangling";
+  /** Rollback copies: the container Ops keeps it for. */
+  container?: string;
+}
+
+export interface NodeImages {
+  node: string;
+  online: boolean;
+  connected: boolean;
+  /** The agent can read images (0.43 and later). */
+  supported: boolean;
+  read_at: number | null;
+  error: string | null;
+  total?: number;
+  in_use?: number;
+  dangling?: number;
+  unused?: UnusedImage[];
+  rollback?: UnusedImage[];
+  reclaim_min?: number;
+  reclaim_max?: number;
+  sizes_exact?: boolean;
+}
+
+export interface ImageReport {
+  nodes: NodeImages[];
+  refreshed_at: number | null;
+}
+
+export interface LogLine {
+  /** "stdout", "stderr", or "" for a container with a terminal. */
+  stream: string;
+  time?: string;
+  text: string;
+}
+
+export interface LogTail {
+  node: string;
+  container: string;
+  lines: LogLine[];
+  truncated: boolean;
+  read_at: number;
 }
