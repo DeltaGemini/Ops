@@ -484,7 +484,8 @@ encrypted and never shown again.
 qBittorrent shows download and upload speed, torrents downloading, and
 stalled or errored torrents and a firewalled connection when there are
 any. With qBittorrent 5.2 or later, use an API key: **Tools → Options →
-Web UI → API Key**, press **Generate API key** and copy it. Older versions
+Web UI → API Key**, press **Generate API key** and copy it (Ops 0.41.2 or later; 0.41.1
+sent the key in a header qBittorrent ignores). Older versions
 have no API key: leave it empty and enter the Web UI's username and
 password. That API needs a session, so every minute the hub logs in,
 reads, and logs out again; qBittorrent bans an address after a few failed

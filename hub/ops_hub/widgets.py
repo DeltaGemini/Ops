@@ -245,12 +245,13 @@ def _qbit_read(ctx: Ctx, headers: dict[str, str], elapsed_ms: int | None) -> Res
 
 
 def qbittorrent(ctx: Ctx, now: float | None = None) -> Result:
-    """qBittorrent 5.2 and later take an API key (sent as X-API-Key, no
-    session needed). Older ones, or a username and password, use a login
+    """qBittorrent 5.2 and later take an API key (sent as
+    "Authorization: Bearer", the only form qBittorrent reads; no session
+    needed). Older ones, or a username and password, use a login
     session: POST the login form, read, POST a logout."""
     key = ctx.creds.get("api_key")
     if key:
-        return _qbit_read(ctx, {"X-API-Key": key}, None)
+        return _qbit_read(ctx, {"Authorization": f"Bearer {key}"}, None)
     user, password = ctx.creds.get("username"), ctx.creds.get("password")
     if not (user and password):
         return reachability(ctx)
