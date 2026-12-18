@@ -102,9 +102,11 @@ class FakeServices(BaseHTTPRequestHandler):
             )
         if p.startswith(("/qb/api/v2/", "/qb5/api/v2/")):
             modern = p.startswith("/qb5/")
-            key_ok = modern and h.get("X-API-Key") == API_KEY
+            # Like qBittorrent 5.3: only "Authorization: Bearer" carries a key;
+            # without a session (wrong key, or a key in any other header) 403.
+            key_ok = modern and h.get("Authorization") == f"Bearer {API_KEY}"
             if not key_ok and h.get("Cookie") != "SID=s3ss10n":
-                return self._send(401 if modern else 403)
+                return self._send(403)
             sub = p.removeprefix("/qb5/api/v2/" if modern else "/qb/api/v2/")
             if sub == "app/version":
                 self.send_response(200)
