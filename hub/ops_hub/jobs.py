@@ -28,6 +28,7 @@ from .commands import (
 )
 from .stacks import modes as stack_modes
 from .stacks import project_of, start_order, together
+from .updates import node_arch, record_pulled
 
 log = logging.getLogger("ops.jobs")
 
@@ -218,6 +219,8 @@ class Jobs:
         item["steps"].append(_step(command, result))
         self.state.db.save_job(job)
         self.bus.remember_unmanaged(node, name, result)
+        if command == "pull_image" and result.get("status") == "done":
+            self._note_pulled(node, name, result)
         if result.get("status") != "done":
             item["status"] = "refused" if result.get("status") == "refused" else "failed"
             return False
@@ -302,6 +305,20 @@ class Jobs:
             elif not ok:
                 i["note"] = f"Stack {project} was being rolled back because {names} failed, but this rollback failed."
         self.state.db.save_job(job)
+
+    def _note_pulled(self, node: str, name: str, result: dict[str, Any]) -> None:
+        """Tell the update results what the tag points to now (see
+        updates.record_pulled): the image just pulled, or, when nothing
+        new came, the one the container already runs."""
+        image_id = result.get("image_after") or result.get("image_before")
+        c = container_state(self.state, node, name) or {}
+        row = self.state.db.get_node(node)
+        if not image_id or not c.get("image") or row is None:
+            return
+        try:
+            record_pulled(self.state.db, str(c["image"]), node_arch(row.snapshot), str(image_id))
+        except Exception:  # noqa: BLE001 - never fail a job over this bookkeeping
+            log.exception("couldn't record the pulled image of %s on %s", name, node)
 
     def _image(self, item: dict[str, Any]) -> str | None:
         return (container_state(self.state, item["node"], item["container"]) or {}).get("image")
@@ -394,9 +411,12 @@ class Jobs:
         if result.get("status") != "done":
             item["status"] = "refused" if result.get("status") == "refused" else "failed"
             return
+        self._note_pulled(node, name, result)
         before, after = step.get("image_before"), step.get("image_after")
         if not after or after == before:
             item["status"] = "unchanged"
+            item["note"] = (f"{name} already runs the newest image; the last update check was older than it. "
+                            "It no longer counts as waiting.")
             return
         item["status"], item["want_image"] = "checking", after
         if this_hub:
