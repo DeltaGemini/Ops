@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { actionStatus, actionSummary, normaliseMac, runText } from "../actions";
 import { api, ApiError } from "../api";
-import { usePoll } from "../polling";
+import { useLoad, usePoll } from "../polling";
 import { ago } from "../format";
 import type { ActionKind, ActionsResponse, Dashboard, OpsAction } from "../types";
 import { DevicesPanel } from "./DevicesPanel";
@@ -34,9 +34,7 @@ export function ActionsPage({ data }: Props) {
     }
   }, []);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useLoad(load);
   usePoll(load, POLL_MS);
 
   async function run(a: OpsAction) {

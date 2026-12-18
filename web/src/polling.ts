@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useCallback, useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /** Runs requests so that only the latest one's answer is used: an older
  *  request that finishes after a newer one (a slow poll, or a filter changed
@@ -22,9 +22,18 @@ export function latestOnly(): Latest {
 }
 
 export function useLatest(): Latest {
-  const ref = useRef<Latest | null>(null);
-  ref.current ??= latestOnly();
-  return useCallback<Latest>((request, onDone, onError) => ref.current!(request, onDone, onError), []);
+  const [latest] = useState(latestOnly);
+  return latest;
+}
+
+/** Loads data from the hub when the component appears, and again whenever
+ *  `load` changes (a new useCallback because what it asks for changed).
+ *  `load` updates state from the hub's answer: this keeps the component in
+ *  step with the hub, the one thing an effect is for. */
+export function useLoad(load: () => unknown): void {
+  useEffect(() => {
+    void load();
+  }, [load]);
 }
 
 /** Calls `fn` every `ms` while `enabled`, skipping turns while the page is
@@ -32,7 +41,9 @@ export function useLatest(): Latest {
  *  as it is shown again. */
 export function usePoll(fn: () => void, ms: number, enabled = true): void {
   const latest = useRef(fn);
-  latest.current = fn;
+  useEffect(() => {
+    latest.current = fn;
+  });
   useEffect(() => {
     if (!enabled) return;
     const tick = () => {

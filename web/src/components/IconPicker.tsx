@@ -15,26 +15,34 @@ interface Props {
 }
 
 /** Search the four icon sets and pick one, or type a name. */
+const NO_ENTRIES: IconEntry[] = [];
+
 export function IconPicker({ value, onChange, label, fallback }: Props) {
   const cdn = useContext(IconCdn);
   const [query, setQuery] = useState("");
   const [set, setSet] = useState<IconSet | "all">("all");
-  const [entries, setEntries] = useState<IconEntry[]>([]);
-  const [failedSets, setFailedSets] = useState<string[]>([]);
-  const [loading, setLoading] = useState(false);
+  // The icon lists last loaded, and for which CDN and set; loading while
+  // they are for another choice than the current one.
+  const [loaded, setLoaded] = useState<{ key: string; entries: IconEntry[]; failed: string[] } | null>(null);
+  const wantedKey = `${cdn ?? ""} ${set}`;
+  const loading = !!cdn && loaded?.key !== wantedKey;
+  const entries = loaded?.entries ?? NO_ENTRIES;
+  const failedSets = loaded?.failed ?? [];
 
   useEffect(() => {
     if (!cdn) return;
     let live = true;
     const wanted = set === "all" ? ICON_SETS.map((s) => s.id) : [set];
-    setLoading(true);
+    const key = `${cdn} ${set}`;
     Promise.allSettled(wanted.map((s) => loadIndex(cdn, s))).then((results) => {
       if (!live) return;
-      setEntries(results.flatMap((r) => (r.status === "fulfilled" ? r.value : [])));
-      setFailedSets(
-        results.flatMap((r, i) => (r.status === "rejected" ? [ICON_SETS.find((s) => s.id === wanted[i])!.label] : [])),
-      );
-      setLoading(false);
+      setLoaded({
+        key,
+        entries: results.flatMap((r) => (r.status === "fulfilled" ? r.value : [])),
+        failed: results.flatMap((r, i) =>
+          r.status === "rejected" ? [ICON_SETS.find((s) => s.id === wanted[i])!.label] : [],
+        ),
+      });
     });
     return () => {
       live = false;

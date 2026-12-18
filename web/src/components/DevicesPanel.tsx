@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
+import { useLoad } from "../polling";
 import { api, ApiError } from "../api";
 import { ago } from "../format";
 import type { DeviceToken, NewDeviceToken, TokenScope } from "../types";
@@ -26,9 +27,7 @@ export function DevicesPanel({ writable }: { writable: boolean }) {
     }
   }, []);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useLoad(load);
 
   async function revoke(t: DeviceToken) {
     if (!window.confirm(`Revoke the token for ${t.name}? That device stops working with Ops at once.`)) return;

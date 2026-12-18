@@ -59,9 +59,13 @@ export function StateChip({ health, label, summary, actions = [], busy = null, m
     };
   }, [open]);
 
-  useEffect(() => {
+  // Close the menu when an action starts (state adjusted while rendering,
+  // so there is no extra render with the menu still open).
+  const [wasBusy, setWasBusy] = useState(busy);
+  if (busy !== wasBusy) {
+    setWasBusy(busy);
     if (busy) setOpen(false);
-  }, [busy]);
+  }
 
   if (busy) {
     return (

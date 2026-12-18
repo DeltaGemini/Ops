@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import {
@@ -29,7 +29,6 @@ import {
 } from "../layout";
 import type { Dashboard as DashboardData, Group, Layout, Link, Size } from "../types";
 import { IconCdn } from "./AppIcon";
-import { HEADER_TOOLS_ID } from "./Header";
 import { SecurityData, Tile, UpdatesData } from "./Tiles";
 import { WidgetDialog } from "./WidgetDialog";
 import { DashboardTools } from "./DashboardTools";
@@ -54,9 +53,11 @@ interface Props {
   /** The header's search box filters the tiles by name. */
   query: string;
   onQuery: (q: string) => void;
+  /** Where in the page header the layout buttons go. */
+  toolsSlot: HTMLElement | null;
 }
 
-export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
+export function Dashboard({ data, onSaved, onRefresh, query, onQuery, toolsSlot }: Props) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const narrow = useNarrow();
   const [details, setDetails] = usePhoneDetails();
@@ -112,8 +113,7 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
   const visibleCount = shownGroups.reduce((n, g) => n + g.items.filter(shown).length, 0);
 
   // The layout controls sit in the page header, next to the hub's name.
-  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
-  useEffect(() => setHeaderSlot(document.getElementById(HEADER_TOOLS_ID)), []);
+  const headerSlot = toolsSlot;
 
   function addWidget(key: string) {
     update((d) => {

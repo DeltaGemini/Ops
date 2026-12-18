@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /** Node tiles: health bars, disks, sensors, fans, the strip size and the chart slot. */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { ago, bytes, clock, duration } from "../format";
 import { diskName, sensorName } from "../names";
 import type { ActionRun, NodeView, Size } from "../types";
@@ -15,6 +15,11 @@ const FORECAST_SHOWN_DAYS = 60;
 function diskTitle(d: { used: number; total: number }, days: number | undefined): string {
   const base = `${bytes(d.used)} of ${bytes(d.total)}`;
   return days == null ? base : `${base}\nAt the last two weeks' rate, full in about ${Math.round(days)} days`;
+}
+
+/** How long until a time (seconds since the epoch), never below zero. */
+function timeLeft(until: number): string {
+  return duration(Math.max(0, until - Date.now() / 1000));
 }
 
 function NodeStrip({ node, title, icon }: { node: NodeView; title: string; icon?: string | null }) {
@@ -102,7 +107,11 @@ export function NodeBody({
   const clearPowerRun = useCallback(() => setPowerRun(null), []);
   // A snooze shows straight away; the next dashboard refresh confirms it.
   const [snoozeSet, setSnoozeSet] = useState<number | null | undefined>(undefined);
-  useEffect(() => setSnoozeSet(undefined), [node.snoozed_until]);
+  const [snoozeSeen, setSnoozeSeen] = useState(node.snoozed_until);
+  if (snoozeSeen !== node.snoozed_until) {
+    setSnoozeSeen(node.snoozed_until);
+    setSnoozeSet(undefined);
+  }
   const snoozedUntil = snoozeSet === undefined ? (node.snoozed_until ?? null) : snoozeSet;
   if (size === "strip") return <NodeStrip node={node} title={title} icon={icon} />;
   const running = node.containers.filter((c) => c.state === "running").length;
@@ -146,7 +155,7 @@ export function NodeBody({
         {snoozedUntil && (
           <div title={`Alerts for this node are paused until ${clock(snoozedUntil)}`}>
             <dt>Alerts</dt>
-            <dd>snoozed, {duration(Math.max(0, snoozedUntil - Date.now() / 1000))} left</dd>
+            <dd>snoozed, {timeLeft(snoozedUntil)} left</dd>
           </div>
         )}
         {host?.arch && (

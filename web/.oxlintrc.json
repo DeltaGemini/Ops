@@ -8,11 +8,11 @@
     "react-hooks/rules-of-hooks": "error",
     "react-hooks/exhaustive-deps": "error",
     "unicorn/no-useless-fallback-in-spread": "error",
-    // The React Compiler rules below flag patterns that work today but
-    // would need refactoring to satisfy; left off until that is done.
-    "react/set-state-in-effect": "off",
-    "react/purity": "off",
-    "react/refs": "off"
+    // React Compiler rules: no setState straight inside an effect, no
+    // impure calls or ref reads while rendering.
+    "react/set-state-in-effect": "error",
+    "react/purity": "error",
+    "react/refs": "error"
   },
   "ignorePatterns": ["dist/**"]
 }
