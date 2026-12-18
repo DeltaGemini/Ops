@@ -269,6 +269,13 @@ export interface ReleaseNotes {
 export interface UpdatesResponse {
   summary: UpdateSummary;
   items: UpdateItem[];
+  /** Hours (hub local time) when automatic updates may run; null for any time. */
+  auto_window?: AutoWindow | null;
+}
+
+export interface AutoWindow {
+  start: number;
+  end: number;
 }
 
 export interface WidgetStat {
@@ -357,9 +364,12 @@ export interface NodePrefs {
 export type MaxSource = "set" | "sensor" | "source" | "default" | "highest_seen";
 
 export interface Alert {
-  kind: "offline" | "hot" | "primary_unreachable" | "standby_offline";
+  kind: "offline" | "hot" | "primary_unreachable" | "standby_offline" | "container";
   severity: "critical" | "warning";
   node: string;
+  /** For "container": which container, and what is wrong with it. */
+  container?: string;
+  problem?: "unhealthy" | "restarting";
   since?: number | null;
   value?: number;
   max?: number;
@@ -476,6 +486,27 @@ export interface Dashboard {
   /** The owner's background image, if any: its version and how strongly it shows (0 to 1). */
   background?: { version: string; opacity: number } | null;
   security?: SecuritySummary;
+  /** Service checks by tile key: whether each container's web address answers (only addresses that have answered
+   * at least once). */
+  services?: Record<string, ServiceCheck>;
+}
+
+/** The hub's nightly database copies. */
+export interface BackupStatus {
+  keep: number;
+  hour: number;
+  error: string | null;
+  backups: { name: string; size: number; created_at: number }[];
+}
+
+export interface ServiceCheck {
+  ok: boolean;
+  /** HTTP status of the last check; 0 when nothing answered. */
+  status: number;
+  ms: number;
+  error: string | null;
+  checked_at: number;
+  down_since: number | null;
 }
 
 export interface Theme {
@@ -565,6 +596,9 @@ export interface HostReportStatus {
   /** "executor" (read as root) or "agent" (an agent running on the host). */
   source: string;
   problems: string[];
+  /** Drives whose SMART health was read (executor only), and those that gave none. */
+  disks?: number;
+  disks_unreadable?: string[];
 }
 
 export interface TailscaleStatus {

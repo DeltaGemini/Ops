@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { actionStatus, actionSummary, normaliseMac, runText } from "../actions";
 import { api, ApiError } from "../api";
-import { usePoll } from "../polling";
+import { useLoad, usePoll } from "../polling";
 import { ago } from "../format";
 import type { ActionKind, ActionsResponse, Dashboard, OpsAction } from "../types";
+import { BackupsPanel } from "./BackupsPanel";
 import { DevicesPanel } from "./DevicesPanel";
 import { PowerIcon, RestartIcon } from "./Icons";
 import { Modal } from "./Modal";
@@ -34,9 +35,7 @@ export function ActionsPage({ data }: Props) {
     }
   }, []);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useLoad(load);
   usePoll(load, POLL_MS);
 
   async function run(a: OpsAction) {
@@ -133,6 +132,7 @@ export function ActionsPage({ data }: Props) {
         </section>
       )}
       {res && <DevicesPanel writable={writable} />}
+      {res && <BackupsPanel />}
       {editing && (
         <ActionDialog
           action={editing === "new" ? null : editing}

@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import { clock } from "../format";
-import { usePoll } from "../polling";
+import { useLoad, usePoll } from "../polling";
 import type { LogLine, LogTail } from "../types";
 import { Modal } from "./Modal";
 
@@ -65,7 +65,7 @@ export function LogDialog({
       .finally(() => setBusy(false));
   }, [node, container, lines]);
 
-  useEffect(load, [load]);
+  useLoad(load);
   usePoll(load, FOLLOW_MS, follow && !busy);
 
   // Stay at the newest line, unless someone scrolled up to read.

@@ -2,7 +2,7 @@
 import { staleVersion, WEB_VERSION } from "./version";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SinceLastVisit } from "./components/SinceLastVisit";
-import { usePoll } from "./polling";
+import { useLoad, usePoll } from "./polling";
 import { api, ApiError } from "./api";
 import { ActionsPage } from "./components/ActionsPage";
 import { AlertsPage } from "./components/AlertsPage";
@@ -33,6 +33,8 @@ export function App() {
   const [status, setStatus] = useState<Status>("loading");
   const [hub, setHub] = useState<HubInfo | null>(null);
   const [data, setData] = useState<DashboardData | null>(null);
+  // The page header's slot for the dashboard's own buttons.
+  const [toolsSlot, setToolsSlot] = useState<HTMLElement | null>(null);
   const [themes, setThemes] = useState<Theme[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<View>(viewFromHash);
@@ -87,8 +89,8 @@ export function App() {
 
   useEffect(() => {
     api.hub().then(setHub).catch(() => undefined);
-    load();
-  }, [load]);
+  }, []);
+  useLoad(load);
 
   // Paused while the tab is hidden; refreshed as soon as it's shown again.
   usePoll(load, REFRESH_MS, status === "ready" || status === "error");
@@ -139,6 +141,7 @@ export function App() {
   return (
     <>
       <Header
+        toolsRef={setToolsSlot}
         hub={hub}
         themes={themes}
         theme={data?.theme ?? "dark"}
@@ -232,6 +235,7 @@ export function App() {
             <Dashboard
               data={shown ?? data}
               query={query}
+              toolsSlot={toolsSlot}
               onQuery={setQuery}
               onRefresh={load} onSaved={(layout: Layout) => setData((d) => (d ? { ...d, layout } : d))} />
           )}

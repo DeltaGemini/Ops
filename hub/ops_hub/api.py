@@ -12,6 +12,7 @@ from fastapi import APIRouter
 from .routes import (
     actions,
     auth,
+    backups,
     companion,
     control,
     layout,
@@ -31,7 +32,7 @@ from .routes.deps import (
 )
 
 router = APIRouter(prefix="/api/v1")
-for _area in (auth, nodes, updates, security, control, layout, actions, companion, ondemand):
+for _area in (auth, backups, nodes, updates, security, control, layout, actions, companion, ondemand):
     router.include_router(_area.router)
 
 __all__ = ["Caller", "get_caller", "get_state", "need", "require_admin", "require_writable", "router",

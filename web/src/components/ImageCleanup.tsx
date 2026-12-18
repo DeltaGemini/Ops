@@ -2,7 +2,7 @@
 // The image cleanup report on the Updates page: images no container uses,
 // per node, and the space removing them would free. Read-only: Ops never
 // removes an image.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { api, ApiError } from "../api";
 import { ago, bytes, day } from "../format";
 import { useLatest } from "../polling";
@@ -130,15 +130,17 @@ export function ImageCleanup() {
     );
   }, [latest]);
 
-  // First what the hub already has, then a fresh read from the nodes.
-  useEffect(() => {
-    if (!open) return;
-    api.images().then(
-      (r) => setReport((cur) => cur ?? r),
-      () => undefined,
-    );
-    refresh();
-  }, [open, refresh]);
+  // Opening shows what the hub already has, then a fresh read from the nodes.
+  function toggle() {
+    if (!open) {
+      api.images().then(
+        (r) => setReport((cur) => cur ?? r),
+        () => undefined,
+      );
+      refresh();
+    }
+    setOpen(!open);
+  }
 
   const unused = report?.nodes.reduce((s, n) => s + (n.unused?.length ?? 0), 0) ?? 0;
 
@@ -146,7 +148,7 @@ export function ImageCleanup() {
     <section className="group">
       <div className="group-head">
         <h2 className="group-title">
-          <button className="group-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          <button className="group-toggle" aria-expanded={open} onClick={toggle}>
             <span className="group-chevron">
               <ChevronIcon />
             </span>

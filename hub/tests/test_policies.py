@@ -234,3 +234,81 @@ def test_policies_travel_with_the_setup(state, tmp_path):
     standby.import_setup(state.db.export_setup())
     assert policies.get_policies(standby) == {VERSIONED: "auto-patch"}
     standby.close()
+
+
+def _hour(h: int) -> float:
+    return time.mktime((2026, 12, 10, h, 15, 0, 0, 0, -1))
+
+
+def test_window_holds_automatic_updates(state, monkeypatch):
+    monkeypatch.setattr(jobs, "HEALTH_POLL", 0.01)
+    _setup(state)
+    policies.set_policy(state.db, LATEST, "auto-all")
+    policies.set_window(state.db, (3, 5))
+    assert asyncio.run(policies.run_automatic(state, now=_hour(14))) is None
+    assert state.db.list_jobs() == []
+
+    async def inside():
+        job = await policies.run_automatic(state, now=_hour(4))
+        await asyncio.gather(*state.jobs.tasks)
+        return job
+
+    assert asyncio.run(inside())["automatic"]
+
+
+def test_window_past_midnight_and_validation(state):
+    policies.set_window(state.db, (23, 2))
+    assert policies.get_window(state.db) == (23, 2)
+    from ops_hub.scans import in_window
+
+    assert in_window((23, 2), _hour(0)) and in_window((23, 2), _hour(23)) and not in_window((23, 2), _hour(2))
+    for bad in ((5, 5), (24, 3), (0, 24 + 1)):
+        try:
+            policies.set_window(state.db, bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+    policies.set_window(state.db, None)
+    assert policies.get_window(state.db) is None
+
+
+def test_snoozed_nodes_wait(state):
+    _setup(state)
+    policies.set_policy(state.db, LATEST, "auto-all")
+    state.db.set_setting("snoozed_nodes", {"node-a": time.time() + 3600})
+    assert policies.candidates(state) == []
+    state.db.set_setting("snoozed_nodes", {})
+    assert [k for k, _ in policies.candidates(state)] == [LATEST]
+
+
+def test_api_window(state, admin):
+    assert admin.get("/api/v1/updates").json()["auto_window"] is None
+    r = admin.put("/api/v1/updates/window", json={"start": 3, "end": 5})
+    assert r.status_code == 200 and r.json()["auto_window"] == {"start": 3, "end": 5}
+    assert admin.get("/api/v1/updates").json()["auto_window"] == {"start": 3, "end": 5}
+    assert admin.put("/api/v1/updates/window", json={"start": 3}).status_code == 422
+    assert admin.put("/api/v1/updates/window", json={"start": 4, "end": 4}).status_code == 422
+    assert admin.put("/api/v1/updates/window", json={}).json()["auto_window"] is None
+
+
+def test_monitor_starts_automatic_updates_when_the_window_opens(state, monkeypatch):
+    from ops_hub.monitor import Monitor
+
+    started = []
+
+    async def fake(st, now=None):
+        started.append(now)
+
+    monkeypatch.setattr(policies, "run_automatic", fake)
+    policies.set_window(state.db, (3, 5))
+    m = Monitor(state)
+
+    async def go():
+        m.check_auto_update_window(_hour(14))
+        m.check_auto_update_window(_hour(4))
+        await asyncio.sleep(0)
+        m.check_auto_update_window(_hour(4) + 60)  # too soon for another look
+        await asyncio.sleep(0)
+
+    asyncio.run(go())
+    assert started == [_hour(4)]

@@ -1,22 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import {
-  closestCorners,
-  pointerWithin,
-  type CollisionDetection,
-  DndContext,
-  DragOverlay,
-  KeyboardSensor,
-  PointerSensor,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-  type DragOverEvent,
-  type DragStartEvent,
-} from "@dnd-kit/core";
-import {
-  arrayMove,
   rectSortingStrategy,
   SortableContext,
   sortableKeyboardCoordinates,
@@ -28,13 +14,11 @@ import { ControlProvider } from "./ContainerControls";
 import {
   collectItems,
   displayName,
-  findGroup,
   iconOf,
   LINKS_GROUP,
   matchesSearch,
   mergeLayout,
   needsAttention,
-  moveItem,
   newLinkKey,
   toLayout,
   UPDATES_WIDGET,
@@ -43,86 +27,26 @@ import {
   waitingUpdates,
   sectionHealth,
 } from "../layout";
-import type { Dashboard as DashboardData, Group, Layout, Link, Size } from "../types";
+import type { Dashboard as DashboardData, Group, Layout, Link, ServiceCheck, Size } from "../types";
 import { IconCdn } from "./AppIcon";
-import { ChartIcon, EditIcon, FilterIcon, PlusIcon } from "./Icons";
-import { DropMenu } from "./DropMenu";
-import { HEADER_TOOLS_ID } from "./Header";
-import { SecurityData, Tile, UpdatesData } from "./Tiles";
+import { SecurityData, ServiceData, Tile, UpdatesData } from "./Tiles";
 import { WidgetDialog } from "./WidgetDialog";
+import { DashboardTools } from "./DashboardTools";
 import { useNarrow } from "../narrow";
 import { TileEditor, SectionNav, GroupSection, SortableTile, HubBanners } from "./DashboardParts";
-import { isSection, SECTION, sectionId, sizeOf, type Draft, type Editing } from "./dashboardState";
-
-const DETAILS_KEY = "ops.phone-details";
-const PROBLEMS_KEY = "ops.problems-only";
-
-/** An on/off choice remembered per browser. */
-function useStoredFlag(key: string): [boolean, (on: boolean) => void] {
-  const [on, setOn] = useState(() => {
-    try {
-      return window.localStorage.getItem(key) === "1";
-    } catch {
-      return false;
-    }
-  });
-  return [
-    on,
-    (next: boolean) => {
-      setOn(next);
-      try {
-        window.localStorage.setItem(key, next ? "1" : "0");
-      } catch {
-        /* private mode: just for this visit */
-      }
-    },
-  ];
-}
-
-/** On a phone, container tiles show only their name, state and updates
- * unless the owner asks for details; remembered per browser. */
-function usePhoneDetails(): [boolean, (on: boolean) => void] {
-  return useStoredFlag(DETAILS_KEY);
-}
+import { sectionId, sizeOf, type Draft, type Editing } from "./dashboardState";
+import { collide, useLayoutDrag } from "./dashboardDrag";
+import { loadCollapsed, PROBLEMS_KEY, saveCollapsed, usePhoneDetails, useStoredFlag } from "./dashboardPrefs";
 
 const NEXT_SIZE: Record<Size, Size> = { s: "m", m: "l", l: "s", strip: "s" };
 
 /** Node tiles also have the compact strip: s, m, l, strip, then s again. */
 const NEXT_NODE_SIZE: Record<Size, Size> = { s: "m", m: "l", l: "strip", strip: "s" };
 
-/** A dragged section only lands on sections; a dragged tile only on tiles
- * and groups. A tile goes where the pointer is (a tile under it before the
- * group around it), so a small target such as an empty group can be hit;
- * off every target, the nearest one counts. */
-export const collide: CollisionDetection = (args) => {
-  const scoped = {
-    ...args,
-    droppableContainers: args.droppableContainers.filter((c) => isSection(c.id) === isSection(args.active.id)),
-  };
-  if (!isSection(args.active.id)) {
-    const under = pointerWithin(scoped);
-    if (under.length) {
-      const tile = under.find((c) => scoped.droppableContainers.find((d) => d.id === c.id)?.data.current?.sortable);
-      return [tile ?? under[0]];
-    }
-  }
-  return closestCorners(scoped);
-};
-
-/** Moves a section to where another one is. Returns a new array. */
-export function moveSection(groups: Group[], from: string, to: string): Group[] {
-  const a = groups.findIndex((g) => g.id === from);
-  const b = groups.findIndex((g) => g.id === to);
-  if (a < 0 || b < 0 || a === b) return groups;
-  return arrayMove(groups, a, b);
-}
-
-/** After a tile moves to another section while dragging, the next move to
- * a section waits this long, so the sections' new sizes settle first. */
-const SECTION_MOVE_PAUSE_MS = 250;
-
 /** Section colours repeat after this many sections. */
 const SECTION_COLOURS = 8;
+
+const NO_SERVICES: Record<string, ServiceCheck> = {};
 
 interface Props {
   data: DashboardData;
@@ -131,9 +55,11 @@ interface Props {
   /** The header's search box filters the tiles by name. */
   query: string;
   onQuery: (q: string) => void;
+  /** Where in the page header the layout buttons go. */
+  toolsSlot: HTMLElement | null;
 }
 
-export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
+export function Dashboard({ data, onSaved, onRefresh, query, onQuery, toolsSlot }: Props) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const narrow = useNarrow();
   const [details, setDetails] = usePhoneDetails();
@@ -145,7 +71,6 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
   const waiting = useMemo(() => waitingUpdates(data.nodes), [data.nodes]);
   const groups = useMemo(() => mergeLayout(data.layout, items), [data.layout, items]);
   const [tileEdit, setTileEdit] = useState<Editing>(null);
-  const [activeId, setActiveId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [configuring, setConfiguring] = useState<string | null>(null);
@@ -190,8 +115,7 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
   const visibleCount = shownGroups.reduce((n, g) => n + g.items.filter(shown).length, 0);
 
   // The layout controls sit in the page header, next to the hub's name.
-  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
-  useEffect(() => setHeaderSlot(document.getElementById(HEADER_TOOLS_ID)), []);
+  const headerSlot = toolsSlot;
 
   function addWidget(key: string) {
     update((d) => {
@@ -256,61 +180,14 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
     setDraft((d) => (d ? fn(d) : d));
   }
 
-  // When a tile last moved to another section during this drag.
-  const movedAt = useRef(0);
-
-  function onDragStart(e: DragStartEvent) {
-    movedAt.current = 0;
-    setActiveId(String(e.active.id));
-  }
-
-  function onDragOver({ active, over }: DragOverEvent) {
-    if (!over || !draft || isSection(active.id)) return;
-    const from = findGroup(draft.groups, String(active.id));
-    const to = findGroup(draft.groups, String(over.id));
-    if (!from || !to || from.id === to.id) return;
-    // Moving a tile to another section changes both sections' heights, which
-    // can put the pointer back over the first one; without a pause the tile
-    // would flip between them until React gives up.
-    const now = performance.now();
-    if (now - movedAt.current < SECTION_MOVE_PAUSE_MS) return;
-    movedAt.current = now;
-    const index = over.id === to.id ? to.items.length : to.items.indexOf(String(over.id));
-    update((d) => ({ ...d, groups: moveItem(d.groups, String(active.id), to.id, index) }));
-  }
-
-  function onDragEnd({ active, over }: DragEndEvent) {
-    setActiveId(null);
-    if (!over || !draft) return;
-    if (isSection(active.id)) {
-      const from = String(active.id).slice(SECTION.length);
-      const to = String(over.id).slice(SECTION.length);
-      update((d) => ({ ...d, groups: moveSection(d.groups, from, to) }));
-      return;
-    }
-    const group = findGroup(draft.groups, String(active.id));
-    if (!group) return;
-    // Dropped on another section before the drag moved it there (an empty
-    // section, or within the pause after a move): it goes to that section's end
-    // or to the tile it was dropped on.
-    const target = findGroup(draft.groups, String(over.id));
-    if (target && target.id !== group.id) {
-      const at = over.id === target.id ? target.items.length : target.items.indexOf(String(over.id));
-      update((d) => ({ ...d, groups: moveItem(d.groups, String(active.id), target.id, at) }));
-      return;
-    }
-    const index = over.id === group.id ? group.items.length - 1 : group.items.indexOf(String(over.id));
-    if (index >= 0 && group.items.indexOf(String(active.id)) !== index) {
-      update((d) => ({ ...d, groups: moveItem(d.groups, String(active.id), group.id, index) }));
-    }
-  }
-
+  const { activeId, onDragStart, onDragOver, onDragEnd, onDragCancel } = useLayoutDrag(draft, update);
   const activeItem = activeId ? items.get(activeId) : undefined;
 
   return (
     <IconCdn.Provider value={data.hub.icon_cdn ?? null}>
       <UpdatesData.Provider value={{ summary: data.updates ?? null, waiting }}>
       <SecurityData.Provider value={data.security ?? null}>
+      <ServiceData.Provider value={data.services ?? NO_SERVICES}>
       <ControlProvider enabled={data.hub.writable && data.hub.role === "primary" && !editing}>
       <main className={`page dashboard-page${editing ? " editing" : ""}${details ? " details" : ""}`}>
         <h1 className="visually-hidden" tabIndex={-1}>
@@ -332,110 +209,31 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
 
         {headerSlot &&
           createPortal(
-            editing ? (
-              <>
-                <button className="button primary" onClick={save} disabled={saving}>
-                  {saving ? "Saving…" : "Save"}
-                </button>
-                <button className="button" onClick={() => setDraft(null)} disabled={saving}>
-                  Cancel
-                </button>
-                <DropMenu
-                  title="Add to the dashboard"
-                  buttonClassName="button"
-                  label={
-                    <>
-                      <PlusIcon /> <span className="header-tool-text">Add</span>
-                    </>
-                  }
-                >
-                  {(close) => (
-                    <>
-                      <button
-                        className="menu-item"
-                        role="menuitem"
-                        onClick={() => {
-                          close();
-                          update((d) => ({
-                            ...d,
-                            groups: [...d.groups, { id: `g-${Date.now().toString(36)}`, title: "New group", items: [] }],
-                          }));
-                        }}
-                      >
-                        Group
-                      </button>
-                      <button
-                        className="menu-item"
-                        role="menuitem"
-                        onClick={() => {
-                          close();
-                          setTileEdit({ newLinkIn: LINKS_GROUP });
-                        }}
-                      >
-                        Link…
-                      </button>
-                      {!draft.groups.some((g) => g.items.includes(UPDATES_WIDGET)) && (
-                        <button
-                          className="menu-item"
-                          role="menuitem"
-                          onClick={() => {
-                            close();
-                            addWidget(UPDATES_WIDGET);
-                          }}
-                        >
-                          Updates widget
-                        </button>
-                      )}
-                      {!draft.groups.some((g) => g.items.includes(SECURITY_WIDGET)) && (
-                        <button
-                          className="menu-item"
-                          role="menuitem"
-                          onClick={() => {
-                            close();
-                            addWidget(SECURITY_WIDGET);
-                          }}
-                        >
-                          Security widget
-                        </button>
-                      )}
-                    </>
-                  )}
-                </DropMenu>
-              </>
-            ) : (
-              <>
-                <button
-                  className="button"
-                  onClick={startEditing}
-                  disabled={!data.hub.writable}
-                  title={data.hub.writable ? "Edit layout" : "Edit the layout on the primary hub"}
-                  aria-label="Edit layout"
-                >
-                  <EditIcon /> <span className="header-tool-text">Edit</span>
-                </button>
-                {hidden.size > 0 && <span className="header-tool-note">{hidden.size} hidden</span>}
-                <button
-                  className="icon-button problems-toggle"
-                  aria-pressed={problemsOnly}
-                  onClick={() => setProblemsOnly(!problemsOnly)}
-                  title={problemsOnly ? "Show every tile" : "Show only tiles that need attention"}
-                  aria-label="Problems only"
-                >
-                  <FilterIcon />
-                </button>
-                {narrow && (
-                  <button
-                    className="icon-button details-toggle"
-                    aria-pressed={details}
-                    onClick={() => setDetails(!details)}
-                    title={details ? "Hide tile details" : "Show tile details"}
-                    aria-label="Tile details"
-                  >
-                    <ChartIcon off={!details} />
-                  </button>
-                )}
-              </>
-            ),
+            <DashboardTools
+              editing={editing}
+              saving={saving}
+              onSave={save}
+              onCancel={() => setDraft(null)}
+              onAddGroup={() =>
+                update((d) => ({
+                  ...d,
+                  groups: [...d.groups, { id: `g-${Date.now().toString(36)}`, title: "New group", items: [] }],
+                }))
+              }
+              onAddLink={() => setTileEdit({ newLinkIn: LINKS_GROUP })}
+              missingWidgets={
+                draft ? [UPDATES_WIDGET, SECURITY_WIDGET].filter((w) => !draft.groups.some((g) => g.items.includes(w))) : []
+              }
+              onAddWidget={addWidget}
+              writable={data.hub.writable}
+              onEdit={startEditing}
+              hiddenCount={hidden.size}
+              problemsOnly={problemsOnly}
+              onProblemsOnly={setProblemsOnly}
+              narrow={narrow}
+              details={details}
+              onDetails={setDetails}
+            />,
             headerSlot,
           )}
 
@@ -505,7 +303,7 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
             onDragStart={onDragStart}
             onDragOver={onDragOver}
             onDragEnd={onDragEnd}
-            onDragCancel={() => setActiveId(null)}
+            onDragCancel={onDragCancel}
           >
             {searching && !problems && visibleCount === 0 && (
               <div className="empty">
@@ -661,29 +459,10 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
         )}
       </main>
       </ControlProvider>
+      </ServiceData.Provider>
       </SecurityData.Provider>
       </UpdatesData.Provider>
     </IconCdn.Provider>
   );
 }
 
-/** Which sections are collapsed is kept in this browser, so it survives
- * reloads and new sessions without needing the right to edit the layout. */
-const COLLAPSED_KEY = "ops.collapsed-sections";
-
-function loadCollapsed(): Set<string> {
-  try {
-    const raw = JSON.parse(window.localStorage.getItem(COLLAPSED_KEY) ?? "[]");
-    return new Set(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function saveCollapsed(ids: Set<string>) {
-  try {
-    window.localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...ids]));
-  } catch {
-    // Storage may be off (private browsing); collapsing still works for now.
-  }
-}

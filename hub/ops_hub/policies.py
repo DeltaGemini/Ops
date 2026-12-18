@@ -20,6 +20,10 @@ job marked automatic, so it is in the history and can be rolled back. A
 container is tried once per new image: a failed automatic update is not
 retried until the registry has another new image for it.
 
+Automatic updates can be held to a time window (hours, hub local time),
+such as 03 to 05: outside it they wait, and the hub starts them once the
+window opens. Containers on a snoozed node wait until the snooze ends.
+
 Policies are a setting, so a standby gets them with the setup copy (and
 uses them only after a takeover).
 """
@@ -28,12 +32,15 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from typing import Any
 
 from .commands import is_self_image
 from .dashboard import build_nodes
 from .db import serialized
+from .monitor import snoozed_until
 from .registry import is_version, parse_ref
+from .scans import in_window
 from .stacks import modes as stack_modes
 from .stacks import project_of, together
 from .updates import SETTING as RESULTS_SETTING
@@ -46,12 +53,37 @@ ATTEMPTS_META = "auto_update_attempts"
 POLICIES = ("manual", "auto-patch", "auto-all")
 DEFAULT = "manual"
 
+# {"start": hour, "end": hour} (hub local time; end exclusive, may wrap past
+# midnight), or absent for any time.
+WINDOW_SETTING = "auto_update_window"
+
 NO_ROLLBACK_NOTE = "Skipped: no rollback copy could be kept (Docker no longer has the image it runs)."
 
 
 def get_policies(db: Any) -> dict[str, str]:
     raw = db.get_setting(SETTING) or {}
     return {k: v for k, v in raw.items() if v in POLICIES and v != DEFAULT}
+
+
+def get_window(db: Any) -> tuple[int, int] | None:
+    raw = db.get_setting(WINDOW_SETTING)
+    if not isinstance(raw, dict):
+        return None
+    start, end = raw.get("start"), raw.get("end")
+    if not isinstance(start, int) or not isinstance(end, int) or not 0 <= start <= 23 or not 0 <= end <= 24:
+        return None
+    return None if start == end % 24 else (start, end)
+
+
+@serialized
+def set_window(db: Any, window: tuple[int, int] | None) -> None:
+    if window is None:
+        db.set_setting(WINDOW_SETTING, None)
+        return
+    start, end = window
+    if not 0 <= start <= 23 or not 0 <= end <= 24 or start == end % 24:
+        raise ValueError("the window needs a start hour from 0 to 23 and a different end hour")
+    db.set_setting(WINDOW_SETTING, {"start": start, "end": end})
 
 
 def policy_for(policies: dict[str, str], key: str) -> str:
@@ -121,6 +153,8 @@ def candidates(state: Any) -> list[tuple[str, str]]:
     snapshots = {n.name: n.snapshot for n in db.list_nodes()}
     out: list[tuple[str, str]] = []
     for n in build_nodes(state, with_widgets=False):
+        if snoozed_until(db, n["name"]):
+            continue  # someone is working on that node: wait for the snooze to end
         arch = node_arch(snapshots.get(n["name"]))
         for c in n["containers"]:
             policy = policy_for(policies, c["key"])
@@ -172,10 +206,15 @@ def _remember(db: Any, tried: dict[str, str]) -> None:
     db.set_meta(ATTEMPTS_META, json.dumps({k: v for k, v in attempts.items() if k in keep}, separators=(",", ":")))
 
 
-async def run_automatic(state: Any) -> dict[str, Any] | None:
+async def run_automatic(state: Any, now: float | None = None) -> dict[str, Any] | None:
     """Start an automatic update job for whatever the policies allow.
-    Returns the job, or None when there is nothing to do."""
+    Returns the job, or None when there is nothing to do (or it isn't the
+    time window for automatic updates)."""
     if not state.writable or state.jobs is None:
+        return None
+    window = get_window(state.db)
+    if window is not None and not in_window(window, time.time() if now is None else now):
+        log.info("automatic updates wait for their window (%02d-%02d)", *window)
         return None
     if any(j.get("status") == "running" for j in state.db.list_jobs(20)):
         log.info("an update job is running; automatic updates wait for the next check")

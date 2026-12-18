@@ -7,6 +7,7 @@ import type { Dashboard, JobItem, UpdateItem, UpdateJob, UpdatesResponse } from 
 import { RollbackDialog } from "./History";
 import { ImageCleanup } from "./ImageCleanup";
 import { NotesDialog, PreviewDialog, RunningJobs } from "./UpdateDialogs";
+import { AutoWindow } from "./AutoWindow";
 import { Section, type PolicyChange, type Selection } from "./UpdatesTable";
 
 interface Props {
@@ -195,10 +196,18 @@ export function UpdatesPage({ data }: Props) {
                   <strong>Manual</strong> (the default) only lists updates. <strong>Auto: patch</strong> updates by
                   itself when the container's tag names a version (such as 10.11) and that tag has a new image.{" "}
                   <strong>Auto: all</strong> also follows tags such as <code>latest</code>. Automatic updates run on the
-                  primary hub after each check, only when a rollback copy can be kept, and appear in the history. They
+                  primary hub after each check (or, with a time window, once it opens), only when a rollback copy can be kept and the node isn't snoozed, and appear in the history. They
                   never change a container's tag: moving to a newer tag is done in your deploy backend.
                 </p>
               </details>
+              {!standby && (
+                <AutoWindow
+                  key={`${result.auto_window?.start}-${result.auto_window?.end}`}
+                  value={result.auto_window ?? null}
+                  editable={canUpdate}
+                  onSaved={(w) => setResult((r) => (r ? { ...r, auto_window: w } : r))}
+                />
+              )}
               {canUpdate && selected.size === 0 && (
                 <p className="small">Tick containers below to update them from Ops.</p>
               )}

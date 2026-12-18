@@ -103,6 +103,12 @@ a {
   white-space: nowrap;
 }
 
+.hub-chip .hub-version {
+  margin-left: calc(var(--ops-space-1) * -1);
+  font-size: 0.85em;
+  opacity: 0.75;
+}
+
 .hub-chip strong {
   color: var(--ops-color-text);
   font-weight: 600;
@@ -1319,7 +1325,8 @@ button.state-chip:focus-visible {
 }
 
 @media (max-width: 36rem) {
-  .hub-chip .hub-name {
+  .hub-chip .hub-name,
+  .hub-chip .hub-version {
     display: none;
   }
   .header-tool-text,
@@ -2015,6 +2022,16 @@ select {
 
 .tile-update {
   flex-basis: 100%;
+}
+
+.down-badge {
+  display: inline-block;
+  padding: 0 var(--ops-space-1);
+  border-radius: var(--ops-radius-pill);
+  background: var(--ops-color-critical-bg);
+  color: var(--ops-color-critical);
+  font-size: var(--ops-text-xs);
+  font-weight: 700;
 }
 
 .updates-icon {

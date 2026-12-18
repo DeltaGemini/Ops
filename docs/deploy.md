@@ -498,6 +498,26 @@ again (saving a new one tries straight away). If qBittorrent's **Bypass
 authentication for clients in whitelisted IP subnets** covers the hub,
 any username and password will do.
 
+### Container alerts and service checks
+
+**Container alerts.** The hub watches each node's container list and sends
+a `containers` alert when a container turns unhealthy for two minutes (and
+again when it's healthy), restarts twice within ten minutes or stays stuck
+restarting, or stops with an error exit code. Exit codes 0, 130 and 143
+mean a container was asked to stop and stay quiet. Containers unhealthy or
+restarting right now are also listed under **Live** on the Alerts page.
+
+**Service checks.** Once a minute each hub sends one `GET` to the web
+address each running container's tile opens. The tile shows how long it
+took ("Web 42 ms"). An address that has answered and then fails three
+checks in a row shows **Not answering** and sends a `services` alert, and
+another once it answers. Login pages (401, 403) and missing pages (404)
+count as answering; only server errors (5xx) and no answer count as down.
+Addresses that have never answered are left alone: Ops guesses some from
+published ports, and a database port never answers HTTP. Set your own
+address on a tile if Ops guessed the wrong one, or `OPS_SERVICE_CHECKS=off`
+to stop the checks.
+
 ### Since your last visit
 
 When you come back to the dashboard after at least 15 minutes away, a card
@@ -938,6 +958,13 @@ newer tag, such as a new major version, is still done in your deploy
 backend. Only the primary runs them; a standby keeps the policies for a
 takeover. Ops's own agent and hub always stay manual.
 
+**Time window.** Under the check schedule on the Updates page, choose
+"only between" and two hours (hub local time, for example 03:00 and 05:00,
+or 23:00 and 02:00 across midnight) to keep automatic updates to a quiet
+time. Outside the window they wait; once it opens, the hub starts them
+within ten minutes. Containers on a snoozed node wait until the snooze
+ends, window or not.
+
 The same goes for updates you tick: a container whose only news is a newer
 tag (marked **New tag**, for example `11.8.10` while it uses `11.4.12`)
 can't be ticked, because updating from Ops would pull the tag it already
@@ -1221,12 +1248,12 @@ the listed lines, but their counts stay as that worker made them until the
 next nightly rescan with a 0.21 worker; update the worker from the Updates
 page.
 
-### Host checks (failed logins, updates, firewall)
+### Host checks (failed logins, updates, firewall, drive health)
 
 Every 6 hours each node sends a **host report**: failed SSH logins over the
 last 7 days and where they came from, pending package updates and which are
-security updates, whether a restart is needed, and whether a firewall
-filters incoming traffic.
+security updates, whether a restart is needed, whether a firewall
+filters incoming traffic and, from an executor, each drive's SMART health.
 
 - On nodes with an **executor** (0.7 or later), the hub in control asks it
   with the signed, read-only `host_report` command; it reads everything as
@@ -1238,6 +1265,11 @@ filters incoming traffic.
   failed logins; it reads ufw's settings files instead of the firewall
   rules. On Arch-based systems it needs `checkupdates` (pacman-contrib).
 - Agents in containers don't read host reports (`OPS_HOST_REPORT=auto`).
+- **Drive health** needs root, so only an executor reads it, with
+  `smartctl` from smartmontools (OpenMediaVault installs it; elsewhere
+  `apt install smartmontools`). Without it the report says so. Many USB
+  drive adapters don't pass SMART through; the Alerts page lists drives
+  that gave none ("no SMART from /dev/sda").
 
 | Finding | When |
 |---|---|
@@ -1249,6 +1281,9 @@ filters incoming traffic.
 | N package updates waiting | pacman: medium when the last full upgrade is over 30 days old, else low |
 | Restart needed | `/run/reboot-required` exists (medium) |
 | No host firewall | incoming traffic is accepted (low) |
+| Drive failing | SMART's own verdict is "failed", or an NVMe drive reports spare space, reliability or read-only trouble (critical) |
+| Drive errors | reallocated, pending or uncorrectable sectors, or NVMe media errors (high) |
+| SSD nearly worn out | an NVMe drive has used 90 % or more of its rated write life (medium) |
 | Part of the host report couldn't be read | says what, and how to fix it (low) |
 
 ### What each node exposes (port scans)
@@ -1367,6 +1402,25 @@ docker exec ops-hub ops-hub remove-worker scanner
 Run these on the primary. On a standby they are refused: its setup is
 copied from the primary and would be replaced at the next copy.
 
+## Backups
+
+Every night after 03:00 (`OPS_BACKUP_HOUR`, hub local time) each hub copies
+its database with SQLite's backup API to `backups/ops-YYYY-MM-DD.db` in its
+data volume, and keeps the newest seven (`OPS_BACKUP_KEEP`; `0` turns
+backups off). **Hub backups** on the Actions page lists them, makes one on
+request and downloads them. A copy holds the layout, settings, node
+registrations and history; widget credentials in it stay encrypted with
+`widget-secrets.key`, which isn't in the copy, so keep that key (or your
+`OPS_SECRET_KEY_FILE`) too.
+
+### Restoring a backup
+
+1. Stop the hub container.
+2. In its data volume, move `ops.db`, `ops.db-wal` and `ops.db-shm` aside,
+   and copy the backup in as `ops.db`.
+3. Start the hub. A standby copies the restored setup from the primary at
+   its next check-in.
+
 ## Configuration reference
 
 Hub:
@@ -1403,6 +1457,9 @@ Hub:
 | `OPS_UPDATE_INTERVAL` | `21600` | primary only: seconds between image update checks (3600 to 604800), or `0` for Check now only |
 | `OPS_SCAN_WINDOW` | `01-06` | hours (hub local time) when images are rescanned, for example `22-05`; `any` for any time. Images never scanned are scanned at once |
 | `OPS_PORT_SCAN` | `on` | hand the scanner worker a daily port scan of each node's LAN address (inside the scan window); `off` to stop |
+| `OPS_BACKUP_KEEP` | `7` | daily database copies kept in the data volume's `backups` folder (0 to 60); `0` turns backups off |
+| `OPS_BACKUP_HOUR` | `3` | hour (hub local time, 0 to 23) after which the day's copy is made |
+| `OPS_SERVICE_CHECKS` | `on` | check once a minute that each running container's web address answers (shown on its tile, alert when it stops); `off` to stop |
 | `OPS_TAILSCALE_CLIENT_ID` | – | Tailscale OAuth client ID (devices read scope), to check the tailnet's devices |
 | `OPS_TAILSCALE_CLIENT_SECRET_FILE` | – | file holding that client's secret |
 | `OPS_TAILSCALE_TAILNET` | `-` | the tailnet to check; `-` means the client's own tailnet |

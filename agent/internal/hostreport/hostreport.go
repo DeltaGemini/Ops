@@ -2,7 +2,8 @@
 
 // Package hostreport reads a node's host-level security facts: failed SSH
 // logins, pending package updates, whether a reboot is needed, and the
-// firewall's state. It only reads, with fixed commands and arguments.
+// firewall's state, and (as root) each drive's SMART health. It only reads,
+// with fixed commands and arguments.
 //
 // The executor runs it as root (signed host_report command) on nodes where
 // the agent is a container. An agent running directly on the host runs it
@@ -33,6 +34,8 @@ type Report struct {
 	Updates        *Updates  `json:"updates,omitempty"`
 	Firewall       *Firewall `json:"firewall,omitempty"`
 	RebootRequired bool      `json:"reboot_required"`
+	// Disks is each drive's SMART health (executor only: it needs root).
+	Disks []Disk `json:"disks,omitempty"`
 	// Problems lists what couldn't be read, in words.
 	Problems []string `json:"problems"`
 }
@@ -154,6 +157,13 @@ func (r *Reader) Read(ctx context.Context) Report {
 	}
 	if _, err := os.Stat(r.path("/run/reboot-required")); err == nil {
 		rep.RebootRequired = true
+	}
+	if r.AsRoot {
+		if disks, err := r.disks(ctx); err != nil {
+			rep.Problems = append(rep.Problems, "disk health: "+err.Error())
+		} else {
+			rep.Disks = disks
+		}
 	}
 	return rep
 }

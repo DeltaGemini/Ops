@@ -33,25 +33,27 @@ them back when you ask, and checks the whole setup for security problems.
   Tick containers, read the exact commands in a preview, confirm, and Ops
   pulls, recreates, health-checks and, if something fails, rolls back.
   Containers of one compose stack update together. Optional per-container
-  policies update patch releases, or everything, automatically. Every job is
+  policies update patch releases, or everything, automatically, within a
+  time window if you like. Every job is
   on the **History** page.
 - **Security audit.** Risky container settings, known vulnerabilities in
-  your images (Trivy), failed SSH logins, pending OS updates, firewall
-  gaps, ports open to the network and Tailscale key expiry, sorted by
-  severity, on the **Alerts** page ([screenshot](docs/screenshots/alerts.png)).
+  your images (Trivy), failed SSH logins, pending OS updates, failing
+  drives (SMART), firewall gaps, ports open to the network and Tailscale
+  key expiry, sorted by severity, on the **Alerts** page ([screenshot](docs/screenshots/alerts.png)).
   Accept a finding to stop it counting, with a reason and an expiry if
   you like.
 - **Control.** Start, stop and restart containers, shut down and reboot
   machines, and send Wake-on-LAN packets, from tiles or as named actions.
   All of these are off until you turn them on per machine.
-- **Alerts.** Machines going offline, running hot, failed updates and new
-  critical findings go to your own [ntfy](https://ntfy.sh) server, with
+- **Alerts.** Machines going offline, running hot, containers that crash,
+  keep restarting, turn unhealthy or stop answering on their web address, failed updates and new critical
+  findings go to your own [ntfy](https://ntfy.sh) server, with
   optional daily or weekly summaries. Snooze a machine while you work on
   it. Back at the dashboard, **Since your last visit** lists what changed,
   and **Problems only** shows just the tiles that need attention.
 - **Redundancy.** A second, read-only standby hub keeps the dashboard up
   when the first one's machine is down. It takes over only when you tell
-  it to.
+  it to. Each hub also keeps a week of nightly database backups.
 - **Companion API.** Device tokens, a compact status summary and a live
   event stream for phone apps and scripts
   ([`docs/companion-api.md`](docs/companion-api.md)).

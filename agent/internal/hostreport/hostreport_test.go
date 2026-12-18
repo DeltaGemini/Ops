@@ -75,6 +75,8 @@ func TestExecutorReportOnDebian(t *testing.T) {
 		"iptables -S INPUT":       "-P INPUT ACCEPT\n-A INPUT -s 10.0.0.0/24 -p tcp --dport 53 -j ACCEPT\n",
 		"iptables -S DOCKER-USER": "-N DOCKER-USER\n",
 		"ip6tables -S INPUT":      "-P INPUT ACCEPT\n",
+		"smartctl --scan-open":    smartScanJSON,
+		"smartctl --json --info --health --attributes --device=sat /dev/sda": smartATA,
 	}}
 	r := &Reader{Run: run, Root: root, Source: "executor", AsRoot: true, Now: func() time.Time { return now }}
 	rep := r.Read(context.Background())
@@ -186,3 +188,81 @@ func TestNoUpdatesAndMissingTools(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+const smartScanJSON = `{"devices": [
+  {"name": "/dev/sda", "type": "sat"},
+  {"name": "/dev/nvme0", "type": "nvme"},
+  {"name": "/dev/sdb; rm -rf /", "type": "sat"}
+]}`
+
+const smartATA = `{"smartctl": {"exit_status": 0}, "model_name": "Example Disk 4TB",
+  "smart_status": {"passed": true},
+  "ata_smart_attributes": {"table": [
+    {"id": 5, "raw": {"value": 8}}, {"id": 197, "raw": {"value": 0}}, {"id": 198, "raw": {"value": 0}}
+  ]},
+  "temperature": {"current": 36}, "power_on_time": {"hours": 21000}}`
+
+func TestDisks(t *testing.T) {
+	run := &fakeRun{out: map[string]string{
+		"smartctl --scan-open": smartScanJSON,
+		"smartctl --json --info --health --attributes --device=sat /dev/sda": smartATA,
+		"smartctl --json --info --health --attributes --device=nvme /dev/nvme0": `{"smartctl": {"exit_status": 4},
+		  "model_name": "Example NVMe", "smart_status": {"passed": false},
+		  "nvme_smart_health_information_log": {"critical_warning": 4, "percentage_used": 97, "media_errors": 2}}`,
+	}}
+	r := &Reader{Run: run, Root: t.TempDir(), AsRoot: true}
+	disks, err := r.disks(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(disks) != 2 {
+		t.Fatalf("want 2 disks (the odd device name skipped), got %+v", disks)
+	}
+	a, n := disks[0], disks[1]
+	if a.Model != "Example Disk 4TB" || a.Passed == nil || !*a.Passed || a.Reallocated != 8 || a.Pending != 0 ||
+		a.TempC != 36 || a.PowerOnHours != 21000 || a.MediaErrors != -1 {
+		t.Fatalf("ata %+v", a)
+	}
+	if n.Passed == nil || *n.Passed || n.PercentUsed != 97 || n.MediaErrors != 2 || n.CriticalWarning != 4 ||
+		n.Reallocated != -1 {
+		t.Fatalf("nvme %+v", n)
+	}
+	for _, c := range run.calls {
+		if strings.Contains(c, "rm -rf") {
+			t.Fatalf("ran %q", c)
+		}
+	}
+}
+
+func TestDiskBehindAUSBAdapter(t *testing.T) {
+	run := &fakeRun{out: map[string]string{
+		"smartctl --scan-open": `{"devices": [{"name": "/dev/sda", "type": "sat"}]}`,
+		"smartctl --json --info --health --attributes --device=sat /dev/sda": `{"smartctl": {"exit_status": 2,
+		  "messages": [{"string": "Read Device Identity failed: scsi error unsupported field in scsi command", "severity": "error"}]}}`,
+	}}
+	r := &Reader{Run: run, Root: t.TempDir(), AsRoot: true}
+	disks, _ := r.disks(context.Background())
+	if len(disks) != 1 || !strings.Contains(disks[0].Error, "Read Device Identity failed") || disks[0].Passed != nil {
+		t.Fatalf("%+v", disks)
+	}
+}
+
+func TestNoSmartctl(t *testing.T) {
+	run := &fakeRun{fail: map[string]error{"smartctl": exec.ErrNotFound}}
+	r := &Reader{Run: run, Root: t.TempDir(), AsRoot: true}
+	if _, err := r.disks(context.Background()); err == nil || !strings.Contains(err.Error(), "smartmontools") {
+		t.Fatalf("err %v", err)
+	}
+	// Without root nothing is tried.
+	r.AsRoot = false
+	run.calls = nil
+	rep := r.Read(context.Background())
+	for _, c := range run.calls {
+		if strings.HasPrefix(c, "smartctl") {
+			t.Fatal("smartctl run without root")
+		}
+	}
+	if rep.Disks != nil {
+		t.Fatal("disks without root")
+	}
+}
