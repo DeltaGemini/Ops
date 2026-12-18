@@ -147,6 +147,82 @@ export function groupByRule(findings: Finding[]): RuleGroup[] {
     .sort((a, b) => ORDER[a.severity] - ORDER[b.severity] || b.findings.length - a.findings.length || a.label.localeCompare(b.label));
 }
 
+export type SeverityCounts = Record<Finding["severity"], number>;
+
+/** Every finding about one container, or about one node itself. */
+export interface PlaceGroup {
+  key: string;
+  node: string;
+  /** Empty for findings about the node itself. */
+  container: string;
+  /** The worst severity among the open findings (among all when none is open). */
+  severity: Finding["severity"];
+  /** Open findings, worst first. */
+  open: Finding[];
+  accepted: Finding[];
+  /** Open findings per severity. */
+  counts: SeverityCounts;
+  /** The kinds of open finding, worst first, each once. */
+  kinds: string[];
+  nodeOnline: boolean;
+}
+
+const LEVELS: Finding["severity"][] = ["critical", "high", "medium", "low"];
+
+function worst(list: Finding[]): Finding["severity"] {
+  return list.reduce((w, f) => (ORDER[f.severity] < ORDER[w] ? f.severity : w), list[0].severity);
+}
+
+/** Findings grouped by container (or by node, for findings about a node
+ * itself): groups with open findings first, worst first, then the most
+ * critical, the most high and so on, then by name. */
+export function groupByPlace(findings: Finding[]): PlaceGroup[] {
+  const groups = new Map<string, Finding[]>();
+  for (const f of findings) {
+    const key = `${f.node}\u0000${f.container}`;
+    groups.set(key, [...(groups.get(key) ?? []), f]);
+  }
+  const bySeverity = (a: Finding, b: Finding) =>
+    ORDER[a.severity] - ORDER[b.severity] || ruleLabel(a.rule).localeCompare(ruleLabel(b.rule));
+  return [...groups.values()]
+    .map((list) => {
+      const open = list.filter((f) => !f.accepted).sort(bySeverity);
+      const counts = { critical: 0, high: 0, medium: 0, low: 0 } as SeverityCounts;
+      for (const f of open) counts[f.severity] += 1;
+      return {
+        key: list[0].key || `${list[0].node}/${list[0].container}`,
+        node: list[0].node,
+        container: list[0].container,
+        severity: worst(open.length ? open : list),
+        open,
+        accepted: list.filter((f) => f.accepted),
+        counts,
+        kinds: [...new Set(open.map((f) => ruleLabel(f.rule)))],
+        nodeOnline: list.every((f) => f.node_online !== false),
+      };
+    })
+    .sort(
+      (a, b) =>
+        Number(a.open.length === 0) - Number(b.open.length === 0) ||
+        ORDER[a.severity] - ORDER[b.severity] ||
+        LEVELS.reduce((d, level) => d || b.counts[level] - a.counts[level], 0) ||
+        placeName(a).localeCompare(placeName(b)) ||
+        a.node.localeCompare(b.node),
+    );
+}
+
+/** A group's name: the container, or "node (host)". */
+export function placeName(g: Pick<PlaceGroup, "container" | "node">): string {
+  return g.container || `${g.node} (host)`;
+}
+
+/** "1 critical, 2 high" from per-severity counts; "" when all are zero. */
+export function countsText(counts: SeverityCounts): string {
+  return LEVELS.filter((level) => counts[level])
+    .map((level) => `${counts[level]} ${level}`)
+    .join(", ");
+}
+
 /** "12 open findings; 15 a week ago." from the daily counts, or null
  * before there is a day to compare with. */
 export function trendText(days: FindingsDay[] | undefined): string | null {

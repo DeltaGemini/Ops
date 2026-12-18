@@ -198,7 +198,7 @@ func (t *Trivy) Scan(ctx context.Context, job Job) Result {
 			})
 		}
 	}
-	res.Counts, res.Fixable, res.Kernel, res.Vulns = summarise(all)
+	res.Counts, res.Fixable, res.Kernel, res.Vulns, res.Packages = summarise(all)
 	if report.Metadata.OS != nil {
 		res.OS = clip(strings.TrimSpace(report.Metadata.OS.Family+" "+report.Metadata.OS.Name), 80)
 	}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -191,6 +192,42 @@ func TestOneLinePerVulnerabilityAndKernelApart(t *testing.T) {
 	}
 	if !slices.Equal(res.Checked, []string{"os-pkgs (debian)", "lang-pkgs (pip)"}) {
 		t.Fatalf("checked %v", res.Checked)
+	}
+	want := []Package{
+		{Name: "libauth, libgss, libcrypt", Installed: "1.20.1-2", Fixed: "1.20.1-2+deb12u3", Critical: 1, Fixable: 1},
+		{Name: "libc6", Installed: "2.36", High: 1},
+	}
+	if !slices.Equal(res.Packages, want) {
+		t.Fatalf("packages %+v", res.Packages)
+	}
+}
+
+func TestPackageSummaryCoversMoreThanTheListed(t *testing.T) {
+	var all []Vuln
+	for i := range MaxListed + 50 {
+		all = append(all, Vuln{ID: fmt.Sprintf("CVE-2026-%d", i), Severity: "high", Package: "chromium",
+			Installed: "152", Fixed: fmt.Sprintf("15%d", 3+i%2)})
+	}
+	all = append(all, Vuln{ID: "CVE-2025-9", Severity: "critical", Package: "perl-base", Installed: "5.36"})
+	_, _, _, listed, packages := summarise(all)
+	if len(listed) != MaxListed {
+		t.Fatalf("listed %d", len(listed))
+	}
+	if len(packages) != 2 || packages[0].Name != "perl-base" || packages[0].Fixable != 0 {
+		t.Fatalf("packages %+v", packages)
+	}
+	if c := packages[1]; c.High != MaxListed+50 || c.Fixable != MaxListed+50 || c.Fixed != "153, 154" {
+		t.Fatalf("chromium %+v", c)
+	}
+	var many []Vuln
+	for i := range MaxPackages + 5 {
+		many = append(many, Vuln{ID: fmt.Sprintf("CVE-%d", i), Severity: "high", Package: fmt.Sprintf("p%03d", i)})
+	}
+	if got := packageSummary(many); len(got) != MaxPackages || got[0].Name != "p000" {
+		t.Fatalf("capped %d %+v", len(got), got[0])
+	}
+	if got := packageSummary(nil); got == nil || len(got) != 0 {
+		t.Fatalf("empty summary should be an empty list, got %#v", got)
 	}
 }
 

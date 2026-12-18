@@ -1000,6 +1000,12 @@ wait on the Alerts page for review. **Review by type** groups the open
 findings by kind, so you can accept every finding of one kind at once (for
 example every container without limits), with the same reason and time
 for all of them. Filter the list by node or by kind when it gets long.
+
+Findings are grouped **by container**: one line per container (and one per
+node for findings about the node itself), worst first, with its open
+findings counted by severity and their kinds listed. Click a line to see
+its findings. **All findings** switches back to one list sorted by
+severity; the browser remembers the choice.
 Above the list, a line compares today's open findings with a week ago
 (the hub keeps one count per day for 8 weeks). The **Security**
 widget (Edit → Add → Security widget) shows the counts and the worst
@@ -1120,8 +1126,13 @@ Only critical and high vulnerabilities make a finding, one per container:
 | High | a critical vulnerability with no fix yet, or a high one with a fix |
 | Medium | only high vulnerabilities with no fix yet |
 
-Show vulnerabilities lists them, fixable ones first, with the version that
-fixes each. A fix usually arrives as a newer image from the maintainer, so
+Show vulnerabilities sums them up per package (or group of packages
+found together, such as a browser and its libraries): how many critical
+and high each has, and the version that fixes them all. A scanner worker
+0.42 or later counts every critical and high vulnerability for this; an
+older one only the ones it lists, and the finding says so. **Show each
+vulnerability** lists them one by one, fixable ones first, with the version
+that fixes each. A fix usually arrives as a newer image from the maintainer, so
 the remedy is an update. When a container runs an older image than its tag
 points to, the finding says so: update it first.
 
@@ -1134,6 +1145,10 @@ for critical and high ones the ID, package, installed and fixed version,
 title and link. Ops keeps only counts for medium and low vulnerabilities,
 so the report lists those as numbers. The file is made from what the hub
 already has; nothing is scanned or fetched to make it.
+
+The report starts with one line per container that has critical or high
+vulnerabilities, worst first, with the packages most of them are in, and
+each image's section sums them up per package before listing them.
 
 How the report counts and orders things (workers 0.21 and later):
 
