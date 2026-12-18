@@ -39,6 +39,7 @@ import type {
   ImageReport,
   LogTail,
   BackupStatus,
+  AutoWindow,
 } from "./types";
 
 export class ApiError extends Error {
@@ -143,6 +144,8 @@ export const api = {
     request<UpdateJob>("POST", "/containers/control", { key, action, confirm: true }),
   setStackMode: (node: string, project: string, together: boolean) =>
     request<{ together: boolean }>("PUT", "/updates/stack", { node, project, together }),
+  setAutoWindow: (w: AutoWindow | null) =>
+    request<{ auto_window: AutoWindow | null }>("PUT", "/updates/window", w ?? {}),
   setPolicy: (key: string, policy: UpdatePolicy) =>
     request<{ key: string; policy: UpdatePolicy; policy_note: string | null; policy_warning?: string | null }>("PUT", "/updates/policy", {
       key,

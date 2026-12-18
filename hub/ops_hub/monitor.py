@@ -29,6 +29,8 @@ log = logging.getLogger("ops.monitor")
 TICK = 10.0
 MAINTAIN_EVERY = 300.0
 FORECAST_EVERY = 3600.0
+# While the window for automatic updates is open, look for some this often.
+AUTO_UPDATE_EVERY = 600.0
 # {node: until}: nodes whose alerts are paused (see routes/nodes.py).
 SNOOZE_SETTING = "snoozed_nodes"
 
@@ -65,6 +67,8 @@ class Monitor:
     last_forecast: float = 0.0
     hot: set[str] = field(default_factory=set)
     containers: ContainerWatch = field(default_factory=ContainerWatch)
+    last_auto_update: float = 0.0
+    auto_task: asyncio.Task | None = None
 
     def sends_alerts(self, now: float | None = None) -> bool:
         """The primary always; a standby only while the primary is unreachable."""
@@ -101,6 +105,7 @@ class Monitor:
             from . import digest  # digest imports dashboard, which imports this module
 
             await digest.tick(self.state, now)
+            self.check_auto_update_window(now)
         backups = self.state.backups
         if backups is not None and backups.due(now):
             await asyncio.to_thread(backups.run, now)
@@ -112,6 +117,20 @@ class Monitor:
 
             self.state.forecasts = await asyncio.to_thread(forecast.all_nodes, self.state.db, now)
             self.last_forecast = now
+
+    def check_auto_update_window(self, now: float) -> None:
+        """With a time window for automatic updates, start them while it is
+        open: the update checks themselves may well run outside it."""
+        if now - self.last_auto_update < AUTO_UPDATE_EVERY or (self.auto_task and not self.auto_task.done()):
+            return
+        from . import policies
+        from .scans import in_window
+
+        window = policies.get_window(self.state.db)
+        if window is None or not in_window(window, now):
+            return
+        self.last_auto_update = now
+        self.auto_task = asyncio.get_running_loop().create_task(policies.run_automatic(self.state, now))
 
     async def check_findings(self, now: float) -> None:
         """Alert about new security findings (not accepted, medium or worse)."""

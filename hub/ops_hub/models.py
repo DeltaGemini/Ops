@@ -477,6 +477,13 @@ class PolicyBody(Strict):
     policy: Literal["manual", "auto-patch", "auto-all"]
 
 
+class WindowBody(Strict):
+    """Hours (hub local time) when automatic updates may run; both null for any time."""
+
+    start: int | None = Field(default=None, ge=0, le=23)
+    end: int | None = Field(default=None, ge=0, le=24)
+
+
 class StackModeBody(Strict):
     node: str = Field(min_length=1, max_length=100)
     project: str = Field(min_length=1, max_length=200)

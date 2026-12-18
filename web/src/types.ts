@@ -269,6 +269,13 @@ export interface ReleaseNotes {
 export interface UpdatesResponse {
   summary: UpdateSummary;
   items: UpdateItem[];
+  /** Hours (hub local time) when automatic updates may run; null for any time. */
+  auto_window?: AutoWindow | null;
+}
+
+export interface AutoWindow {
+  start: number;
+  end: number;
 }
 
 export interface WidgetStat {

@@ -24,8 +24,16 @@ from ..models import (
     PolicyBody,
     RollbackBody,
     StackModeBody,
+    WindowBody,
 )
-from ..policies import auto_note, get_policies, policy_for, set_policy
+from ..policies import (
+    auto_note,
+    get_policies,
+    get_window,
+    policy_for,
+    set_policy,
+    set_window,
+)
 from ..stacks import modes as stack_modes
 from ..stacks import project_of, set_together, together
 from ..state import HubState
@@ -88,7 +96,9 @@ def updates(state: HubState = Depends(get_state)) -> dict[str, Any]:
             )
     order = {"update": 0, "untagged": 1, "newer": 2, "major": 3, "unknown": 4, "unchecked": 5, "current": 6}
     items.sort(key=lambda i: (order.get(i["status"], 9), i["node"], i["container"] or ""))
-    return {"summary": update_summary(state, nodes), "items": items}
+    window = get_window(state.db)
+    return {"summary": update_summary(state, nodes), "items": items,
+            "auto_window": {"start": window[0], "end": window[1]} if window else None}
 
 
 @router.get("/updates/notes", tags=["updates"], dependencies=[Depends(require_admin)])
@@ -200,6 +210,25 @@ async def control_container(body: ControlBody, state: HubState = Depends(get_sta
     if why:
         raise HTTPException(status.HTTP_409_CONFLICT, f"{container.get('name') or key}: {why}")
     return state.jobs.start(body.action, [key])
+
+
+@router.put(
+    "/updates/window",
+    tags=["updates"],
+    dependencies=[Depends(require_admin), Depends(require_writable)],
+)
+def put_auto_window(body: WindowBody, state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """Hold automatic updates to these hours (hub local time; the end hour
+    is excluded and may be past midnight, such as 23 to 2), or let them run
+    any time with both left out."""
+    if (body.start is None) != (body.end is None):
+        raise HTTPException(422, "Give both a start and an end hour, or neither.")
+    try:
+        set_window(state.db, None if body.start is None else (body.start, body.end))  # type: ignore[arg-type]
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    window = get_window(state.db)
+    return {"auto_window": {"start": window[0], "end": window[1]} if window else None}
 
 
 @router.put(

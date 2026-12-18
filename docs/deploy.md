@@ -958,6 +958,13 @@ newer tag, such as a new major version, is still done in your deploy
 backend. Only the primary runs them; a standby keeps the policies for a
 takeover. Ops's own agent and hub always stay manual.
 
+**Time window.** Under the check schedule on the Updates page, choose
+"only between" and two hours (hub local time, for example 03:00 and 05:00,
+or 23:00 and 02:00 across midnight) to keep automatic updates to a quiet
+time. Outside the window they wait; once it opens, the hub starts them
+within ten minutes. Containers on a snoozed node wait until the snooze
+ends, window or not.
+
 The same goes for updates you tick: a container whose only news is a newer
 tag (marked **New tag**, for example `11.8.10` while it uses `11.4.12`)
 can't be ticked, because updating from Ops would pull the tag it already
