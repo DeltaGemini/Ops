@@ -132,6 +132,8 @@ export interface UpdateSummary {
   duration?: number | null;
   requests?: number | null;
   errors?: number;
+  /** Images checked so far while a check runs (hub 0.46 and later). */
+  progress?: { done: number; total: number } | null;
 }
 
 /** Whether the primary hub updates a container by itself. */

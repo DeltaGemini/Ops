@@ -70,3 +70,10 @@ export function fanValue(value: number, unit: string): string {
 export function listTags(items: string[]): string {
   return items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
+
+/** " (12 of 40)" while an update check runs, once it knows how many images
+ * it has; empty before that and on hubs older than 0.46. */
+export function checkProgress(progress?: { done: number; total: number } | null): string {
+  if (!progress || !progress.total) return "";
+  return ` (${Math.min(progress.done, progress.total)} of ${progress.total})`;
+}

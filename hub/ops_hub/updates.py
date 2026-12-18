@@ -23,8 +23,11 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import threading
 import time
-from dataclasses import dataclass
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from typing import Any
 
 from .registry import (
@@ -43,6 +46,10 @@ CACHE_META = "registry_cache"
 STARTUP_DELAY = 60.0  # let agents report their containers first
 MIN_MANUAL_GAP = 60.0
 MAX_CACHE = 2000
+# Images looked up at the same time: in all, and on any one registry (kept
+# low so a check stays well inside registries' rate limits).
+PARALLEL = 6
+PER_REGISTRY = 2
 
 SOURCE_LABELS = ("org.opencontainers.image.source", "org.opencontainers.image.url")
 
@@ -70,42 +77,61 @@ def wanted_images(db: Any) -> dict[str, tuple[ImageRef, str]]:
     return out
 
 
-def check_image(client: Client, ref: ImageRef, arch: str, cache: dict[str, Any], tags: dict[str, list[str]]) -> dict[str, Any]:
-    entry: dict[str, Any] = {
+def check_ref(client: Client, ref: ImageRef, arches: list[str], cache: dict[str, Any],
+              tags: dict[str, list[str]]) -> dict[str, dict[str, Any]]:
+    """Check one image for every node architecture that uses it: one HEAD
+    request for the tag, then what each architecture's nodes can know it
+    by. Returns {image_key: entry}."""
+    base: dict[str, Any] = {
         "image": ref.name,
         "registry": ref.registry,
         "repository": ref.repository,
         "tag": ref.tag,
-        "arch": arch,
         "checked_at": time.time(),
         "ids": None,
         "newer": [],
         "major": [],
         "error": None,
     }
+    out = {image_key(ref, arch): {**base, "arch": arch} for arch in arches}
     try:
         top = client.head_digest(ref)
-        # "|2": entries from before other variants were looked up are
-        # resolved once more.
-        ckey = f"{ref.registry}/{ref.repository}@{top}|{arch}|2"
-        ids = cache.get(ckey)
-        if ids is None:
-            ids = client.resolve(ref, top, arch)
-            cache[ckey] = ids
-        ids = dict(ids)
-        entry["variants"] = ids.pop("variants", [])
-        entry["ids"] = ids
-        # What the tag points to now (for a multi-platform image, its index):
-        # the digest to pin to, for containers pinned by digest.
-        entry["digest"] = top
+        newer: tuple[list[str], list[str]] = ([], [])
         repo = f"{ref.registry}/{ref.repository}"
         if is_version(ref.tag):
+            # Two tags of one repository checked at the same time may both
+            # fetch its tag list; harmless, and rare.
             if repo not in tags:
                 tags[repo] = client.tags(ref)
-            entry["newer"], entry["major"] = newer_versions(ref.tag, tags[repo])
+            newer = newer_versions(ref.tag, tags[repo])
     except RegistryError as exc:
-        entry["error"] = str(exc)
-    return entry
+        for entry in out.values():
+            entry["error"] = str(exc)
+        return out
+    for arch in arches:
+        entry = out[image_key(ref, arch)]
+        try:
+            # "|2": entries from before other variants were looked up are
+            # resolved once more.
+            ckey = f"{ref.registry}/{ref.repository}@{top}|{arch}|2"
+            ids = cache.get(ckey)
+            if ids is None:
+                ids = client.resolve(ref, top, arch)
+                cache[ckey] = ids
+            ids = dict(ids)
+            entry["variants"] = ids.pop("variants", [])
+            entry["ids"] = ids
+            # What the tag points to now (for a multi-platform image, its
+            # index): the digest to pin to, for containers pinned by digest.
+            entry["digest"] = top
+            entry["newer"], entry["major"] = list(newer[0]), list(newer[1])
+        except RegistryError as exc:
+            entry["error"] = str(exc)
+    return out
+
+
+def check_image(client: Client, ref: ImageRef, arch: str, cache: dict[str, Any], tags: dict[str, list[str]]) -> dict[str, Any]:
+    return check_ref(client, ref, [arch], cache, tags)[image_key(ref, arch)]
 
 
 def container_update(container: dict[str, Any], arch: str, results: dict[str, Any]) -> dict[str, Any] | None:
@@ -167,7 +193,10 @@ class UpdateChecker:
     running: bool = False
     last_manual: float = 0.0
     started_at: float | None = None
+    # (images checked, images to check) while a check runs.
+    progress: tuple[int, int] | None = None
     _wake: asyncio.Event | None = None
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     @property
     def wake(self) -> asyncio.Event:
@@ -190,6 +219,8 @@ class UpdateChecker:
             "duration": r.get("duration"),
             "requests": r.get("requests"),
             "errors": sum(1 for e in (r.get("images") or {}).values() if e.get("error")),
+            "progress": ({"done": self.progress[0], "total": self.progress[1]}
+                         if self.running and self.progress else None),
         }
 
     def request_check(self, now: float | None = None) -> str:
@@ -211,8 +242,10 @@ class UpdateChecker:
         except ValueError:
             cache = {}
         client = Client(private_ok=frozenset(self.state.settings.private_registries))
-        tags: dict[str, list[str]] = {}
-        images = {key: check_image(client, ref, arch, cache, tags) for key, (ref, arch) in wanted_images(db).items()}
+        try:
+            images = self._check_all(client, wanted_images(db), cache)
+        finally:
+            client.close()
         if len(cache) > MAX_CACHE:
             cache = dict(list(cache.items())[-MAX_CACHE:])
         db.set_meta(CACHE_META, json.dumps(cache, separators=(",", ":")))
@@ -231,6 +264,38 @@ class UpdateChecker:
         )
         return result
 
+    def _check_all(self, client: Client, wanted: dict[str, tuple[ImageRef, str]],
+                   cache: dict[str, Any]) -> dict[str, Any]:
+        """Check every image, a few at a time: up to PER_REGISTRY lanes for
+        each registry, PARALLEL at most in all."""
+        arches: dict[ImageRef, list[str]] = {}
+        for ref, arch in wanted.values():
+            arches.setdefault(ref, []).append(arch)
+        queues: dict[str, deque[ImageRef]] = {}
+        for ref in arches:
+            queues.setdefault(ref.registry, deque()).append(ref)
+        tags: dict[str, list[str]] = {}
+        found: dict[str, Any] = {}
+        self.progress = (0, len(wanted))
+
+        def lane(queue: deque[ImageRef]) -> None:
+            while True:
+                try:
+                    ref = queue.popleft()
+                except IndexError:
+                    return
+                entries = check_ref(client, ref, arches[ref], cache, tags)
+                with self._lock:
+                    found.update(entries)
+                    self.progress = (len(found), len(wanted))
+
+        lanes = [q for _ in range(PER_REGISTRY) for q in queues.values()]
+        with ThreadPoolExecutor(max_workers=PARALLEL, thread_name_prefix="ops-updates") as pool:
+            for f in [pool.submit(lane, q) for q in lanes]:
+                f.result()
+        # Same order as the containers were found in.
+        return {key: found[key] for key in wanted}
+
     async def check(self) -> None:
         self.running = True
         self.started_at = time.time()
@@ -241,6 +306,7 @@ class UpdateChecker:
             return
         finally:
             self.running = False
+            self.progress = None
         try:
             from .update_alerts import notify  # imports this module
 

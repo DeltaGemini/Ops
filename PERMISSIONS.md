@@ -515,6 +515,10 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
     the node's platform manifest only when the tag moved since the last
     check; for version tags (`1.27`, `v2.3.1`), the tag list
     (`/v2/<repo>/tags/list`, at most 20 pages);
+  - up to 6 images at a time, at most 2 on any one registry, each image
+    asked about once however many node architectures use it; connections
+    stay open for the length of one check and are closed after it; an
+    `https_proxy` from the hub's environment is used if set;
   - requests time out after 15 s, carry `User-Agent: ops-hub/<version>`,
     cap replies at 4 MB (8 MB per tag list page), check certificates, and
     follow redirects only to `https://` addresses, without sending the

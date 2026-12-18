@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createContext, useContext, type ReactNode } from "react";
-import { ago, bytes, number } from "../format";
+import { ago, bytes, checkProgress, number } from "../format";
 import { containerHealth, type Health, type Item } from "../layout";
 import { findingPlace } from "../security";
 import type {
@@ -242,7 +242,7 @@ function UpdatesBody({ title, size, editing }: { title: string; size: Size; edit
           <p className="tile-title">{title}</p>
           <p className="tile-sub">
             {summary?.running
-              ? "Checking now…"
+              ? `Checking now${checkProgress(summary.progress)}…`
               : summary?.checked_at
                 ? `Checked ${ago(summary.checked_at)}`
                 : "Not checked yet"}

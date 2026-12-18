@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
 import urllib.parse
 
 import pytest
 from fastapi.testclient import TestClient
 
 from ops_hub import registry
+from ops_hub import updates as updates_module
 from ops_hub.app import create_apps
 from ops_hub.registry import (
     Client,
@@ -111,7 +114,7 @@ class FakeRegistry:
             v["index"] = idx
         return ids
 
-    def open(self, url, method, headers, limit, private_ok=frozenset()):
+    def open(self, url, method, headers, limit, private_ok=frozenset(), pool=None):
         parts = urllib.parse.urlsplit(url)
         self.calls.append((method, parts.path))
         if parts.hostname == "auth.example":
@@ -263,6 +266,67 @@ def test_checker_end_to_end(state, admin, fake):
     fake.add("docker.io", "library/nginx", "1.27", ["amd64", "arm64"], version="newer", extra_tags=["1.28"])
     assert state.updates.check_once()["manifest_gets"] == 2
     assert next(i for i in admin.get("/api/v1/updates").json()["items"] if i["container"] == "web")["status"] == "update"
+
+
+def test_one_head_per_tag_and_tokens_up_front(state, fake, monkeypatch):
+    """An image used on arm64 and amd64 nodes is asked about once; the
+    second repository on a registry gets its token without a 401 first."""
+    fake.add("docker.io", "library/nginx", "latest", ["amd64", "arm64"])
+    fake.add("docker.io", "library/redis", "latest", ["amd64", "arm64"])
+    state.db.add_node("node-a", "opsn_a")
+    state.db.add_node("node-b", "opsn_b")
+    both = [{"name": "web", "image": "nginx", "image_id": D["1"]}, {"name": "kv", "image": "redis", "image_id": D["2"]}]
+    state.db.set_snapshot("node-a", _snapshot("arm64", both))
+    state.db.set_snapshot("node-b", _snapshot("amd64", both))
+    monkeypatch.setattr(updates_module, "PER_REGISTRY", 1)  # one lane: the order of calls is known
+    result = state.updates.check_once()
+    assert len(result["images"]) == 4 and not any(e["error"] for e in result["images"].values())
+    heads = [p for m, p in fake.calls if m == "HEAD"]
+    # Once per image, not per architecture; the first repository is asked
+    # twice (401, token, again), the second gets its token up front.
+    assert heads == ["/v2/library/nginx/manifests/latest"] * 2 + ["/v2/library/redis/manifests/latest"]
+    assert sum(1 for _, p in fake.calls if p == "/token") == 2
+
+
+def test_parallel_check_and_progress(state, fake, monkeypatch):
+    names = [f"app{i}" for i in range(9)]
+    for n in names:
+        fake.add("ghcr.io", f"example/{n}", "latest", ["amd64"])
+    fake.add("docker.io", "library/nginx", "latest", ["amd64"])
+    state.db.add_node("node-a", "opsn_a")
+    containers = [{"name": n, "image": f"ghcr.io/example/{n}", "image_id": D["1"]} for n in names]
+    containers.append({"name": "web", "image": "nginx", "image_id": D["2"]})
+    state.db.set_snapshot("node-a", _snapshot("amd64", containers))
+
+    lock = threading.Lock()
+    busy: dict[str, int] = {}
+    most: dict[str, int] = {}
+    seen: list[tuple[int, int]] = []
+    real = fake.open
+
+    def slow_open(url, method, headers, limit, private_ok=frozenset(), pool=None):
+        host = urllib.parse.urlsplit(url).hostname
+        with lock:
+            busy[host] = busy.get(host, 0) + 1
+            most[host] = max(most.get(host, 0), busy[host])
+            if state.updates.progress:
+                seen.append(state.updates.progress)
+        time.sleep(0.01)
+        with lock:
+            busy[host] -= 1
+        return real(url, method, headers, limit, private_ok)
+
+    monkeypatch.setattr(registry, "_open", slow_open)
+    state.updates.running = True
+    result = state.updates.check_once()
+    assert state.updates.status()["progress"] == {"done": 10, "total": 10}
+    state.updates.running = False
+    assert state.updates.status()["progress"] is None
+    assert list(result["images"]) == [f"ghcr.io/example/{n}:latest|amd64" for n in names] + [
+        "docker.io/library/nginx:latest|amd64"]
+    assert not any(e["error"] for e in result["images"].values())
+    assert most["ghcr.io"] == updates_module.PER_REGISTRY  # two at once, never more
+    assert seen[0] == (0, 10) and seen[-1][1] == 10
 
 
 def test_check_now(state, admin, make_state):

@@ -558,7 +558,9 @@ with each container snapshot.
 The primary hub checks every image your containers use against its
 registry: every 6 hours, and when you press **Check now** on the Updates
 page (the download arrow in the header; its badge counts what's waiting).
-It only looks: nothing is pulled or recreated. Version tags such as
+It only looks: nothing is pulled or recreated. It checks up to 6 images
+at a time (2 per registry) and the Check now button counts them as it
+goes, for example "Checking (12 of 40)…". Version tags such as
 `1.27` or `11.4.5` are also compared with higher versions of the same shape. Updating containers from
 Ops comes in a later version.
 
