@@ -334,7 +334,10 @@ the tiles on a frosted, translucent bar, so the tiles and background stay
 faintly visible behind them. A page left open after the hub is updated
 says so and offers **Reload**. On a computer the search box has the focus
 when the dashboard opens, so you can type a name straight away (`/` jumps
-back to it later).
+back to it later). Search also works while you edit the layout, hidden
+tiles included, so you can find one tile to change it; a search you typed
+before clicking **Edit** stays. Dragging a match moves only that tile, and
+the tiles the search leaves out stay where they were.
 
 **Problems only.** The funnel button next to **Edit** shows just the
 tiles that need attention: nodes that are offline or running hot, disks
