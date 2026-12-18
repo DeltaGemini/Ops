@@ -7,7 +7,6 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from ..dashboard import build_nodes, update_summary
 from ..commands import (
     MAX_ITEMS,
     SELF_ROLLBACK_REASON,
@@ -17,6 +16,7 @@ from ..commands import (
     policy_warning,
     split_key,
 )
+from ..dashboard import build_nodes, update_summary
 from ..models import (
     ApplyBody,
     ControlBody,

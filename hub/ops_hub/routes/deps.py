@@ -3,12 +3,12 @@
 
 from __future__ import annotations
 
-
 from fastapi import Depends, HTTPException, Request, status
 
 from .. import guard
 from ..security import SESSION_COOKIE
 from ..state import HubState
+
 
 def get_state(request: Request) -> HubState:
     return request.app.state.hub

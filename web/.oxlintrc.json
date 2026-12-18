@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "react"],
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    "react-hooks/rules-of-hooks": "error",
+    "react-hooks/exhaustive-deps": "error",
+    "unicorn/no-useless-fallback-in-spread": "error",
+    // The React Compiler rules below flag patterns that work today but
+    // would need refactoring to satisfy; left off until that is done.
+    "react/set-state-in-effect": "off",
+    "react/purity": "off",
+    "react/refs": "off"
+  },
+  "ignorePatterns": ["dist/**"]
+}

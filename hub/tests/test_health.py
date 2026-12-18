@@ -11,9 +11,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 
 from ops_hub import metrics as history
+from ops_hub.agents import record_agent_outages
 from ops_hub.db import Database
 from ops_hub.models import OutageReport
-from ops_hub.agents import record_agent_outages
 from ops_hub.monitor import Monitor, duration
 from ops_hub.ntfy import Notifier
 
@@ -145,7 +145,7 @@ def test_history_rollup_prune_and_gaps(tmp_path):
     node = db.get_node("node-a")
     chart = history.chart(db, node, "2h", now=start + 3000)
     pts = chart["temp"]["points"]
-    gaps = [b[0] - a[0] for a, b in zip(pts, pts[1:])]
+    gaps = [b[0] - a[0] for a, b in zip(pts, pts[1:], strict=False)]
     assert max(gaps) > 1000, "the offline period must show as a gap"
 
     history.maintain(db, now=start + 3600)

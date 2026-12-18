@@ -336,7 +336,7 @@ func (a *Agent) session(ctx context.Context, h config.Hub, l *link) error {
 	if err != nil {
 		return fmt.Errorf("dial: %w", err)
 	}
-	defer conn.CloseNow()
+	defer func() { _ = conn.CloseNow() }()
 	conn.SetReadLimit(1 << 20)
 
 	var w welcome
@@ -607,10 +607,9 @@ func (a *Agent) answerLogs(ctx context.Context, data *shared, msg hubMessage, se
 		return
 	}
 	result := ondemand.Logs{Lines: []ondemand.Line{}}
-	switch {
-	case a.OnDemand == nil:
+	if a.OnDemand == nil {
 		result.Error = "this agent doesn't read container logs"
-	default:
+	} else {
 		id := ""
 		for _, c := range data.snapshot(ctx).Containers {
 			if msg.Container != "" && c.Name == msg.Container {

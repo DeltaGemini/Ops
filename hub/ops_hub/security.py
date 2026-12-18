@@ -11,8 +11,8 @@ import os
 import secrets
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 SESSION_COOKIE = "ops_session"
 # A session lasts 90 days and renews itself (at most once a day) while it is

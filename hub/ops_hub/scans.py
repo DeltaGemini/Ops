@@ -22,16 +22,17 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import secrets
 import time
 from typing import Any
 
 from . import exposure
+from .db import serialized
 from .models import PortScanResult, ScanResult, WorkerPoll
 from .registry import is_version, parse_ref
 from .updates import SETTING as UPDATES_SETTING
 from .updates import image_key
-from .db import serialized
 
 log = logging.getLogger("ops.scans")
 
@@ -43,6 +44,7 @@ LEASE = 130 * 60  # longer than the longest scan timeout; unreported scans are t
 IDLE_WAIT = 300  # seconds a worker waits before asking again when nothing is due
 MAX_VULNS = 50  # critical and high vulnerabilities kept per image
 FINDING_CVES = 20  # of those, listed in each finding
+MAX_PACKAGES = 60  # packages summed up per image
 # Scanner releases that must never be used (compromised builds, CVE-2026-33634).
 BANNED = {"trivy": {"0.69.4", "0.69.5", "0.69.6"}}
 SEVERITY_ORDER = ("critical", "high", "medium", "low", "unknown")
@@ -225,6 +227,8 @@ class Scans:
             # Workers before 0.21 list a vulnerability once per package and
             # include kernel packages; merge and drop those here too.
             entry["vulns"] = merge_vulns([v.model_dump() for v in result.vulns])[:MAX_VULNS]
+            if result.packages is not None:
+                entry["packages"] = [p.model_dump() for p in result.packages][:MAX_PACKAGES]
         done = scans(db)
         done[result.digest] = entry
         # Forget images that are no longer in use.
@@ -310,6 +314,48 @@ def merge_vulns(vulns: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+def _version_key(v: str) -> tuple:
+    return tuple((0, int(t)) if t.isdigit() else (1, t) for t in re.findall(r"\d+|[A-Za-z]+", v))
+
+
+def highest_version(fixed: str) -> str:
+    """The highest of comma-separated fixed versions: the one that fixes
+    them all. A plain number-by-number comparison, good enough to show."""
+    versions = [v for v in str(fixed or "").split(", ") if v]
+    return max(versions, key=_version_key) if versions else ""
+
+
+def package_summary(scan: dict[str, Any]) -> tuple[list[dict[str, Any]], bool]:
+    """Critical and high vulnerabilities per package (or group of packages
+    found together), most affected first, each with the version that fixes
+    them all. Uses the worker's summary over every vulnerability when there
+    is one; otherwise sums up the listed ones and says it's partial if
+    those aren't all of them."""
+    out: list[dict[str, Any]]
+    if scan.get("packages") is not None:
+        out = [dict(p) for p in scan["packages"]]
+        partial = False
+    else:
+        by_name: dict[str, dict[str, Any]] = {}
+        vulns = scan.get("vulns") or []
+        for v in vulns:
+            name = v.get("package") or ""
+            if not name or v.get("severity") not in ("critical", "high"):
+                continue
+            p = by_name.setdefault(name, {"name": name, "installed": v.get("installed") or "", "fixed": "",
+                                          "critical": 0, "high": 0, "fixable": 0})
+            p[v["severity"]] += 1
+            if v.get("fixed"):
+                p["fixable"] += 1
+                p["fixed"] = _join([p["fixed"], v["fixed"]])
+        out = sorted(by_name.values(), key=lambda p: (-p["critical"], -p["high"], p["name"]))
+        counts = scan.get("counts") or {}
+        partial = len(vulns) < (counts.get("critical") or 0) + (counts.get("high") or 0)
+    for p in out:
+        p["fixed"] = highest_version(p.get("fixed") or "")
+    return out[:MAX_PACKAGES], partial
+
+
 def pinned(image: str, update: dict[str, Any] | None) -> dict[str, Any] | None:
     """Whether a container's image reference stays on one release: pinned
     by digest, or a version tag. Pulling again won't bring fixes to these,
@@ -388,6 +434,7 @@ def container_finding(node: str, arch: str, c: dict[str, Any], updates: dict[str
                  detail, part=digest.removeprefix("sha256:")[:12])
     f["cves"] = merge_vulns(scan.get("vulns") or [])[:FINDING_CVES]
     f["cve_total"] = total
+    f["packages"], f["packages_partial"] = package_summary(scan)
     if pin:
         f["pinned"] = pin["by"]
     return f

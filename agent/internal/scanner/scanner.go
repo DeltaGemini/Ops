@@ -86,10 +86,31 @@ type Result struct {
 	// Only critical and high vulnerabilities are listed (at most MaxListed);
 	// all of them are counted.
 	Vulns []Vuln `json:"vulns"`
+	// Packages sums up the critical and high vulnerabilities per package
+	// (or group of packages found together, such as chromium and
+	// chromium-common), over all of them rather than only those listed.
+	// Most affected first, at most MaxPackages.
+	Packages []Package `json:"packages"`
+}
+
+// Package is one package's (or package group's) share of the critical
+// and high vulnerabilities.
+type Package struct {
+	Name      string `json:"name"`
+	Installed string `json:"installed"`
+	// Fixed lists the distinct fixed versions, comma-separated.
+	Fixed    string `json:"fixed"`
+	Critical int    `json:"critical"`
+	High     int    `json:"high"`
+	// Fixable counts those with a fixed version.
+	Fixable int `json:"fixable"`
 }
 
 // MaxListed caps how many vulnerabilities a result lists.
 const MaxListed = 200
+
+// MaxPackages caps how many packages a result sums up.
+const MaxPackages = 60
 
 // Scanner is one vulnerability scanner.
 type Scanner interface {
@@ -147,7 +168,7 @@ func addUnique(list []string, s string) []string {
 // summarise counts every vulnerability once per ID (at its worst
 // severity), counts the ones found only in kernel packages apart, and
 // keeps the critical and high ones, fixable first.
-func summarise(all []Vuln) (Counts, Counts, Counts, []Vuln) {
+func summarise(all []Vuln) (Counts, Counts, Counts, []Vuln, []Package) {
 	var counts, fixable, kernel Counts
 	byID := map[string]*merged{}
 	var order []string
@@ -210,10 +231,66 @@ func summarise(all []Vuln) (Counts, Counts, Counts, []Vuln) {
 		}
 		return a.ID < b.ID
 	})
+	packages := packageSummary(listed)
 	if len(listed) > MaxListed {
 		listed = listed[:MaxListed]
 	}
-	return counts, fixable, kernel, listed
+	return counts, fixable, kernel, listed, packages
+}
+
+// packageSummary sums up critical and high vulnerabilities per package
+// group, most critical first, then most high, then by name.
+func packageSummary(vulns []Vuln) []Package {
+	byName := map[string]*Package{}
+	var order []string
+	for _, v := range vulns {
+		if v.Package == "" {
+			continue
+		}
+		p, ok := byName[v.Package]
+		if !ok {
+			p = &Package{Name: v.Package, Installed: v.Installed}
+			byName[v.Package] = p
+			order = append(order, v.Package)
+		}
+		if v.Severity == "critical" {
+			p.Critical++
+		} else {
+			p.High++
+		}
+		if v.Fixed != "" {
+			p.Fixable++
+			for _, f := range strings.Split(v.Fixed, ", ") {
+				if f != "" && !slices.Contains(strings.Split(p.Fixed, ", "), f) {
+					if p.Fixed == "" {
+						p.Fixed = f
+					} else {
+						p.Fixed += ", " + f
+					}
+				}
+			}
+		}
+	}
+	out := make([]Package, 0, len(order))
+	for _, name := range order {
+		p := *byName[name]
+		p.Fixed = clip(p.Fixed, 200)
+		out = append(out, p)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Critical != b.Critical {
+			return a.Critical > b.Critical
+		}
+		if a.High != b.High {
+			return a.High > b.High
+		}
+		return a.Name < b.Name
+	})
+	if len(out) > MaxPackages {
+		out = out[:MaxPackages]
+	}
+	return out
 }
 
 func clip(s string, n int) string {

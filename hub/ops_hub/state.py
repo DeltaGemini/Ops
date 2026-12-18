@@ -56,7 +56,7 @@ class HubState:
     node_cache: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
-    def create(cls, settings: Settings, db: Database | None = None) -> "HubState":
+    def create(cls, settings: Settings, db: Database | None = None) -> HubState:
         db = db or Database(settings.db_path)
         secret = load_or_create_secret(settings.data_dir / "session.key")
         password = AdminPassword(settings.admin_password_file)

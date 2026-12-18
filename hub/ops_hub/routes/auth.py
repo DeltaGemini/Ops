@@ -7,11 +7,11 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
+from .. import guard
 from ..dashboard import hub_info
 from ..models import (
     LoginBody,
 )
-from .. import guard
 from ..security import SESSION_COOKIE
 from ..state import HubState
 from .deps import _client, get_state, require_admin

@@ -544,8 +544,8 @@ def test_unmanaged_containers_are_not_offered(state, admin):
 
 
 def test_cannot_update_is_listed_apart_and_not_counted(state, admin):
-    from ops_hub.updates import SETTING, image_key
     from ops_hub.registry import parse_ref
+    from ops_hub.updates import SETTING, image_key
 
     _node(state)
     snap = state.db.get_node("node-a").snapshot

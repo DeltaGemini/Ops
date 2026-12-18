@@ -512,6 +512,22 @@ export interface Finding {
   /** Image vulnerability findings only: the worst ones, and how many in all. */
   cves?: Vulnerability[];
   cve_total?: number;
+  /** Image vulnerability findings only: critical and high per package, most first. */
+  packages?: PackageSummary[];
+  /** True when the packages were summed up from the listed vulnerabilities only. */
+  packages_partial?: boolean;
+}
+
+/** One package's (or group of packages found together) share of an image's
+ * critical and high vulnerabilities. */
+export interface PackageSummary {
+  name: string;
+  installed: string;
+  /** The version that fixes them all, or "" when none has a fix. */
+  fixed: string;
+  critical: number;
+  high: number;
+  fixable: number;
 }
 
 export interface Vulnerability {

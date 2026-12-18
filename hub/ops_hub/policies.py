@@ -32,12 +32,12 @@ from typing import Any
 
 from .commands import is_self_image
 from .dashboard import build_nodes
+from .db import serialized
 from .registry import is_version, parse_ref
 from .stacks import modes as stack_modes
 from .stacks import project_of, together
 from .updates import SETTING as RESULTS_SETTING
 from .updates import image_key, node_arch
-from .db import serialized
 
 log = logging.getLogger("ops.policies")
 

@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """A plain-text report of the vulnerabilities the scanner worker found.
 
-One section per scanned image (an image shared by several containers is
+It starts with one line per container that has critical or high
+vulnerabilities, worst first, with the packages most of them are in.
+Then one section per scanned image (an image shared by several containers is
 listed once, with every container that runs it): when and with what it
 was scanned, what the scanner found to check, how many vulnerabilities of
 each severity, and the details Ops keeps for the critical and high ones
 (ID, packages, installed and fixed versions, title, link), one line per
-vulnerability. Ops keeps only counts for medium and low ones.
+vulnerability, after a summary per package. Ops keeps only counts for
+medium and low ones.
 
 Images are sorted by what can be fixed: fixable critical, then fixable
 high, then the rest. Vulnerabilities only in kernel packages are counted
@@ -88,6 +91,38 @@ def _counts(counts: dict[str, int], fixable: dict[str, int] | None = None) -> st
                      for level in LEVELS)
 
 
+def _package_line(p: dict[str, Any]) -> str:
+    parts = [f"{p[level]} {level}" for level in ("critical", "high") if p.get(level)]
+    fix = f"{p['fixable']} fixable, fixed in {p['fixed']}" if p.get("fixable") and p.get("fixed") else "no fix yet"
+    return f"{p['name']} {p.get('installed') or ''}".rstrip() + f": {', '.join(parts)} ({fix})"
+
+
+def _container_lines(ordered: list[tuple[str, dict[str, Any]]],
+                     users: dict[str, list[dict[str, Any]]]) -> tuple[list[str], int]:
+    """One line per running container with critical or high
+    vulnerabilities, worst first, and how many containers have none."""
+    rows = []
+    clean = 0
+    for digest, entry in ordered:
+        if not entry.get("ok"):
+            continue
+        counts, fixable = entry.get("counts") or {}, entry.get("fixable") or {}
+        for u in users.get(digest) or []:
+            if u.get("state") != "running":
+                continue
+            if not (counts.get("critical") or counts.get("high")):
+                clean += 1
+                continue
+            parts = [f"{counts[level]} {level}" + (f" ({fixable[level]} fixable)" if fixable.get(level) else "")
+                     for level in ("critical", "high") if counts.get(level)]
+            packages, _ = scans.package_summary(entry)
+            top = ", ".join(f"{p['name']} ({p['critical'] + p['high']})" for p in packages[:3])
+            rows.append(((-(fixable.get("critical") or 0), -(counts.get("critical") or 0),
+                          -(fixable.get("high") or 0), -(counts.get("high") or 0), u["container"], u["node"]),
+                         f"  {u['container']} on {u['node']}: {', '.join(parts)}" + (f". Mostly in: {top}" if top else "")))
+    return [line for _, line in sorted(rows)], clean
+
+
 def report(state: Any, now: float | None = None) -> str:
     now = time.time() if now is None else now
     done = scans.scans(state.db)
@@ -137,6 +172,14 @@ def report(state: Any, now: float | None = None) -> str:
         lines.extend(pinned_lines)
         lines.append("")
 
+    container_lines, clean = _container_lines(ordered, users)
+    if container_lines:
+        lines.append("By container (critical and high, worst first)")
+        lines.extend(container_lines)
+        if clean:
+            lines.append(f"  {clean} more running container(s) have no critical or high vulnerabilities.")
+        lines.append("")
+
     for digest, entry in ordered:
         lines.append(RULE)
         lines.append(f"Image: {entry.get('image') or '?'} ({entry.get('arch') or '?'})")
@@ -171,6 +214,12 @@ def report(state: Any, now: float | None = None) -> str:
             lines.append("Only in kernel packages (not runtime-relevant in a container): " + _counts(entry["kernel"]))
         vulns = scans.merge_vulns(entry.get("vulns") or [])
         serious = (counts.get("critical") or 0) + (counts.get("high") or 0)
+        packages, partial = scans.package_summary(entry)
+        if packages:
+            lines.append("")
+            lines.append("Critical and high by package" + (f" (from the {len(vulns)} listed below only)" if partial else "")
+                         + ":")
+            lines.extend(f"  {_package_line(p)}" for p in packages)
         if vulns:
             lines.append("")
             if len(vulns) < serious:

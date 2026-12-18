@@ -114,7 +114,7 @@ func getJSON(ctx context.Context, url string, v any) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		io.Copy(io.Discard, io.LimitReader(resp.Body, maxBody))
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBody))
 		return &statusError{resp.StatusCode}
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(v)

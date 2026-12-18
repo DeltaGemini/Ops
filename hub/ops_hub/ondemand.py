@@ -121,7 +121,7 @@ class Reads:
         try:
             await ws.send_json({"type": kind, "request": request, **fields})
             return await asyncio.wait_for(fut, timeout)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             raise ReadError(f"{node} didn't answer in time") from None
         except (RuntimeError, ConnectionError) as exc:
             raise ReadError(f"lost the connection to {node}: {type(exc).__name__}") from None

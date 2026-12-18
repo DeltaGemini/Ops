@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/** Security findings on the Alerts page: severity bar, finding rows with CVEs, export, and review by type. */
+/** Security findings on the Alerts page: severity bar, findings grouped by container (or a flat list), CVEs by
+ * package, export, and review by type. */
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError, saveText } from "../api";
 import { ago, day } from "../format";
 import {
+  countsText,
   findingPlace,
+  groupByPlace,
   groupByRule,
   hostReportText,
+  placeName,
   portScanText,
   ruleLabel,
   scannerText,
@@ -19,10 +23,12 @@ import type {
   Finding,
   FindingsDay,
   HostReportStatus,
+  PackageSummary,
   ScannerStatus,
   SecuritySummary,
   TailscaleStatus,
 } from "../types";
+import type { PlaceGroup } from "../security";
 
 export const SEVERITY_NAMES: Record<Finding["severity"], string> = {
   critical: "Critical",
@@ -100,9 +106,12 @@ export function FindingRow({
   f,
   canAccept,
   onAccept,
+  inGroup = false,
 }: {
   f: Finding;
   canAccept: boolean;
+  /** Listed under its container's row, which already says where it is. */
+  inGroup?: boolean;
   /** Accept (with options) or, for an accepted finding, undo that. */
   onAccept: (f: Finding, opts?: AcceptOptions) => Promise<void>;
 }) {
@@ -126,9 +135,9 @@ export function FindingRow({
         <strong>{f.title}</strong>
         <span className="muted small">
           {" "}
-          {findingPlace(f)}
-          {!f.node_online && " (offline; last known settings)"}
-          {f.first_seen ? ` · since ${ago(f.first_seen)}` : ""}
+          {!inGroup && findingPlace(f)}
+          {!inGroup && !f.node_online && " (offline; last known settings)"}
+          {f.first_seen ? `${inGroup ? "" : " · "}since ${ago(f.first_seen)}` : ""}
           {f.accepted && f.accepted_at ? ` · accepted ${ago(f.accepted_at)}` : ""}
           {f.accepted && f.accepted_until ? `, until ${day(f.accepted_until)}` : ""}
         </span>
@@ -153,16 +162,88 @@ export function FindingRow({
   );
 }
 
+const PACKAGES_SHOWN = 10;
+
+/** Critical and high vulnerabilities per package: what an update has to
+ * bring, most affected first. */
+export function PackageTable({ packages, partial, listed }: { packages: PackageSummary[]; partial?: boolean; listed: number }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? packages : packages.slice(0, PACKAGES_SHOWN);
+  return (
+    <>
+      <table className="cve-table">
+        <caption className="visually-hidden">Critical and high vulnerabilities by package</caption>
+        <thead>
+          <tr>
+            <th scope="col">Package</th>
+            <th scope="col">Installed</th>
+            <th scope="col">Critical</th>
+            <th scope="col">High</th>
+            <th scope="col">Fixed in</th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((p) => (
+            <tr key={p.name}>
+              <th scope="row">{p.name}</th>
+              <td className="mono">{p.installed}</td>
+              <td>{p.critical || <span className="muted">0</span>}</td>
+              <td>{p.high || <span className="muted">0</span>}</td>
+              <td className="mono">
+                {p.fixed ? (
+                  <>
+                    {p.fixed}
+                    {p.fixable < p.critical + p.high && (
+                      <span className="muted"> ({p.fixable} of {p.critical + p.high})</span>
+                    )}
+                  </>
+                ) : (
+                  <span className="muted">no fix yet</span>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {packages.length > PACKAGES_SHOWN && (
+        <button className="link-button" onClick={() => setAll((v) => !v)}>
+          {all ? "Show fewer packages" : `Show all ${packages.length} packages`}
+        </button>
+      )}
+      {partial && (
+        <p className="muted">
+          Counted from the {listed} vulnerabilities listed only. A scanner worker 0.42 or later counts all of them.
+        </p>
+      )}
+    </>
+  );
+}
+
 export function CveList({ f }: { f: Finding }) {
   const [open, setOpen] = useState(false);
+  const [each, setEach] = useState(false);
   const cves = f.cves ?? [];
+  const packages = f.packages ?? [];
   const more = (f.cve_total ?? cves.length) - cves.length;
+  const byPackage = packages.length > 0;
+  const showCves = open && (!byPackage || each);
   return (
     <div className="small">
       <button className="link-button" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
         {open ? "Hide" : "Show"} vulnerabilities
+        {byPackage && ` (${packages.length} package${packages.length === 1 ? "" : "s"})`}
       </button>
-      {open && (
+      {open && byPackage && (
+        <>
+          <PackageTable packages={packages} partial={f.packages_partial} listed={cves.length} />
+          <p>
+            <button className="link-button" onClick={() => setEach((v) => !v)} aria-expanded={each}>
+              {each ? "Hide each vulnerability" : "Show each vulnerability"}
+            </button>
+          </p>
+        </>
+      )}
+      {showCves && (
         <table className="cve-table">
           <thead>
             <tr>
@@ -198,7 +279,7 @@ export function CveList({ f }: { f: Finding }) {
           </tbody>
         </table>
       )}
-      {open && more > 0 && (
+      {showCves && more > 0 && (
         <p className="muted">
           and {more} more critical or high (the worst {cves.length} are listed, fixable ones first).
         </p>
@@ -265,6 +346,82 @@ export function SeverityBar({ s }: { s: SecuritySummary }) {
   );
 }
 
+/** One container (or node) with its findings: a summary line that opens
+ * to the finding cards. */
+export function PlaceRow({
+  g,
+  canAccept,
+  onAccept,
+}: {
+  g: PlaceGroup;
+  canAccept: boolean;
+  onAccept: (f: Finding, opts?: AcceptOptions) => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [showAccepted, setShowAccepted] = useState(false);
+  const counts = countsText(g.counts);
+  const id = `place-${g.key.replace(/[^A-Za-z0-9_-]/g, "-")}`;
+  return (
+    <li className="place" data-severity={g.open.length ? g.severity : undefined} data-offline={!g.nodeOnline || undefined}>
+      <button className="place-head" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>
+        <span className="place-chevron" aria-hidden="true">
+          {open ? "▾" : "▸"}
+        </span>
+        {g.open.length > 0 && (
+          <span className="severity-badge" data-severity={g.severity}>
+            {SEVERITY_NAMES[g.severity]}
+          </span>
+        )}
+        <strong>{placeName(g)}</strong>
+        <span className="muted">
+          {g.container ? `on ${g.node}` : ""}
+          {!g.nodeOnline && " (offline; last known settings)"}
+        </span>
+        <span className="place-counts">
+          {counts || "nothing open"}
+          {g.accepted.length > 0 && <span className="muted"> · {g.accepted.length} accepted</span>}
+        </span>
+        {g.kinds.length > 0 && <span className="place-kinds muted small">{g.kinds.join(", ")}</span>}
+      </button>
+      {open && (
+        <div id={id}>
+          {g.open.length > 0 && (
+            <ul className="finding-list">
+              {g.open.map((f) => (
+                <FindingRow key={f.id} f={f} canAccept={canAccept} onAccept={onAccept} inGroup />
+              ))}
+            </ul>
+          )}
+          {g.accepted.length > 0 && g.open.length > 0 && (
+            <p className="small">
+              <button className="link-button" onClick={() => setShowAccepted((v) => !v)} aria-expanded={showAccepted}>
+                {showAccepted ? "Hide" : "Show"} {g.accepted.length} accepted
+              </button>
+            </p>
+          )}
+          {(showAccepted || g.open.length === 0) && g.accepted.length > 0 && (
+            <ul className="finding-list">
+              {g.accepted.map((f) => (
+                <FindingRow key={f.id} f={f} canAccept={canAccept} onAccept={onAccept} inGroup />
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+const VIEW_KEY = "ops.findings.view";
+
+function readView(): "container" | "list" {
+  try {
+    return window.localStorage.getItem(VIEW_KEY) === "list" ? "list" : "container";
+  } catch {
+    return "container";
+  }
+}
+
 export function FindingsSection({ data }: { data: Dashboard }) {
   const [result, setResult] = useState<{
     summary: SecuritySummary;
@@ -279,7 +436,18 @@ export function FindingsSection({ data }: { data: Dashboard }) {
   const [showLow, setShowLow] = useState(false);
   const [nodeFilter, setNodeFilter] = useState("");
   const [ruleFilter, setRuleFilter] = useState("");
+  const [view, setView] = useState<"container" | "list">(readView);
+  const [showQuiet, setShowQuiet] = useState(false);
   const canAccept = data.hub.writable;
+
+  function chooseView(v: "container" | "list") {
+    setView(v);
+    try {
+      window.localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      // Private browsing: the choice lasts until the page is reloaded.
+    }
+  }
 
   useEffect(() => {
     api
@@ -308,20 +476,26 @@ export function FindingsSection({ data }: { data: Dashboard }) {
     }
   }
 
-  const all = result?.items ?? [];
+  const all = useMemo(() => result?.items ?? [], [result]);
   const nodes = useMemo(() => [...new Set(all.map((f) => f.node))].sort((a, b) => a.localeCompare(b)), [all]);
   const rules = useMemo(
     () => [...new Set(all.map((f) => f.rule))].map((r) => [r, ruleLabel(r)]).sort((a, b) => a[1].localeCompare(b[1])),
     [all],
   );
   const filtering = Boolean(nodeFilter || ruleFilter);
-  const items = all.filter((f) => (!nodeFilter || f.node === nodeFilter) && (!ruleFilter || f.rule === ruleFilter));
+  const items = useMemo(
+    () => all.filter((f) => (!nodeFilter || f.node === nodeFilter) && (!ruleFilter || f.rule === ruleFilter)),
+    [all, nodeFilter, ruleFilter],
+  );
   const openAll = all.filter((f) => !f.accepted).length;
   const trend = trendText(result?.trend);
   const open = items.filter((f) => !f.accepted);
   const serious = open.filter((f) => f.severity !== "low");
   const low = open.filter((f) => f.severity === "low");
   const accepted = items.filter((f) => f.accepted);
+  const places = useMemo(() => groupByPlace(items), [items]);
+  const busyPlaces = places.filter((g) => g.open.length > 0);
+  const quietPlaces = places.filter((g) => g.open.length === 0);
 
   return (
     <section className="group">
@@ -364,8 +538,16 @@ export function FindingsSection({ data }: { data: Dashboard }) {
           </p>
         )}
         {result === null && !error && <p className="muted">Loading…</p>}
-        {(nodes.length > 1 || rules.length > 1) && (
+        {result && all.length > 0 && (
           <div className="finding-filters small" role="group" aria-label="Filter findings">
+            <div className="segmented" role="group" aria-label="Show findings">
+              <button type="button" aria-pressed={view === "container"} onClick={() => chooseView("container")}>
+                By container
+              </button>
+              <button type="button" aria-pressed={view === "list"} onClick={() => chooseView("list")}>
+                All findings
+              </button>
+            </div>
             {nodes.length > 1 && (
               <label>
                 Node
@@ -410,35 +592,56 @@ export function FindingsSection({ data }: { data: Dashboard }) {
         )}
         {open.length > 1 && <ReviewByType open={open} canAccept={canAccept} onDone={async () => setResult(await api.findings())} onError={setError} />}
         {result && items.length === 0 && <p className="muted">{filtering ? "No findings match." : "No findings."}</p>}
-        {serious.length > 0 && (
+        {view === "container" && busyPlaces.length > 0 && (
+          <ul className="place-list">
+            {busyPlaces.map((g) => (
+              <PlaceRow key={g.key} g={g} canAccept={canAccept} onAccept={accept} />
+            ))}
+          </ul>
+        )}
+        {view === "container" && quietPlaces.length > 0 && (
+          <p>
+            <button className="link-button" onClick={() => setShowQuiet((v) => !v)} aria-expanded={showQuiet}>
+              {showQuiet ? "Hide" : "Show"} {quietPlaces.length} with only accepted findings
+            </button>
+          </p>
+        )}
+        {view === "container" && showQuiet && (
+          <ul className="place-list">
+            {quietPlaces.map((g) => (
+              <PlaceRow key={g.key} g={g} canAccept={canAccept} onAccept={accept} />
+            ))}
+          </ul>
+        )}
+        {view === "list" && serious.length > 0 && (
           <ul className="finding-list">
             {serious.map((f) => (
               <FindingRow key={f.id} f={f} canAccept={canAccept} onAccept={accept} />
             ))}
           </ul>
         )}
-        {low.length > 0 && (
+        {view === "list" && low.length > 0 && (
           <p>
             <button className="link-button" onClick={() => setShowLow((v) => !v)}>
               {showLow ? "Hide" : "Show"} {low.length} low finding{low.length === 1 ? "" : "s"}
             </button>
           </p>
         )}
-        {showLow && (
+        {view === "list" && showLow && (
           <ul className="finding-list">
             {low.map((f) => (
               <FindingRow key={f.id} f={f} canAccept={canAccept} onAccept={accept} />
             ))}
           </ul>
         )}
-        {accepted.length > 0 && (
+        {view === "list" && accepted.length > 0 && (
           <p>
             <button className="link-button" onClick={() => setShowAccepted((v) => !v)}>
               {showAccepted ? "Hide" : "Show"} {accepted.length} accepted
             </button>
           </p>
         )}
-        {showAccepted && (
+        {view === "list" && showAccepted && (
           <ul className="finding-list">
             {accepted.map((f) => (
               <FindingRow key={f.id} f={f} canAccept={canAccept} onAccept={accept} />

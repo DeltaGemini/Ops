@@ -20,6 +20,7 @@ import hmac
 import secrets
 import time
 from typing import Any
+
 from .db import serialized
 
 SETTING = "device_tokens"

@@ -14,6 +14,7 @@ container; Ops never reads or writes compose files.
 from __future__ import annotations
 
 from typing import Any
+
 from .db import serialized
 
 SETTING = "stack_modes"

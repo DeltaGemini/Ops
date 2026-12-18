@@ -11,25 +11,37 @@ import asyncio
 import json
 import logging
 import time
-from typing import Annotated, Union
+from typing import Annotated
 
 from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
 from pydantic import Field, TypeAdapter, ValidationError
 
-from . import __version__
-from . import control, hostcheck
+from . import __version__, control, hostcheck
 from . import metrics as history
 from . import scans as scanning
-from .models import (ExecResult, Heartbeat, Hello, HostReportMessage, ImagesResult, LiveMetrics, LogsResult, Metrics,
-                     OutageReport, PortScanResult, ScanResult, Snapshot, WorkerPoll)
+from .models import (
+    ExecResult,
+    Heartbeat,
+    Hello,
+    HostReportMessage,
+    ImagesResult,
+    LiveMetrics,
+    LogsResult,
+    Metrics,
+    OutageReport,
+    PortScanResult,
+    ScanResult,
+    Snapshot,
+    WorkerPoll,
+)
 from .replication import CHECKIN_PATH, COPY_PATH, MAX_SETUP, MIN_REQUEST_GAP, SETUP_PATH
 from .state import HubState
 
 log = logging.getLogger("ops.agents")
 
 AgentMessage = TypeAdapter(
-    Annotated[Union[Hello, Snapshot, Heartbeat, Metrics, LiveMetrics, OutageReport, ExecResult, HostReportMessage,
-                    ImagesResult, LogsResult], Field(discriminator="type")]
+    Annotated[Hello | Snapshot | Heartbeat | Metrics | LiveMetrics | OutageReport | ExecResult | HostReportMessage
+    | ImagesResult | LogsResult, Field(discriminator="type")]
 )
 
 AGENT_BODY_LIMIT = 2 * 1024 * 1024 + 64 * 1024  # a scan result is the largest
@@ -153,7 +165,7 @@ def create_agent_app(state: HubState) -> FastAPI:
                     history.record(db, name, msg.model_dump(exclude={"type"}))
                 else:
                     db.touch_node(name)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             log.info("node %s went quiet; closing its connection", name)
             try:
                 await ws.close(code=1001)

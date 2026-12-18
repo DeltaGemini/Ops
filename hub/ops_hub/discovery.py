@@ -188,7 +188,6 @@ def container_url(
     A container on another container's network uses that container's
     published ports; one on the host's network uses its service's usual
     web port, since host networking publishes nothing."""
-    labels = container.get("labels") or {}
     label = label_url(container)
     if label:
         return label

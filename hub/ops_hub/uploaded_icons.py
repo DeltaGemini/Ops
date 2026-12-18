@@ -14,6 +14,7 @@ import hashlib
 import re
 import time
 from typing import Any
+
 from .db import serialized
 
 SETTING = "uploaded_icons"

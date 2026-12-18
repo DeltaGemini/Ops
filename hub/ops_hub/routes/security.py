@@ -7,11 +7,11 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
+from .. import audit
 from ..models import (
     AcceptBody,
     AcceptManyBody,
 )
-from .. import audit
 from ..state import HubState
 from .deps import get_state, require_admin, require_writable
 

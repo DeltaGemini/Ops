@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "hub"))
 from ops_hub import metrics  # noqa: E402
 from ops_hub.db import Database  # noqa: E402
 from ops_hub.registry import parse_ref  # noqa: E402
+from ops_hub.scans import SCANS_SETTING  # noqa: E402
 from ops_hub.updates import SETTING as UPDATES_SETTING  # noqa: E402
 from ops_hub.updates import image_key  # noqa: E402
 
@@ -58,6 +59,50 @@ NODES = {
         ("vaultwarden", "vaultwarden/server:1.32.5", [8081]),
     ]),
 }
+
+
+# Made-up image scans: (os, [(package, installed, fixed, critical, high)]).
+SCANS = {
+    "immich-server": ("debian 13.7", [("libvips42", "8.16.1-1", "8.16.1-1+deb13u1", 2, 5),
+                                      ("openssl, libssl3t64", "3.5.1-1", "3.5.1-1+deb13u2", 1, 3),
+                                      ("node-tar", "7.4.3", "", 0, 2)]),
+    "jellyfin": ("ubuntu 24.04", [("libsqlite3-0", "3.45.1-1", "3.45.1-1ubuntu2.5", 0, 4),
+                                  ("gnutls28, libgnutls30", "3.8.3-1", "", 0, 2)]),
+    "qbittorrent": ("alpine 3.22.2", [("busybox, ssl_client", "1.37.0-r18", "1.37.0-r20", 0, 3)]),
+    "homeassistant": ("alpine 3.22.2", [("aiohttp", "3.12.4", "3.12.14", 0, 1)]),
+}
+
+
+def scan_results(images: dict) -> dict:
+    out = {}
+    for _, arch, apps in NODES.values():
+        for name, image, _ in apps:
+            if name not in SCANS:
+                continue
+            entry = images[image_key(parse_ref(image), arch)]
+            digest = entry["ids"][arch]
+            entry["ids"]["manifest"] = digest
+            os_name, packages = SCANS[name]
+            vulns = []
+            for pkg, installed, fixed, crit, high in packages:
+                for i in range(crit + high):
+                    vulns.append({"id": f"CVE-2026-{abs(hash((name, pkg, i))) % 90000 + 10000}",
+                                  "severity": "critical" if i < crit else "high", "package": pkg,
+                                  "installed": installed, "fixed": fixed, "title": f"{pkg.split(',')[0]}: made-up issue",
+                                  "url": ""})
+            crit = sum(c for *_, c, _ in packages)
+            high = sum(h for *_, h in packages)
+            out[digest] = {
+                "image": image, "arch": arch, "scanned_at": time.time() - 7200, "worker": "demo", "ok": True,
+                "error": None, "scanner": "trivy", "scanner_version": "0.77.0", "db_updated_at": "", "os": os_name,
+                "counts": {"critical": crit, "high": high, "medium": 9, "low": 14},
+                "fixable": {"critical": sum(c for _, _, f, c, _ in packages if f),
+                            "high": sum(h for _, _, f, _, h in packages if f)},
+                "kernel": {}, "checked": [f"os-pkgs ({os_name.split()[0]})"], "vulns": vulns,
+                "packages": [{"name": pkg, "installed": installed, "fixed": fixed, "critical": c, "high": h,
+                              "fixable": (c + h) if fixed else 0} for pkg, installed, fixed, c, h in packages],
+            }
+    return out
 
 
 def local_id(name: str) -> str:
@@ -167,7 +212,9 @@ def main() -> int:
             t = now - i * 30
             metrics.record(db, node, reading(node, t), now=t)
         db.set_snapshot(node, snapshot(node))
-    db.set_setting(UPDATES_SETTING, update_results())
+    updates = update_results()
+    db.set_setting(SCANS_SETTING, scan_results(updates["images"]))
+    db.set_setting(UPDATES_SETTING, updates)
     answer_ports()
     print("demo data written; refreshing every 20 s (Ctrl-C to stop)")
     try:
