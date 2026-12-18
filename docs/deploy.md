@@ -1403,6 +1403,7 @@ Hub:
 | `OPS_UPDATE_INTERVAL` | `21600` | primary only: seconds between image update checks (3600 to 604800), or `0` for Check now only |
 | `OPS_SCAN_WINDOW` | `01-06` | hours (hub local time) when images are rescanned, for example `22-05`; `any` for any time. Images never scanned are scanned at once |
 | `OPS_PORT_SCAN` | `on` | hand the scanner worker a daily port scan of each node's LAN address (inside the scan window); `off` to stop |
+| `OPS_SERVICE_CHECKS` | `on` | check once a minute that each running container's web address answers (shown on its tile, alert when it stops); `off` to stop |
 | `OPS_TAILSCALE_CLIENT_ID` | – | Tailscale OAuth client ID (devices read scope), to check the tailnet's devices |
 | `OPS_TAILSCALE_CLIENT_SECRET_FILE` | – | file holding that client's secret |
 | `OPS_TAILSCALE_TAILNET` | `-` | the tailnet to check; `-` means the client's own tailnet |

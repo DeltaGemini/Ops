@@ -65,6 +65,8 @@ class Settings:
     scan_window: tuple[int, int] | None = (1, 6)
     # Hand the worker nightly port scans of the nodes' LAN addresses.
     port_scan: bool = True
+    # Check once a minute that each container's web address answers.
+    service_checks: bool = True
     # Dashboard TLS: "off", "self-signed" or "files" (owner's certificate).
     web_tls: str = "off"
     web_tls_cert_file: Path | None = None
@@ -194,6 +196,7 @@ class Settings:
             update_interval=_update_interval(env.get("OPS_UPDATE_INTERVAL", "21600")),
             scan_window=_scan_window(env.get("OPS_SCAN_WINDOW", "01-06")),
             port_scan=_on_off(env.get("OPS_PORT_SCAN", "on"), "OPS_PORT_SCAN"),
+            service_checks=_on_off(env.get("OPS_SERVICE_CHECKS", "on"), "OPS_SERVICE_CHECKS"),
             tailscale_client_id=env.get("OPS_TAILSCALE_CLIENT_ID", "").strip() or None,
             tailscale_secret_file=path("OPS_TAILSCALE_CLIENT_SECRET_FILE"),
             tailscale_tailnet=_tailnet(env.get("OPS_TAILSCALE_TAILNET", "-")),

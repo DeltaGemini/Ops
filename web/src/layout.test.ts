@@ -222,6 +222,10 @@ describe("needsAttention", () => {
     expect(needsAttention(ctr(container("node-a", "app", { state: "restarting" })), none)).toBe(true);
     const down = container("node-a", "app", { widget: { status: "down" } as Container["widget"] });
     expect(needsAttention(ctr(down), none)).toBe(true);
+    const app = container("node-a", "app");
+    const check = { status: 502, ms: 40, error: null, checked_at: 1, down_since: 1 };
+    expect(needsAttention(ctr(app), { ...none, services: { [app.key]: { ...check, ok: false } } })).toBe(true);
+    expect(needsAttention(ctr(app), { ...none, services: { [app.key]: { ...check, ok: true } } })).toBe(false);
   });
 
   it("flags the security widget only for alerting findings", () => {

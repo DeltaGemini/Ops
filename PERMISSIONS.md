@@ -483,6 +483,15 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   an `ops.url` label pointing at another host gets no credentials until you
   set the widget's address. An `ops.url` label is used only if it is an
   `http://` or `https://` address.
+- **Service checks:** every minute each hub sends one `GET` to the web
+  address of every running container with one, on online nodes: the
+  address set on its tile, or the one Ops worked out from its published
+  ports or `ops.url` label (`http://` and `https://` only). No credentials
+  or cookies are sent, redirects aren't followed, at most 4 KB of the reply
+  is read, requests time out after 5 s and certificates aren't checked
+  (only whether something answers). Answer times are kept in memory only,
+  never in `ops.db`. An address that answered and then fails three checks
+  in a row raises a `services` alert. `OPS_SERVICE_CHECKS=off` stops them.
 - **Image update checks (primary only):** every `OPS_UPDATE_INTERVAL`
   seconds (6 hours by default; `0` turns the schedule off) and when you
   press Check now (at most once a minute), the primary asks the registry of
@@ -674,6 +683,7 @@ program into a volume the worker mounts read-only at `/scanner`.
 | Scanner worker | the registry of each image it scans (for example `registry-1.docker.io` and `auth.docker.io`, `ghcr.io`, `lscr.io`) and the CDN hosts they redirect to | read the image's manifests and layers: anonymous, read-only |
 | Scanner worker | `mirror.gcr.io` and `ghcr.io` (and the hosts they redirect to) | download Trivy's vulnerability database (and, for images with Java packages, its Java database); Trivy checks for a newer one before a scan when its copy is older than its next scheduled update |
 | Hub | each discovered service's address on your network | service widgets (reachability, and stats once credentials are set) |
+| Either hub | each running container's web address (its tile's address, or the one Ops worked out) | service checks: one GET a minute, nothing sent, answer time kept in memory (`OPS_SERVICE_CHECKS=off` to stop) |
 | Hub | your ntfy server (`OPS_NTFY_URL`), if configured | alerts |
 | Hub in control (the primary, or the standby after a takeover) | the registry of each image in use (for example `registry-1.docker.io` and `auth.docker.io`, `ghcr.io`, `lscr.io`, `quay.io`) and the CDN hosts they redirect to | image update checks: anonymous, read-only, every 6 hours by default and on Check now |
 | Executor (when a Wake-on-LAN action runs) | the action's broadcast address on your network (`255.255.255.255` or a private address), UDP port 9 | one magic packet per run; nothing is received |

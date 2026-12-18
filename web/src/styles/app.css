@@ -2017,6 +2017,16 @@ select {
   flex-basis: 100%;
 }
 
+.down-badge {
+  display: inline-block;
+  padding: 0 var(--ops-space-1);
+  border-radius: var(--ops-radius-pill);
+  background: var(--ops-color-critical-bg);
+  color: var(--ops-color-critical);
+  font-size: var(--ops-text-xs);
+  font-weight: 700;
+}
+
 .updates-icon {
   display: inline-flex;
   align-items: center;

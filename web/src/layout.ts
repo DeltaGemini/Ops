@@ -238,7 +238,7 @@ export const DISK_FULL_SOON_DAYS = 30;
 /** Whether a tile shows something to deal with, for "Problems only": an
  * offline or hot node, a nearly full disk, an unhealthy container or one
  * whose service doesn't answer, and open critical or high findings. */
-export function needsAttention(item: Item, data: Pick<Dashboard, "alerts" | "security">): boolean {
+export function needsAttention(item: Item, data: Pick<Dashboard, "alerts" | "security" | "services">): boolean {
   switch (item.kind) {
     case "node": {
       const n = item.node;
@@ -250,6 +250,7 @@ export function needsAttention(item: Item, data: Pick<Dashboard, "alerts" | "sec
     case "container": {
       const h = containerHealth(item.container, item.node.online);
       if (h === "critical" || h === "warning") return true;
+      if (data.services?.[item.key]?.ok === false) return true;
       const w = item.container.widget?.status;
       return w === "down" || w === "error";
     }

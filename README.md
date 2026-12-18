@@ -45,7 +45,7 @@ them back when you ask, and checks the whole setup for security problems.
   machines, and send Wake-on-LAN packets, from tiles or as named actions.
   All of these are off until you turn them on per machine.
 - **Alerts.** Machines going offline, running hot, containers that crash,
-  keep restarting or turn unhealthy, failed updates and new critical
+  keep restarting, turn unhealthy or stop answering on their web address, failed updates and new critical
   findings go to your own [ntfy](https://ntfy.sh) server, with
   optional daily or weekly summaries. Snooze a machine while you work on
   it. Back at the dashboard, **Since your last visit** lists what changed,

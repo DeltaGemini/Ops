@@ -328,7 +328,10 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
     from .monitor import Monitor
 
     async def run() -> None:
-        background = [asyncio.create_task(Monitor(state).run()), asyncio.create_task(state.widgets.run())]
+        monitor = Monitor(state)
+        background = [asyncio.create_task(monitor.run()), asyncio.create_task(state.widgets.run())]
+        if state.services is not None:
+            background.append(asyncio.create_task(state.services.run(monitor)))
         if state.live is not None:
             background.append(asyncio.create_task(state.live.run()))
         if state.jobs is not None:

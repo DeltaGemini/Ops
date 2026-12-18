@@ -479,6 +479,19 @@ export interface Dashboard {
   /** The owner's background image, if any: its version and how strongly it shows (0 to 1). */
   background?: { version: string; opacity: number } | null;
   security?: SecuritySummary;
+  /** Service checks by tile key: whether each container's web address answers (only addresses that have answered
+   * at least once). */
+  services?: Record<string, ServiceCheck>;
+}
+
+export interface ServiceCheck {
+  ok: boolean;
+  /** HTTP status of the last check; 0 when nothing answered. */
+  status: number;
+  ms: number;
+  error: string | null;
+  checked_at: number;
+  down_since: number | null;
 }
 
 export interface Theme {

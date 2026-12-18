@@ -27,9 +27,9 @@ import {
   waitingUpdates,
   sectionHealth,
 } from "../layout";
-import type { Dashboard as DashboardData, Group, Layout, Link, Size } from "../types";
+import type { Dashboard as DashboardData, Group, Layout, Link, ServiceCheck, Size } from "../types";
 import { IconCdn } from "./AppIcon";
-import { SecurityData, Tile, UpdatesData } from "./Tiles";
+import { SecurityData, ServiceData, Tile, UpdatesData } from "./Tiles";
 import { WidgetDialog } from "./WidgetDialog";
 import { DashboardTools } from "./DashboardTools";
 import { useNarrow } from "../narrow";
@@ -45,6 +45,8 @@ const NEXT_NODE_SIZE: Record<Size, Size> = { s: "m", m: "l", l: "strip", strip: 
 
 /** Section colours repeat after this many sections. */
 const SECTION_COLOURS = 8;
+
+const NO_SERVICES: Record<string, ServiceCheck> = {};
 
 interface Props {
   data: DashboardData;
@@ -185,6 +187,7 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery, toolsSlot 
     <IconCdn.Provider value={data.hub.icon_cdn ?? null}>
       <UpdatesData.Provider value={{ summary: data.updates ?? null, waiting }}>
       <SecurityData.Provider value={data.security ?? null}>
+      <ServiceData.Provider value={data.services ?? NO_SERVICES}>
       <ControlProvider enabled={data.hub.writable && data.hub.role === "primary" && !editing}>
       <main className={`page dashboard-page${editing ? " editing" : ""}${details ? " details" : ""}`}>
         <h1 className="visually-hidden" tabIndex={-1}>
@@ -456,6 +459,7 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery, toolsSlot 
         )}
       </main>
       </ControlProvider>
+      </ServiceData.Provider>
       </SecurityData.Provider>
       </UpdatesData.Provider>
     </IconCdn.Provider>

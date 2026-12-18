@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createContext, useContext, type ReactNode } from "react";
-import { ago, bytes, number } from "../format";
+import { ago, bytes, clock, number } from "../format";
 import { containerHealth, type Health, type Item } from "../layout";
 import { findingPlace } from "../security";
 import type {
@@ -10,6 +10,7 @@ import type {
   Link,
   NodeView,
   SecuritySummary,
+  ServiceCheck,
   Size,
   UpdateSummary,
   WidgetStat,
@@ -28,6 +29,13 @@ export const UpdatesData = createContext<{
 
 /** What the Security widget shows; provided by the dashboard. */
 export const SecurityData = createContext<SecuritySummary | null>(null);
+
+/** Service checks by tile key; provided by the dashboard. */
+export const ServiceData = createContext<Record<string, ServiceCheck>>({});
+
+function serviceProblem(s: ServiceCheck): string {
+  return s.status ? `HTTP ${s.status}` : (s.error ?? "no answer");
+}
 
 function SecurityBody({ title, size, editing }: { title: string; size: Size; editing: boolean }) {
   const s = useContext(SecurityData);
@@ -281,6 +289,7 @@ function ContainerBody({
   showNode?: boolean;
 }) {
   const health = containerHealth(c, node.online);
+  const service = useContext(ServiceData)[c.key];
   const update = updateText(c.update);
   const ports = c.ports.filter((p) => p.public).map((p) => `${p.public}${p.type === "udp" ? "/udp" : ""}`);
   const state = stateLabel(c, health);
@@ -321,6 +330,22 @@ function ContainerBody({
           <div className="tile-meta-ports">
             <dt>Ports</dt>
             <dd>{ports.slice(0, 4).join(", ")}</dd>
+          </div>
+        )}
+        {node.online && service && !service.ok && (
+          <div className="tile-update tile-service-down" title={c.url ?? undefined}>
+            <dt>
+              <span className="down-badge">Not answering</span>
+            </dt>
+            <dd>
+              {serviceProblem(service)} since {clock(service.down_since ?? service.checked_at)}
+            </dd>
+          </div>
+        )}
+        {node.online && service?.ok && (
+          <div className="tile-meta-web" title={`The web address answered in ${service.ms} ms`}>
+            <dt>Web</dt>
+            <dd>{service.ms} ms</dd>
           </div>
         )}
         {update && (

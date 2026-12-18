@@ -65,9 +65,10 @@ def get(
     basic: tuple[str, str] | None = None,
     insecure_tls: bool = False,
     timeout: float = 5.0,
+    max_body: int = MAX_BODY,
 ) -> Response:
     """GET url. Never raises for network or HTTP errors; inspect status."""
-    return _send("GET", url, None, headers, basic, insecure_tls, timeout)
+    return _send("GET", url, None, headers, basic, insecure_tls, timeout, max_body)
 
 
 def post_form(
@@ -92,6 +93,7 @@ def _send(
     basic: tuple[str, str] | None,
     insecure_tls: bool,
     timeout: float,
+    max_body: int = MAX_BODY,
 ) -> Response:
     req = urllib.request.Request(url, data=data, method=method,
                                  headers={"Accept": "application/json", **(headers or {})})
@@ -102,7 +104,7 @@ def _send(
     cookies: tuple[str, ...] = ()
     try:
         with _opener(insecure_tls).open(req, timeout=timeout) as resp:
-            body = resp.read(MAX_BODY)
+            body = resp.read(max_body)
             status = resp.status
             cookies = tuple(c.split(";", 1)[0].strip() for c in resp.headers.get_all("Set-Cookie") or [])
     except urllib.error.HTTPError as exc:

@@ -259,4 +259,5 @@ def build_dashboard(state: HubState) -> dict[str, Any]:
         "theme": state.db.get_setting("theme") or DEFAULT_THEME,
         "density": state.db.get_setting("density") or "auto",
         "background": background.summary(state.db),
+        "services": state.services.view() if state.services is not None else {},
     }
