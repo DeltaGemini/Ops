@@ -36,6 +36,8 @@ import type {
   WidgetType,
   WidgetView,
   UploadedIcon,
+  ImageReport,
+  LogTail,
 } from "./types";
 
 export class ApiError extends Error {
@@ -114,6 +116,13 @@ export const api = {
   applyUpdates: (keys: string[], stopOnFailure = false) =>
     request<UpdateJob>("POST", "/updates/apply", { keys, confirm: true, stop_on_failure: stopOnFailure }),
   rollback: (key: string) => request<UpdateJob>("POST", "/updates/rollback", { key, confirm: true }),
+  images: () => request<ImageReport>("GET", "/images"),
+  refreshImages: () => request<ImageReport>("POST", "/images/refresh"),
+  containerLogs: (node: string, container: string, lines: number) =>
+    request<LogTail>(
+      "GET",
+      `/nodes/${encodeURIComponent(node)}/containers/${encodeURIComponent(container)}/logs?lines=${lines}`,
+    ),
   updateJobs: (limit = 20) => request<{ jobs: UpdateJob[] }>("GET", `/updates/jobs?limit=${limit}`),
   controlContainer: (key: string, action: ControlAction) =>
     request<UpdateJob>("POST", "/containers/control", { key, action, confirm: true }),

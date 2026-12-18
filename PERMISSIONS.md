@@ -20,10 +20,24 @@ Runs on every node. **Read-only**: it never changes anything on the node.
   - `GET /containers/{id}/stats?stream=false&one-shot=true`, for running
     containers only, every 30 seconds, at most four at a time: CPU,
     memory and network counters for the tiles
+  - `GET /images/json?shared-size=1`, only when a hub asks (someone opened
+    the image cleanup report), at most once a minute however many hubs
+    ask: each image's ID, tags, creation time, size and the part of it
+    shared with other images. Image labels and configuration are not
+    decoded
+  - `GET /containers/{id}/logs?stdout=1&stderr=1&timestamps=1&tail=N`,
+    only when the node's owner sets `OPS_CONTAINER_LOGS=on` (off by
+    default) and a hub asks for one container's log (someone pressed
+    **Show log**): never followed, at most 1,000 lines and 2 MB read, at
+    most two at a time, only for a container the agent itself reports
 
-  Recommended socket proxy settings: `CONTAINERS=1`, `VERSION=1` (on by
-  default), `POST=0`, everything else off. The socket proxy is the only
-  component that mounts `/var/run/docker.sock`, read-only.
+  Recommended socket proxy settings: `CONTAINERS=1`, `IMAGES=1` (for the
+  image cleanup report), `VERSION=1` (on by default), `POST=0`, everything
+  else off. With `POST=0` the proxy refuses every request other than a
+  `GET`. Note that `CONTAINERS=1` lets anything that can reach the
+  proxy read container logs, whatever `OPS_CONTAINER_LOGS` says, so keep
+  the proxy bound to `127.0.0.1`. The socket proxy is the only component
+  that mounts `/var/run/docker.sock`, read-only.
 - **What it reports per container:** id (first 12 characters), name, image,
   image id, state, status text, creation time, published ports, and only
   these labels: `com.docker.compose.project`, `com.docker.compose.service`,
@@ -35,7 +49,17 @@ Runs on every node. **Read-only**: it never changes anything on the node.
   number of devices, and its mounts (type, host path, container path,
   writable). From the statistics it reports only CPU use, memory in use
   and its limit, and network bytes received and sent per second. It never reads or sends environment variables (they are not
-  even decoded), commands or logs.
+  even decoded) or commands.
+- **On request from a hub** (answered over the existing connection, kept
+  nowhere on the node):
+  - the node's image list, as above, for the image cleanup report;
+  - with `OPS_CONTAINER_LOGS=on` only, the last lines (100 to 1,000) of one
+    container's output, stdout and stderr, with Docker's timestamps.
+    Terminal colour codes and other control characters are removed, lines
+    are cut at 2,000 characters and the answer at 256 KB (newest lines
+    kept). The agent never writes log lines to its own log. Logs can hold
+    secrets, which is why this is off unless the node's owner turns it on;
+    the hello message tells the hubs whether it is.
 - **Host metrics**, every 30 s (`OPS_METRICS_INTERVAL`), from the kernel
   or with `GET` requests to addresses the node's owner configured. While a
   hub asks for live readings (someone has its dashboard open), the agent
@@ -299,6 +323,19 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   browser's last visit. It is worked out from what the hub already keeps;
   nothing new is stored on the hub. The browser keeps the time of its last
   visit in its own local storage (`ops.lastVisit`).
+- **Image cleanup report:** `GET /api/v1/images` and
+  `POST /api/v1/images/refresh` (admin login only, read-only, allowed on a
+  standby too). A refresh asks every connected agent for its image list, at
+  most every 30 seconds, and compares it with the containers that node
+  reports. The lists are kept in memory only, never in `ops.db`, and are
+  gone after a restart. Ops never removes an image.
+- **Container logs:** `GET /api/v1/nodes/{node}/containers/{name}/logs`
+  (admin login only; device tokens can't; read-only, allowed on a standby
+  too) asks that node's agent for the last lines of one container's log and
+  passes them to the browser with `Cache-Control: no-store`. Nothing is
+  stored and the lines never reach the hub's own log, which records only
+  who read which container's log and how many lines. Refused unless the
+  node's agent has `OPS_CONTAINER_LOGS=on`.
 - **Docker socket and root:** none. The hub never touches Docker and runs as a
   non-root user (uid 10001 in the image).
 - **Data directory** (`OPS_DATA_DIR`, `/data` in the image):
@@ -628,7 +665,7 @@ program into a volume the worker mounts read-only at `/scanner`.
 | Component | Destination | Purpose |
 |---|---|---|
 | Agent | the hubs listed in `OPS_HUB_URLS` | report status (WebSocket over TLS); while on a later hub, a TLS handshake with each earlier one every minute |
-| Agent | the Docker socket proxy (`OPS_DOCKER_HOST`, normally `127.0.0.1`) | read containers |
+| Agent | the Docker socket proxy (`OPS_DOCKER_HOST`, normally `127.0.0.1`) | read containers; images and one container's log only when a hub asks |
 | Agent | Glances (`OPS_GLANCES_URL`, normally `127.0.0.1`) | read host metrics |
 | Agent | each URL in `OPS_METRIC_SOURCES` | read one sensor value each |
 | Agent running directly on a pacman host | the mirrors in `/etc/pacman.d/mirrorlist` | `checkupdates`, every 6 hours, for the host report |

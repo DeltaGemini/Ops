@@ -30,6 +30,7 @@ import (
 	"ops/agent/internal/executor"
 	"ops/agent/internal/hostreport"
 	"ops/agent/internal/metrics"
+	"ops/agent/internal/ondemand"
 	"ops/agent/internal/snapshot"
 )
 
@@ -80,6 +81,10 @@ type Agent struct {
 	// HostReportEvery (6 hours by default) and is sent to every hub.
 	HostReport      func(ctx context.Context) hostreport.Report
 	HostReportEvery time.Duration
+	// OnDemand answers a hub's requests for the image list and a
+	// container's log tail. Optional; nil answers that they aren't
+	// available.
+	OnDemand *ondemand.Reader
 
 	// Backoff limits; zero values use sensible defaults.
 	MinBackoff, MaxBackoff time.Duration
@@ -375,6 +380,10 @@ func (a *Agent) session(ctx context.Context, h config.Hub, l *link) error {
 			switch msg.Type {
 			case "exec":
 				go a.relay(ctx, msg, send)
+			case "images":
+				go a.answerImages(ctx, msg, send)
+			case "logs":
+				go a.answerLogs(ctx, data, msg, send)
 			case "live":
 				if r, ok := clampLive(msg); ok {
 					select {
@@ -392,6 +401,8 @@ func (a *Agent) session(ctx context.Context, h config.Hub, l *link) error {
 		"type": "hello", "agent_version": a.Version,
 		"node_name": a.Config.NodeName, "address": a.Config.Address,
 		"executor": a.Config.ExecutorSocket != "",
+		"images":   a.OnDemand != nil && a.OnDemand.Docker != nil,
+		"logs":     a.OnDemand != nil && a.OnDemand.Docker != nil && a.OnDemand.LogsOn,
 	}); err != nil {
 		return fmt.Errorf("hello: %w", err)
 	}
@@ -482,12 +493,17 @@ func (a *Agent) wait(ctx context.Context, conn *websocket.Conn, readErr <-chan e
 // the executor; "live" asks for quick readings every Every seconds for the
 // next For seconds (a dashboard is open), and is renewed while it stays
 // open.
+//
+// "images" asks for the node's image list and "logs" for the last Lines
+// lines of one Container's log; both are answered once and kept nowhere.
 type hubMessage struct {
-	Type     string          `json:"type"`
-	Request  string          `json:"request"`
-	Envelope json.RawMessage `json:"envelope"`
-	Every    float64         `json:"every"`
-	For      float64         `json:"for"`
+	Type      string          `json:"type"`
+	Request   string          `json:"request"`
+	Envelope  json.RawMessage `json:"envelope"`
+	Every     float64         `json:"every"`
+	For       float64         `json:"for"`
+	Container string          `json:"container"`
+	Lines     int             `json:"lines"`
 }
 
 // Live readings: how long a reading is shared between hubs, the fastest
@@ -565,4 +581,49 @@ func (a *Agent) relay(ctx context.Context, msg hubMessage, send func(any) error)
 		return
 	}
 	reply(raw)
+}
+
+// answerImages sends the node's image list to the hub that asked.
+func (a *Agent) answerImages(ctx context.Context, msg hubMessage, send func(any) error) {
+	if msg.Request == "" || len(msg.Request) > 64 {
+		return
+	}
+	var result ondemand.Images
+	if a.OnDemand == nil {
+		result = ondemand.Images{Images: []ondemand.Image{}, Error: "this agent doesn't read images"}
+	} else {
+		result = a.OnDemand.Images(ctx)
+	}
+	if err := send(map[string]any{"type": "images_result", "request": msg.Request, "result": result}); err != nil {
+		a.Log.Warn("couldn't send the image list to the hub", "error", err)
+	}
+}
+
+// answerLogs sends the tail of one container's log to the hub that asked.
+// Only a container in the agent's own report can be named. The lines are
+// never logged or kept here.
+func (a *Agent) answerLogs(ctx context.Context, data *shared, msg hubMessage, send func(any) error) {
+	if msg.Request == "" || len(msg.Request) > 64 {
+		return
+	}
+	result := ondemand.Logs{Lines: []ondemand.Line{}}
+	if a.OnDemand == nil {
+		result.Error = "this agent doesn't read container logs"
+	} else {
+		id := ""
+		for _, c := range data.snapshot(ctx).Containers {
+			if msg.Container != "" && c.Name == msg.Container {
+				id = c.ID
+				break
+			}
+		}
+		if id == "" {
+			result.Error = "no container with that name on this node"
+		} else {
+			result = a.OnDemand.Tail(ctx, id, msg.Lines)
+		}
+	}
+	if err := send(map[string]any{"type": "logs_result", "request": msg.Request, "result": result}); err != nil {
+		a.Log.Warn("couldn't send a log tail to the hub", "error", err)
+	}
 }

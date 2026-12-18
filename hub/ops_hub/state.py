@@ -47,6 +47,8 @@ class HubState:
     streams: Any = None
     # Live tiles: quick readings while a dashboard is open.
     live: Any = None
+    # Image lists and log tails read from agents on request.
+    reads: Any = None
     # {node: {mount: days until full}}, worked out hourly by the monitor.
     forecasts: dict[str, dict[str, float]] = field(default_factory=dict)
     # build_nodes(): each node's containers, until its snapshot, address or
@@ -102,6 +104,9 @@ class HubState:
         from .live import Live
 
         state.live = Live(state, every=settings.live_interval)
+        from .ondemand import Reads
+
+        state.reads = Reads(state)
         return state
 
     @property

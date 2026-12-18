@@ -47,6 +47,11 @@ type Config struct {
 	// natively (an agent running directly on the host), "off" doesn't,
 	// "auto" (the default) means on unless the agent runs in a container.
 	HostReport string
+
+	// ContainerLogs lets a hub read the tail of a container's log on
+	// request (OPS_CONTAINER_LOGS=on). Off by default: logs can hold
+	// secrets.
+	ContainerLogs bool
 }
 
 var fingerprintRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
@@ -102,6 +107,13 @@ func Load(getenv func(string) string) (*Config, error) {
 	}
 	if c.HostReport != "auto" && c.HostReport != "on" && c.HostReport != "off" {
 		return nil, fmt.Errorf("OPS_HOST_REPORT must be auto, on or off; got %q", c.HostReport)
+	}
+	switch v := strings.ToLower(strings.TrimSpace(getenv("OPS_CONTAINER_LOGS"))); v {
+	case "", "off":
+	case "on":
+		c.ContainerLogs = true
+	default:
+		return nil, fmt.Errorf("OPS_CONTAINER_LOGS must be on or off; got %q", v)
 	}
 	c.ExecutorSocket = strings.TrimSpace(getenv("OPS_EXECUTOR_SOCKET"))
 	if strings.EqualFold(c.ExecutorSocket, "off") {

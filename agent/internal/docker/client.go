@@ -62,6 +62,9 @@ func (c *Client) get(ctx context.Context, path string, out any) error {
 	}
 	defer resp.Body.Close()
 	body := io.LimitReader(resp.Body, 32<<20)
+	if resp.StatusCode == http.StatusForbidden {
+		return ErrForbidden{Path: strings.SplitN(path, "?", 2)[0]}
+	}
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(body, 512))
 		return fmt.Errorf("docker API %s: %s %s", path, resp.Status, strings.TrimSpace(string(msg)))
@@ -173,4 +176,75 @@ func (c *Client) ContainerStats(ctx context.Context, id string) (Stats, error) {
 	var out Stats
 	err := c.get(ctx, "/containers/"+url.PathEscape(id)+"/stats?stream=false&one-shot=true", &out)
 	return out, err
+}
+
+// Image is one image as the image list shows it. Labels and the image's
+// configuration are never decoded.
+type Image struct {
+	ID          string   `json:"Id"`
+	RepoTags    []string `json:"RepoTags"`
+	RepoDigests []string `json:"RepoDigests"`
+	Created     int64    `json:"Created"`
+	Size        int64    `json:"Size"`
+	// SharedSize is the part of Size shared with other images, or -1 when
+	// the daemon didn't work it out.
+	SharedSize int64 `json:"SharedSize"`
+}
+
+// Images lists the node's images (GET only; intermediate layers left out).
+// shared-size asks the daemon how much of each image other images share,
+// so the report can say how much removing it would really free.
+func (c *Client) Images(ctx context.Context) ([]Image, error) {
+	var out []Image
+	err := c.get(ctx, "/images/json?shared-size=1", &out)
+	return out, err
+}
+
+// ErrForbidden marks an endpoint the socket proxy doesn't allow.
+type ErrForbidden struct{ Path string }
+
+func (e ErrForbidden) Error() string {
+	return "docker API " + e.Path + ": 403 Forbidden by the socket proxy"
+}
+
+// Logs reads the last tail lines of a container's output (GET only, never
+// followed), with timestamps. It returns the raw body, at most limit bytes,
+// and whether it is multiplexed (stdout and stderr in 8-byte framed
+// chunks, for containers without a TTY) or raw.
+func (c *Client) Logs(ctx context.Context, id string, tail, limit int) ([]byte, bool, error) {
+	path := fmt.Sprintf("/containers/%s/logs?stdout=1&stderr=1&timestamps=1&tail=%d", url.PathEscape(id), tail)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, nil)
+	if err != nil {
+		return nil, false, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden {
+		return nil, false, ErrForbidden{Path: "/containers/{id}/logs"}
+	}
+	if resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return nil, false, fmt.Errorf("docker API logs: %s %s", resp.Status, strings.TrimSpace(string(msg)))
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)))
+	if err != nil {
+		return nil, false, err
+	}
+	ct := resp.Header.Get("Content-Type")
+	switch {
+	case strings.Contains(ct, "multiplexed-stream"):
+		return body, true, nil
+	case strings.Contains(ct, "raw-stream"):
+		return body, false, nil
+	}
+	// Older daemons say application/octet-stream either way: a multiplexed
+	// body starts with a stream number (0 to 2) and three zero bytes.
+	return body, looksMultiplexed(body), nil
+}
+
+func looksMultiplexed(b []byte) bool {
+	return len(b) >= 8 && b[0] <= 2 && b[1] == 0 && b[2] == 0 && b[3] == 0
 }

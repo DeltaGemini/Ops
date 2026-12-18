@@ -66,6 +66,7 @@ lets the agent read Docker and nothing else.
     restart: unless-stopped
     environment:
       CONTAINERS: 1
+      IMAGES: 1
       VERSION: 1
       EVENTS: 0
       POST: 0

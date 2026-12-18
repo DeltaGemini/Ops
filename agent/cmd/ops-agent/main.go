@@ -24,6 +24,7 @@ import (
 	"ops/agent/internal/listen"
 	"ops/agent/internal/metrics"
 	"ops/agent/internal/netstate"
+	"ops/agent/internal/ondemand"
 	"ops/agent/internal/snapshot"
 )
 
@@ -69,6 +70,14 @@ func main() {
 	agent := &hubconn.Agent{
 		Config: cfg, Source: collector, Metrics: mc, Version: version, Log: logger,
 		NetCheck: func() string { return netstate.Check("/proc", "/sys") },
+	}
+	od := &ondemand.Reader{LogsOn: cfg.ContainerLogs}
+	if collector.Docker != nil {
+		od.Docker = collector.Docker.(*docker.Client)
+	}
+	agent.OnDemand = od
+	if cfg.ContainerLogs {
+		logger.Info("container logs on: a hub may read the last lines of a container's log when someone asks")
 	}
 	if cfg.HostReport == "on" || (cfg.HostReport == "auto" && !inContainer()) {
 		reader := &hostreport.Reader{Run: hostreport.ExecRunner{}, Root: "/", Source: "agent"}
