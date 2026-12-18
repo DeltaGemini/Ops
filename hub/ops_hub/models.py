@@ -552,6 +552,18 @@ class WorkerPoll(BaseModel):
     port_scan: bool = False
 
 
+class PackageSummary(BaseModel):
+    """One package's (or package group's) share of an image's critical and
+    high vulnerabilities, over all of them (workers 0.42 and later)."""
+    model_config = ConfigDict(extra="ignore")
+    name: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+    installed: Annotated[str, StringConstraints(max_length=120)] = ""
+    fixed: Annotated[str, StringConstraints(max_length=200)] = ""
+    critical: Annotated[int, Field(ge=0)] = 0
+    high: Annotated[int, Field(ge=0)] = 0
+    fixable: Annotated[int, Field(ge=0)] = 0
+
+
 class ScanResult(BaseModel):
     model_config = ConfigDict(extra="ignore")
     digest: Digest
@@ -567,6 +579,8 @@ class ScanResult(BaseModel):
     # worker older than 0.21, which didn't say.
     checked: list[Annotated[str, StringConstraints(max_length=70)]] | None = Field(default=None, max_length=20)
     vulns: list[Vulnerability] = Field(default_factory=list, max_length=500)
+    # None from a worker older than 0.42, which didn't sum up packages.
+    packages: list[PackageSummary] | None = Field(default=None, max_length=100)
 
     @field_validator("vulns", mode="before")
     @classmethod
