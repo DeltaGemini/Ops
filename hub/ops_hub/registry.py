@@ -20,8 +20,8 @@ import json
 import re
 import socket
 import ssl
+import threading
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
@@ -207,46 +207,131 @@ def _is_ip(name: str) -> bool:
         return False
 
 
-class _SafeRedirect(urllib.request.HTTPRedirectHandler):
-    """Follow redirects (registries send blobs and some manifests to a CDN),
-    only to https and to hosts check_host() allows, and never carry the
-    registry token to another host."""
+MAX_REDIRECTS = 5
+_REDIRECTS = (301, 302, 303, 307, 308)
+_SSL = ssl.create_default_context()
 
-    private_ok: frozenset[str] = frozenset()
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001, ANN201
-        target = urllib.parse.urlsplit(newurl)
-        if target.scheme != "https":
-            raise RegistryError(f"the registry redirected to a non-https address ({target.scheme or 'none'})")
-        check_host(target.hostname, self.private_ok)
-        new = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if new is not None and target.hostname != urllib.parse.urlsplit(req.full_url).hostname:
-            new.remove_header("Authorization")
-        return new
+def redirect_target(url: str, location: str, headers: dict[str, str],
+                    private_ok: frozenset[str] = frozenset()) -> tuple[str, dict[str, str]]:
+    """Where a redirect may go (registries send blobs and some manifests to a
+    CDN): only to https and to hosts check_host() allows, and never with the
+    registry token when the host changes. Returns (url, headers)."""
+    newurl = urllib.parse.urljoin(url, location)
+    target = urllib.parse.urlsplit(newurl)
+    if target.scheme != "https":
+        raise RegistryError(f"the registry redirected to a non-https address ({target.scheme or 'none'})")
+    check_host(target.hostname, private_ok)
+    if target.hostname != urllib.parse.urlsplit(url).hostname:
+        headers = {k: v for k, v in headers.items() if k.lower() != "authorization"}
+    return newurl, headers
+
+
+class Pool:
+    """Open connections kept for one check run, so the lookups for many
+    images don't each start a new TLS session. Connections belong to the
+    thread that opened them (http.client connections aren't thread-safe)."""
+
+    def __init__(self) -> None:
+        self._local = threading.local()
+        self._lock = threading.Lock()
+        self._all: list[http.client.HTTPSConnection] = []
+
+    def get(self, host: str, port: int) -> tuple[http.client.HTTPSConnection, bool]:
+        """(connection, whether it was used before)."""
+        conns = self._conns()
+        conn = conns.get((host, port))
+        if conn is not None:
+            return conn, True
+        conn = _connect(host, port)
+        conns[(host, port)] = conn
+        with self._lock:
+            self._all.append(conn)
+        return conn, False
+
+    def drop(self, host: str, port: int) -> None:
+        conn = self._conns().pop((host, port), None)
+        if conn is not None:
+            conn.close()
+
+    def close(self) -> None:
+        with self._lock:
+            conns, self._all = self._all, []
+        for conn in conns:
+            conn.close()
+
+    def _conns(self) -> dict[tuple[str, int], http.client.HTTPSConnection]:
+        conns = getattr(self._local, "conns", None)
+        if conns is None:
+            conns = self._local.conns = {}
+        return conns
+
+
+def _connect(host: str, port: int) -> http.client.HTTPSConnection:
+    # Honour an https proxy from the environment, as urllib does.
+    proxy = urllib.request.getproxies().get("https")
+    if proxy and not urllib.request.proxy_bypass(host):
+        p = urllib.parse.urlsplit(proxy if "://" in proxy else f"http://{proxy}")
+        conn = http.client.HTTPSConnection(p.hostname or "", p.port or 80, timeout=TIMEOUT, context=_SSL)
+        conn.set_tunnel(host, port)
+        return conn
+    return http.client.HTTPSConnection(host, port, timeout=TIMEOUT, context=_SSL)
 
 
 def _open(url: str, method: str, headers: dict[str, str], limit: int,
-          private_ok: frozenset[str] = frozenset()) -> _Response:
-    parts = urllib.parse.urlsplit(url)
-    if parts.scheme != "https":
-        raise RegistryError(f"Ops only talks to registries over https, not {parts.scheme or 'no scheme'}")
-    check_host(parts.hostname, private_ok)
-    req = urllib.request.Request(url, method=method, headers={"User-Agent": f"ops-hub/{__version__}", **headers})
-    ctx = ssl.create_default_context()
-    redirect = _SafeRedirect()
-    redirect.private_ok = private_ok
-    opener = urllib.request.build_opener(redirect, urllib.request.HTTPSHandler(context=ctx))
+          private_ok: frozenset[str] = frozenset(), pool: Pool | None = None) -> _Response:
+    """One request, following safe redirects. With a pool, connections
+    stay open for the next request to the same host."""
+    own = pool is None
+    pool = pool or Pool()
+    headers = {"User-Agent": f"ops-hub/{__version__}", **headers}
     try:
-        with opener.open(req, timeout=TIMEOUT) as resp:
-            body = resp.read(limit + 1) if method != "HEAD" else b""
+        for _ in range(MAX_REDIRECTS + 1):
+            parts = urllib.parse.urlsplit(url)
+            if parts.scheme != "https":
+                raise RegistryError(f"Ops only talks to registries over https, not {parts.scheme or 'no scheme'}")
+            check_host(parts.hostname, private_ok)
+            resp = _request(pool, parts, method, headers, limit)
+            location = resp.headers.get("location")
+            if resp.status in _REDIRECTS and location:
+                url, headers = redirect_target(url, location, headers, private_ok)
+                continue
+            return resp
+        raise RegistryError(f"{urllib.parse.urlsplit(url).hostname} redirected too many times")
+    finally:
+        if own:
+            pool.close()
+
+
+def _request(pool: Pool, parts: urllib.parse.SplitResult, method: str, headers: dict[str, str],
+             limit: int) -> _Response:
+    host, port = parts.hostname or "", parts.port or 443
+    path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+    for attempt in range(2):
+        conn, reused = pool.get(host, port)
+        try:
+            conn.request(method, path, headers=headers)
+            resp = conn.getresponse()
+            body = resp.read(limit + 1)  # empty for HEAD; reading frees the connection
             if len(body) > limit:
+                pool.drop(host, port)
                 raise RegistryError("answer from the registry is too large")
-            return _Response(resp.status, {k.lower(): v for k, v in resp.headers.items()}, body)
-    except urllib.error.HTTPError as exc:
-        return _Response(exc.code, {k.lower(): v for k, v in (exc.headers or {}).items()}, b"")
-    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
-        reason = getattr(exc, "reason", exc)
-        raise RegistryError(f"can't reach {urllib.parse.urlsplit(url).hostname}: {reason}") from None
+            if resp.will_close or not resp.isclosed():
+                pool.drop(host, port)
+            # Error answers carry no body Ops uses.
+            return _Response(resp.status, {k.lower(): v for k, v in resp.getheaders()},
+                             body if resp.status < 400 else b"")
+        except (http.client.RemoteDisconnected, BrokenPipeError, ConnectionResetError) as exc:
+            # A kept connection the server closed meanwhile: once more, on a new one.
+            pool.drop(host, port)
+            if reused and attempt == 0:
+                continue
+            raise RegistryError(f"can't reach {host}: {exc}") from None
+        except (http.client.HTTPException, OSError, ValueError) as exc:
+            pool.drop(host, port)
+            reason = getattr(exc, "reason", exc)
+            raise RegistryError(f"can't reach {host}: {reason}") from None
+    raise RegistryError(f"can't reach {host}")
 
 
 def _challenge(header: str) -> dict[str, str]:
@@ -258,14 +343,34 @@ def _challenge(header: str) -> dict[str, str]:
 
 @dataclass
 class Client:
-    """One client per check run: it keeps anonymous tokens and counts
-    requests, so a run can report what it cost."""
+    """One client per check run: it keeps anonymous tokens and open
+    connections, and counts requests, so a run can report what it cost.
+    Safe to share between the threads of one run."""
 
     tokens: dict[tuple[str, str], tuple[str, float]] = field(default_factory=dict)
     # Private-network registry hosts the owner allows (OPS_PRIVATE_REGISTRIES).
     private_ok: frozenset[str] = frozenset()
     requests: int = 0
     manifest_gets: int = 0
+    # Each registry's login challenge, once seen: a token for the next
+    # repository on that registry is fetched up front, saving the 401.
+    challenges: dict[str, dict[str, str]] = field(default_factory=dict)
+    pool: Pool = field(default_factory=Pool)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def _count(self, manifest: bool = False) -> None:
+        with self._lock:
+            if manifest:
+                self.manifest_gets += 1
+            else:
+                self.requests += 1
+
+    def close(self) -> None:
+        self.pool.close()
+
+    def _open(self, url: str, method: str, headers: dict[str, str], limit: int) -> _Response:
+        self._count()
+        return _open(url, method, headers, limit, self.private_ok, pool=self.pool)
 
     def _token(self, host: str, repo: str, challenge: dict[str, str]) -> str:
         realm = challenge.get("realm")
@@ -274,9 +379,7 @@ class Client:
         query = {"scope": f"repository:{repo}:pull"}
         if challenge.get("service"):
             query["service"] = challenge["service"]
-        self.requests += 1
-        resp = _open(realm + "?" + urllib.parse.urlencode(query), "GET", {"Accept": "application/json"}, 64 * 1024,
-                     self.private_ok)
+        resp = self._open(realm + "?" + urllib.parse.urlencode(query), "GET", {"Accept": "application/json"}, 64 * 1024)
         if resp.status != 200:
             raise RegistryError(f"{host} refused an anonymous token ({resp.status}); private images aren't supported yet")
         try:
@@ -287,23 +390,27 @@ class Client:
         if not isinstance(token, str) or not token:
             raise RegistryError(f"{host} sent no token")
         lifetime = data.get("expires_in") if isinstance(data.get("expires_in"), int) else 60
-        self.tokens[(host, repo)] = (token, time.monotonic() + max(30, lifetime) - 10)
+        with self._lock:
+            self.tokens[(host, repo)] = (token, time.monotonic() + max(30, lifetime) - 10)
+            self.challenges[host] = challenge
         return token
 
     def _call(self, ref: ImageRef, method: str, path: str, accept: str, limit: int = MAX_MANIFEST) -> _Response:
         host = ref.api_host
         url = f"https://{host}/v2/{ref.repository}/{path}"
         headers = {"Accept": accept}
-        cached = self.tokens.get((host, ref.repository))
+        with self._lock:
+            cached = self.tokens.get((host, ref.repository))
+            known = self.challenges.get(host)
         if cached and cached[1] > time.monotonic():
             headers["Authorization"] = f"Bearer {cached[0]}"
-        self.requests += 1
-        resp = _open(url, method, headers, limit, self.private_ok)
+        elif known:
+            headers["Authorization"] = f"Bearer {self._token(host, ref.repository, known)}"
+        resp = self._open(url, method, headers, limit)
         if resp.status == 401:
             token = self._token(host, ref.repository, _challenge(resp.headers.get("www-authenticate", "")))
             headers["Authorization"] = f"Bearer {token}"
-            self.requests += 1
-            resp = _open(url, method, headers, limit, self.private_ok)
+            resp = self._open(url, method, headers, limit)
         if resp.status == 401 or resp.status == 403:
             raise RegistryError(
                 f"{ref.name} wasn't found on {ref.registry}, or it's private (built locally?); "
@@ -328,7 +435,7 @@ class Client:
 
     def manifest(self, ref: ImageRef, reference: str) -> tuple[str, dict[str, Any], str]:
         """(media type, manifest, digest) for a tag or digest."""
-        self.manifest_gets += 1
+        self._count(manifest=True)
         resp = self._call(ref, "GET", f"manifests/{reference}", ACCEPT)
         try:
             data = json.loads(resp.body)

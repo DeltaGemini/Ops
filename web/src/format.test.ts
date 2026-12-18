@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { ago, inTime, listTags, when } from "./format";
+import { ago, checkProgress, inTime, listTags, when } from "./format";
 
 describe("relative times", () => {
   const now = 1_000_000;
@@ -21,5 +21,14 @@ describe("listTags", () => {
     expect(listTags(["v2"])).toBe("v2");
     expect(listTags(["v2", "v1"])).toBe("v2 and v1");
     expect(listTags(["v3", "v2", "v1"])).toBe("v3, v2 and v1");
+  });
+});
+
+describe("update check progress", () => {
+  it("counts images checked once the total is known", () => {
+    expect(checkProgress({ done: 12, total: 40 })).toBe(" (12 of 40)");
+    expect(checkProgress({ done: 0, total: 0 })).toBe("");
+    expect(checkProgress(null)).toBe("");
+    expect(checkProgress(undefined)).toBe("");
   });
 });

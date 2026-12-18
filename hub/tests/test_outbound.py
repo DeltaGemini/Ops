@@ -43,16 +43,18 @@ def test_open_refuses_before_connecting(dns):
 
 
 def test_redirects_only_to_https_and_allowed_hosts(dns):
-    import urllib.request
-
-    handler = registry._SafeRedirect()
-    req = urllib.request.Request("https://registry.example/v2/x", headers={"Authorization": "Bearer t"})
+    url = "https://registry.example/v2/x"
+    headers = {"Authorization": "Bearer t", "Accept": "x"}
     with pytest.raises(RegistryError, match="non-https"):
-        handler.redirect_request(req, None, 302, "Found", {}, "http://registry.example/blob")
+        registry.redirect_target(url, "http://registry.example/blob", headers)
     with pytest.raises(RegistryError, match="never contacts"):
-        handler.redirect_request(req, None, 302, "Found", {}, "https://metadata.example/latest")
-    new = handler.redirect_request(req, None, 307, "Found", {}, "https://registry.example/other")
-    assert new is not None
+        registry.redirect_target(url, "https://metadata.example/latest", headers)
+    same, kept = registry.redirect_target(url, "/v2/other", headers)
+    assert same == "https://registry.example/v2/other" and kept["Authorization"] == "Bearer t"
+    # The token never goes to another host.
+    dns["cdn.example"] = ["203.0.113.9"]
+    other, dropped = registry.redirect_target(url, "https://cdn.example/blob", headers)
+    assert other == "https://cdn.example/blob" and "Authorization" not in dropped and dropped["Accept"] == "x"
 
 
 def test_private_registries_setting():

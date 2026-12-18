@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import { useLatest, usePoll } from "../polling";
-import { ago, duration, inTime } from "../format";
+import { ago, checkProgress, duration, inTime } from "../format";
 import type { Dashboard, JobItem, UpdateItem, UpdateJob, UpdatesResponse } from "../types";
 import { RollbackDialog } from "./History";
 import { ImageCleanup } from "./ImageCleanup";
@@ -166,7 +166,7 @@ export function UpdatesPage({ data }: Props) {
           <h2 className="group-title">Image updates</h2>
           {data.hub.writable && !standby && (
             <button className="button" onClick={checkNow} disabled={running || !result}>
-              {running ? "Checking…" : "Check now"}
+              {running ? `Checking${checkProgress(result?.summary.progress)}…` : "Check now"}
             </button>
           )}
         </div>
@@ -177,7 +177,7 @@ export function UpdatesPage({ data }: Props) {
             <>
               <p>
                 {running
-                  ? "Checking registries now…"
+                  ? `Checking registries now${checkProgress(result.summary.progress)}…`
                   : result.summary.checked_at
                     ? `Last checked ${ago(result.summary.checked_at)}${
                         result.summary.duration != null ? ` (took ${result.summary.duration} s)` : ""
