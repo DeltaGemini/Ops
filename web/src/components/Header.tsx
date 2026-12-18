@@ -102,6 +102,7 @@ export function Header({ hub, themes, theme, onTheme, density, onDensity, alerts
       {hub && (
         <span className="hub-chip" data-role={hub.role} title={hubTitle(hub)}>
           <span className="hub-name">{hub.name}</span>
+          {hub.version && <span className="hub-version">v{hub.version}</span>}
           <strong>{roleText(hub)}</strong>
         </span>
       )}
