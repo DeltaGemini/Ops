@@ -6,9 +6,16 @@ Limits keep a misbehaving client from filling the database.
 
 from __future__ import annotations
 
-from typing import Any, Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from .icons import REF_PATTERN as ICON_REF_PATTERN
 
@@ -472,7 +479,7 @@ class ActionBody(Strict):
         return check_broadcast(v)
 
     @model_validator(mode="after")
-    def _shape(self) -> "ActionBody":
+    def _shape(self) -> ActionBody:
         if self.kind == "wake":
             if not self.mac or not self.senders:
                 raise ValueError("a wake action needs a MAC address and at least one sender")

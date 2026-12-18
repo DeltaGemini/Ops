@@ -98,7 +98,7 @@ class Settings:
         return self.role == "primary"
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str] | None = None) -> "Settings":
+    def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
         env = os.environ if env is None else env
         role = env.get("OPS_HUB_ROLE", "primary").strip().lower()
         if role not in ROLES:

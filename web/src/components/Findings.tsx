@@ -476,14 +476,17 @@ export function FindingsSection({ data }: { data: Dashboard }) {
     }
   }
 
-  const all = result?.items ?? [];
+  const all = useMemo(() => result?.items ?? [], [result]);
   const nodes = useMemo(() => [...new Set(all.map((f) => f.node))].sort((a, b) => a.localeCompare(b)), [all]);
   const rules = useMemo(
     () => [...new Set(all.map((f) => f.rule))].map((r) => [r, ruleLabel(r)]).sort((a, b) => a[1].localeCompare(b[1])),
     [all],
   );
   const filtering = Boolean(nodeFilter || ruleFilter);
-  const items = all.filter((f) => (!nodeFilter || f.node === nodeFilter) && (!ruleFilter || f.rule === ruleFilter));
+  const items = useMemo(
+    () => all.filter((f) => (!nodeFilter || f.node === nodeFilter) && (!ruleFilter || f.rule === ruleFilter)),
+    [all, nodeFilter, ruleFilter],
+  );
   const openAll = all.filter((f) => !f.accepted).length;
   const trend = trendText(result?.trend);
   const open = items.filter((f) => !f.accepted);

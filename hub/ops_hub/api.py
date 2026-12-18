@@ -11,7 +11,14 @@ from fastapi import APIRouter
 
 from .routes import actions, auth, companion, control, layout, nodes, security, updates
 from .routes.auth import set_session_cookie
-from .routes.deps import Caller, get_caller, get_state, need, require_admin, require_writable
+from .routes.deps import (
+    Caller,
+    get_caller,
+    get_state,
+    need,
+    require_admin,
+    require_writable,
+)
 
 router = APIRouter(prefix="/api/v1")
 for _area in (auth, nodes, updates, security, control, layout, actions, companion):

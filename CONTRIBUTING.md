@@ -49,18 +49,23 @@ Then, per component:
 # Hub (Python)
 cd hub && python -m venv .venv && .venv/bin/pip install --require-hashes -r requirements-test.txt
 .venv/bin/python -m pytest
+.venv/bin/pip install --require-hashes -r requirements-lint.txt && .venv/bin/ruff check .
 
 # Web UI (TypeScript)
-cd web && npm ci && npm run typecheck && npx vitest run && npm run build
+cd web && npm ci && npm run lint && npm run typecheck && npx vitest run && npm run build
 
 # Agent, executor and worker (Go)
 cd agent && gofmt -l . && go vet ./... && go test -race ./...
+golangci-lint run ./...   # version pinned in .github/workflows/ci.yml
 ```
+
+Lint settings live in `hub/pyproject.toml` (ruff), `web/.oxlintrc.json`
+(oxlint) and `agent/.golangci.yml` (golangci-lint).
 
 ## Pull requests
 
 - Keep each pull request to one change, with tests.
 - Describe what changes for someone running Ops, and any change to
   permissions.
-- CI must be green: tests, gitleaks, licence headers, SBOM and licence
+- CI must be green: lint, tests, gitleaks, licence headers, SBOM and licence
   check, image builds.

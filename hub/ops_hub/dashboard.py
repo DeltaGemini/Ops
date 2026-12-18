@@ -7,18 +7,17 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from . import __version__
-from . import audit, background
+from . import __version__, audit, background
 from .control import status as control_status
 from .discovery import container_url, image_repository, service_for
 from .icons import container_icon, node_icon
 from .metrics import primary_temp, temp_max
 from .monitor import snoozed_until
-from .updates import SETTING as UPDATES_SETTING
-from .updates import WAITING, container_update, node_arch
 from .replication import peer_timeout
 from .state import HubState
 from .themes import DEFAULT_THEME
+from .updates import SETTING as UPDATES_SETTING
+from .updates import WAITING, container_update, node_arch
 
 
 def peer_status(state: HubState, now: float | None = None) -> list[dict[str, Any]]:

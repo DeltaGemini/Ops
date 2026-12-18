@@ -344,7 +344,7 @@ func (r *Reader) pacman(ctx context.Context) (*Updates, error) {
 	// the system's alone. It exits 2 when there's nothing to update.
 	out, err := r.Run.Run(ctx, "checkupdates")
 	var exit *exec.ExitError
-	if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 2) {
+	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 2) {
 		if missing(err) {
 			return nil, errors.New("checkupdates isn't installed (it comes with pacman-contrib)")
 		}

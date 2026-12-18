@@ -28,11 +28,11 @@ import time
 from typing import Any
 
 from . import exposure
+from .db import serialized
 from .models import PortScanResult, ScanResult, WorkerPoll
 from .registry import is_version, parse_ref
 from .updates import SETTING as UPDATES_SETTING
 from .updates import image_key
-from .db import serialized
 
 log = logging.getLogger("ops.scans")
 

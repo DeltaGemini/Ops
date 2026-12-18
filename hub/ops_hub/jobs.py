@@ -29,7 +29,6 @@ from .commands import (
 from .stacks import modes as stack_modes
 from .stacks import project_of, start_order, together
 
-
 log = logging.getLogger("ops.jobs")
 
 HEALTH_WAIT = 120.0
@@ -270,7 +269,7 @@ class Jobs:
                 i["status"] = "checking"
             self.state.db.save_job(job)
             checks = await asyncio.gather(*(self._health_all(i, one_shot[id(i)]) for i in items))
-            for i, (healthy, detail) in zip(items, checks):
+            for i, (healthy, detail) in zip(items, checks, strict=False):
                 i["steps"].append({"command": "health", "status": "done" if healthy else "failed", "error": detail,
                                    "at": time.time()})
                 i["status"] = ("done" if self._changed(i) else "unchanged") if healthy else "unhealthy"

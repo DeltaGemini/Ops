@@ -27,7 +27,14 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from .registry import Client, ImageRef, RegistryError, is_version, newer_versions, parse_ref
+from .registry import (
+    Client,
+    ImageRef,
+    RegistryError,
+    is_version,
+    newer_versions,
+    parse_ref,
+)
 
 log = logging.getLogger("ops.updates")
 

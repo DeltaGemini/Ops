@@ -13,4 +13,5 @@ syft scan dir:. \
   --exclude './**/.venv' \
   --exclude './web/dist' \
   --exclude './hub/requirements-test.txt' \
+  --exclude './hub/requirements-lint.txt' \
   -o "cyclonedx-json=${out}"

@@ -6,6 +6,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import urllib.parse
+from datetime import UTC
 
 import pytest
 
@@ -16,9 +17,9 @@ DAY = 86400
 
 
 def _iso(t: float) -> str:
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.fromtimestamp(t, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 class FakeAPI:
