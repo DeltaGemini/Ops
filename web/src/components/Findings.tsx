@@ -10,6 +10,7 @@ import {
   groupByPlace,
   groupByRule,
   hostReportText,
+  matchesContainer,
   placeName,
   portScanText,
   ruleLabel,
@@ -436,6 +437,7 @@ export function FindingsSection({ data }: { data: Dashboard }) {
   const [showLow, setShowLow] = useState(false);
   const [nodeFilter, setNodeFilter] = useState("");
   const [ruleFilter, setRuleFilter] = useState("");
+  const [containerSearch, setContainerSearch] = useState("");
   const [view, setView] = useState<"container" | "list">(readView);
   const [showQuiet, setShowQuiet] = useState(false);
   const canAccept = data.hub.writable;
@@ -482,10 +484,17 @@ export function FindingsSection({ data }: { data: Dashboard }) {
     () => [...new Set(all.map((f) => f.rule))].map((r) => [r, ruleLabel(r)]).sort((a, b) => a[1].localeCompare(b[1])),
     [all],
   );
-  const filtering = Boolean(nodeFilter || ruleFilter);
+  const hasContainers = useMemo(() => all.some((f) => f.container), [all]);
+  const filtering = Boolean(nodeFilter || ruleFilter || containerSearch.trim());
   const items = useMemo(
-    () => all.filter((f) => (!nodeFilter || f.node === nodeFilter) && (!ruleFilter || f.rule === ruleFilter)),
-    [all, nodeFilter, ruleFilter],
+    () =>
+      all.filter(
+        (f) =>
+          (!nodeFilter || f.node === nodeFilter) &&
+          (!ruleFilter || f.rule === ruleFilter) &&
+          matchesContainer(f, containerSearch),
+      ),
+    [all, nodeFilter, ruleFilter, containerSearch],
   );
   const openAll = all.filter((f) => !f.accepted).length;
   const trend = trendText(result?.trend);
@@ -548,6 +557,22 @@ export function FindingsSection({ data }: { data: Dashboard }) {
                 All findings
               </button>
             </div>
+            {hasContainers && (
+              <input
+                type="search"
+                className="finding-search"
+                placeholder="Search containers"
+                aria-label="Show only containers whose name contains"
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={100}
+                value={containerSearch}
+                onChange={(e) => setContainerSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setContainerSearch("");
+                }}
+              />
+            )}
             {nodes.length > 1 && (
               <label>
                 Node
@@ -582,6 +607,7 @@ export function FindingsSection({ data }: { data: Dashboard }) {
                   onClick={() => {
                     setNodeFilter("");
                     setRuleFilter("");
+                    setContainerSearch("");
                   }}
                 >
                   Show all

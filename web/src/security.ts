@@ -211,6 +211,14 @@ export function groupByPlace(findings: Finding[]): PlaceGroup[] {
     );
 }
 
+/** Whether a finding's container name contains the search text, ignoring
+ * case and surrounding spaces. An empty search matches every finding; any
+ * other search leaves out findings about a node itself. */
+export function matchesContainer(f: Pick<Finding, "container">, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  return !q || f.container.toLowerCase().includes(q);
+}
+
 /** A group's name: the container, or "node (host)". */
 export function placeName(g: Pick<PlaceGroup, "container" | "node">): string {
   return g.container || `${g.node} (host)`;
