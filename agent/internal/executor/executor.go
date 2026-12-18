@@ -43,6 +43,10 @@ type Config struct {
 	// PowerControl allows shutdown and reboot of the node. Off unless the
 	// owner turns it on.
 	PowerControl bool `json:"power_control"`
+	// RollbackKeepDays is how long a rollback copy is kept before it is
+	// released, as long as the updated container runs and is healthy (7
+	// by default; 0 keeps every copy until the container's next update).
+	RollbackKeepDays *int `json:"rollback_keep_days"`
 }
 
 const (
@@ -52,6 +56,9 @@ const (
 	defaultAudit  = "/var/log/ops-executor/audit.log"
 	// CommandTimeout bounds one pull or up, including OpenMediaVault's job.
 	CommandTimeout = 30 * time.Minute
+	// DefaultRollbackKeepDays: rollback copies are released after this
+	// many days once the updated container runs and is healthy.
+	DefaultRollbackKeepDays = 7
 	// PowerDelay is how long the executor waits, after answering a shutdown
 	// or reboot, before asking systemd for it, so the answer reaches the hub.
 	PowerDelay = 5 * time.Second
@@ -81,6 +88,13 @@ func LoadConfig(path string) (*Config, map[string]ed25519.PublicKey, error) {
 	}
 	if c.MaxSkew == 0 {
 		c.MaxSkew = 120
+	}
+	if c.RollbackKeepDays == nil {
+		d := DefaultRollbackKeepDays
+		c.RollbackKeepDays = &d
+	}
+	if *c.RollbackKeepDays < 0 || *c.RollbackKeepDays > 365 {
+		return nil, nil, fmt.Errorf("%s: rollback_keep_days must be 0 (keep until the next update) to 365", path)
 	}
 	if !reName.MatchString(c.Node) {
 		return nil, nil, fmt.Errorf("%s: node must be the node's name as the hub knows it", path)
@@ -141,6 +155,9 @@ type Executor struct {
 	ContainerControl bool
 	// PowerControl allows shutdown and reboot.
 	PowerControl bool
+	// RollbackKeep is how long a rollback copy is kept (see
+	// ExpireRollbacks); zero keeps it until the next update.
+	RollbackKeep time.Duration
 	// Power asks the system to power off or reboot (CmdShutdown or
 	// CmdReboot); nil means systemctl poweroff or reboot.
 	Power func(command string) error
@@ -437,7 +454,11 @@ func (e *Executor) dispatch(ctx context.Context, p *Payload) Result {
 	case CmdRollback:
 		rp, ok := e.State.GetRollback(t.Container)
 		if !ok {
-			return outcome(res, "", refuse("no earlier image is kept for %s", t.Container))
+			why := ""
+			if e.RollbackKeep > 0 {
+				why = fmt.Sprintf(" (a rollback copy is released %d days after an update that runs without problems)", int(e.RollbackKeep.Hours()/24))
+			}
+			return outcome(res, "", refuse("no earlier image is kept for %s%s", t.Container, why))
 		}
 		if rp.ImageRef != t.ImageRef {
 			return outcome(res, "", refuse("%s now uses %s, not %s; roll back in your deploy tool", t.Container, t.ImageRef, rp.ImageRef))

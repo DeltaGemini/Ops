@@ -61,6 +61,11 @@ type Backend interface {
 	// there is nothing to keep for a rollback.
 	HasImage(ctx context.Context, imageID string) (bool, error)
 	Tag(ctx context.Context, imageID, ref string) error
+	// Untag removes one of Ops's own rollback tags
+	// (ops-rollback/NAME:previous), never any other image or tag. Docker
+	// deletes the image with it only when nothing else uses or names it.
+	// A tag that is already gone counts as removed.
+	Untag(ctx context.Context, ref string) error
 	// Control starts, stops or restarts the container ("start", "stop" or
 	// "restart"). It doesn't touch the compose file.
 	Control(ctx context.Context, t Target, verb string) (string, error)
@@ -85,6 +90,8 @@ var (
 	reImageID     = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
 	reContainerID = regexp.MustCompile(`^[a-f0-9]{64}$`)
 	reRef         = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$`)
+	// What RollbackTag makes: the only tags Untag removes.
+	reRollbackTag = regexp.MustCompile(`^ops-rollback/[a-z0-9][a-z0-9._-]{0,127}:previous$`)
 )
 
 func short(b []byte, n int) string {
@@ -95,7 +102,7 @@ func short(b []byte, n int) string {
 	return s
 }
 
-// --- Docker (inspect and tag only) -------------------------------------------
+// --- Docker (inspect, tag and rollback untag only) -------------------------------------------
 
 type inspected struct {
 	Name   string `json:"Name"`
@@ -156,6 +163,20 @@ func dockerTag(ctx context.Context, r Runner, id, ref string) error {
 		return fmt.Errorf("docker image tag: %s", short(errb, 200))
 	}
 	return nil
+}
+
+// dockerUntag removes a rollback tag. Without --force, Docker refuses to
+// delete an image a container still uses, and only untags an image that
+// has other names.
+func dockerUntag(ctx context.Context, r Runner, ref string) error {
+	if !reRollbackTag.MatchString(ref) {
+		return refuse("only Ops's own rollback tags can be removed")
+	}
+	_, errb, err := r.Run(ctx, "docker", "image", "rm", "--", ref)
+	if err == nil || strings.Contains(strings.ToLower(string(errb)), "no such image") {
+		return nil
+	}
+	return fmt.Errorf("docker image rm: %s", short(errb, 200))
 }
 
 // dockerHealth reads a container's state and health check status.
@@ -451,6 +472,7 @@ func (o *OMV) HasImage(ctx context.Context, id string) (bool, error) {
 }
 
 func (o *OMV) Tag(ctx context.Context, id, ref string) error { return dockerTag(ctx, o.Run, id, ref) }
+func (o *OMV) Untag(ctx context.Context, ref string) error   { return dockerUntag(ctx, o.Run, ref) }
 
 func (o *OMV) Health(ctx context.Context, container string) (string, string, error) {
 	return dockerHealth(ctx, o.Run, container)

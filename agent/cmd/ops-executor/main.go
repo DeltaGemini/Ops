@@ -95,11 +95,13 @@ func main() {
 		Host:             &hostreport.Reader{Run: hostreport.ExecRunner{}, Root: "/", Source: "executor", AsRoot: true},
 		ContainerControl: cfg.ContainerControl,
 		PowerControl:     cfg.PowerControl,
+		RollbackKeep:     time.Duration(*cfg.RollbackKeepDays) * 24 * time.Hour,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	log.Info("starting ops-executor", "version", version, "node", cfg.Node, "backend", ex.Backend.Name(),
 		"hubs", len(keys), "term", state.CurrentTerm(), "audit_log", cfg.AuditLog)
+	go ex.RunExpiry(ctx, log)
 	if err := executor.Serve(ctx, cfg.Socket, cfg.SocketGID, ex, log); err != nil {
 		log.Error("stopped", "error", err)
 		os.Exit(1)
@@ -123,6 +125,11 @@ func check(path string) int {
 		fmt.Println("power control: on (shut down and reboot from the dashboard)")
 	} else {
 		fmt.Println("power control: off")
+	}
+	if *cfg.RollbackKeepDays > 0 {
+		fmt.Printf("rollback copies: released %d days after an update, once the container runs and is healthy\n", *cfg.RollbackKeepDays)
+	} else {
+		fmt.Println("rollback copies: kept until the container's next update")
 	}
 	if cfg.Backend == "omv" && len(cfg.ComposeRoots) > 0 {
 		fmt.Printf("compose fallback: on (containers OpenMediaVault doesn't manage, under %s)\n", strings.Join(cfg.ComposeRoots, ", "))

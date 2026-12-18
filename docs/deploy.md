@@ -451,6 +451,7 @@ want. The standby follows the same choices.
 | A hub goes offline or comes back | on |
 | A hub takes over or hands control back | on |
 | A node is within 5 % of its temperature maximum | on |
+| A disk is nearly full (90 %), critically full (97 %) or filling up fast (full within 3 days at its current rate) | on |
 | New security findings of medium severity or worse | on |
 | An update or container action fails | on |
 | Containers are updated automatically | on |
@@ -459,6 +460,12 @@ want. The standby follows the same choices.
 | A new major version is available | off |
 | Daily summary, at 08:00 | off |
 | Weekly summary, Mondays at 08:00 | off |
+
+Disk alerts use the same percentage as `df`, so space reserved for root
+counts as used: at 100 % nothing but root can write, and containers start
+failing. Each disk alerts once per level, and again only after it has
+dropped below 85 %. A critically full disk also shows as a banner on the
+dashboard.
 
 A summary lists nodes online, outages in the period, updates waiting, new
 major versions, open security findings and disks over 85 % full. 08:00 is
@@ -615,9 +622,11 @@ that is offline shows the last list read, greyed out.
   `docker image rm NAME:TAG`.
 - **Rollback copies kept by Ops** (`ops-rollback/NAME:previous`) are listed
   apart: removing one takes away the rollback of that container's last
-  update. `docker image prune -a` removes them too.
+  update. `docker image prune -a` removes them too. The executor releases
+  each one by itself 7 days after the update, once the container runs the
+  new image and is healthy (see "Rollback copies" below).
 
-Ops itself never removes an image. Sizes count layers shared with other
+Apart from releasing its own rollback copies, Ops never removes an image. Sizes count layers shared with other
 images only once where Docker says how much each image shares, so the
 total is a range; it is "up to" a size when Docker doesn't say.
 
@@ -845,8 +854,32 @@ page (and through ntfy, if configured); use **Roll back** to return to the
 previous image. Data the newer version changed, such as a migrated
 database, isn't rolled back, so read the release notes first for major
 versions. Each rollback copy is a tagged image
-(`ops-rollback/<container>:previous`) that uses disk space until you
-remove it.
+(`ops-rollback/<container>:previous`) that uses disk space.
+
+### Rollback copies
+
+The executor keeps one rollback copy per container: the image it ran
+before its last update. Once an hour it releases copies that are older
+than 7 days, but only for a container that runs its newer image and is
+running and healthy (or has no health check). A container that is
+stopped, restarting, unhealthy or was rolled back keeps its copy.
+Releasing removes the `ops-rollback/<container>:previous` tag with
+`docker image rm` (never `--force`), so Docker deletes the image only
+when nothing else uses or names it. Each release is written to the
+executor's audit log. After that, **Roll back** for that update says no
+earlier image is kept.
+
+To keep copies longer, or until the next update, set the number of days
+in `/etc/ops-executor/config.json` and restart the executor (`0` keeps
+every copy until the container's next update; at most 365):
+
+```json
+  "rollback_keep_days": 14,
+```
+
+```sh
+systemctl restart ops-executor && ops-executor check
+```
 
 ### Stacks update together
 
