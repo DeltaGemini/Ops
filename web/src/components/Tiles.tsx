@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createContext, useContext, type ReactNode } from "react";
-import { ago, bytes, clock, number } from "../format";
+import { ago, bytes, number } from "../format";
 import { containerHealth, type Health, type Item } from "../layout";
 import { findingPlace } from "../security";
 import type {
@@ -338,7 +338,7 @@ function ContainerBody({
               <span className="down-badge">Not answering</span>
             </dt>
             <dd>
-              {serviceProblem(service)} since {clock(service.down_since ?? service.checked_at)}
+              {serviceProblem(service)}, {ago(service.down_since ?? service.checked_at)}
             </dd>
           </div>
         )}
