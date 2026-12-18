@@ -13,6 +13,10 @@ function alertText(a: Alert): string {
   if (a.kind === "offline") return `${a.node} is offline${a.since ? ` since ${ago(a.since)}` : ""}`;
   if (a.kind === "primary_unreachable")
     return `Primary hub ${a.node} is unreachable${a.since ? `; last check-in ${ago(a.since)}` : ""}${a.error ? ` (${a.error})` : ""}`;
+  if (a.kind === "container")
+    return a.problem === "restarting"
+      ? `${a.container} on ${a.node} is restarting`
+      : `${a.container} on ${a.node} is unhealthy`;
   if (a.kind === "standby_offline") return `Standby hub ${a.node} hasn't checked in since ${ago(a.since ?? null)}`;
   return `${a.node} is running hot: ${Math.round(a.value ?? 0)} °C of ${Math.round(a.max ?? 0)} °C`;
 }
@@ -84,7 +88,7 @@ export function AlertsPage({ data }: Props) {
           <h2 className="group-title">Live</h2>
         </div>
         {live.length === 0 ? (
-          <p className="panel muted">All nodes are online and within their temperature limits.</p>
+          <p className="panel muted">All nodes are online, within their temperature limits, and no container is unhealthy or restarting.</p>
         ) : (
           <ul className="alert-list">
             {live.map((a, i) => (

@@ -357,9 +357,12 @@ export interface NodePrefs {
 export type MaxSource = "set" | "sensor" | "source" | "default" | "highest_seen";
 
 export interface Alert {
-  kind: "offline" | "hot" | "primary_unreachable" | "standby_offline";
+  kind: "offline" | "hot" | "primary_unreachable" | "standby_offline" | "container";
   severity: "critical" | "warning";
   node: string;
+  /** For "container": which container, and what is wrong with it. */
+  container?: string;
+  problem?: "unhealthy" | "restarting";
   since?: number | null;
   value?: number;
   max?: number;

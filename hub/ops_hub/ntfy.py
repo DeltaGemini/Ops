@@ -34,6 +34,7 @@ KINDS: list[tuple[str, str, bool]] = [
     ("hubs", "A hub goes offline or comes back", True),
     ("control", "A hub takes over or hands control back", True),
     ("hot", "A node is running hot", True),
+    ("containers", "A container crashes, keeps restarting or turns unhealthy", True),
     ("findings", "There are new security findings", True),
     ("job_failed", "An update or container action needs attention", True),
     ("auto_update", "Containers are updated automatically", True),

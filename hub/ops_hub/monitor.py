@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import audit
+from .containerwatch import ContainerWatch, Event
 from .metrics import maintain, primary_temp, temp_max
 from .replication import peer_timeout
 from .state import HubState
@@ -63,6 +64,7 @@ class Monitor:
     last_maintained: float = 0.0
     last_forecast: float = 0.0
     hot: set[str] = field(default_factory=set)
+    containers: ContainerWatch = field(default_factory=ContainerWatch)
 
     def sends_alerts(self, now: float | None = None) -> bool:
         """The primary always; a standby only while the primary is unreachable."""
@@ -89,6 +91,7 @@ class Monitor:
             await self.check_primary(now)
         await self.check_outages(now)
         await self.check_temperatures()
+        await self.check_containers(now)
         if self.state.writable:
             if self.state.hostchecks is not None:
                 self.state.hostchecks.tick(now)
@@ -218,6 +221,30 @@ class Monitor:
                 log.info("node %s is back after %s", node.name, lasted)
                 await self.alert(f"{node.name} is back", f"Offline for {lasted}.", "default", ["green_circle"],
                                  kind="nodes", node=node.name)
+
+    async def check_containers(self, now: float) -> None:
+        """Alert when a container turns unhealthy, keeps restarting or stops
+        with an error. Offline nodes are skipped (their lists are old) and
+        start afresh when they're back."""
+        for node in self.state.db.list_nodes():
+            if not self.state.is_online(node.name, node.last_seen, now):
+                self.containers.forget_node(node.name)
+                continue
+            for e in self.containers.step(node.name, (node.snapshot or {}).get("containers") or [], now):
+                await self.container_alert(e)
+
+    async def container_alert(self, e: Event) -> None:
+        where = f"{e.container} on {e.node}"
+        if e.kind == "unhealthy":
+            title, priority, tags = f"{where} is unhealthy", "high", ["warning"]
+        elif e.kind == "healthy_again":
+            title, priority, tags = f"{where} is healthy again", "low", ["green_circle"]
+        elif e.kind == "restart_loop":
+            title, priority, tags = f"{where} keeps restarting", "high", ["repeat"]
+        else:
+            title, priority, tags = f"{where} {e.detail.split(',')[0]}", "high", ["red_circle"]
+        log.warning("container alert: %s (%s)", title, e.detail)
+        await self.alert(title, e.detail or "See the dashboard.", priority, tags, kind="containers", node=e.node)
 
     async def check_temperatures(self) -> None:
         for node in self.state.db.list_nodes():
