@@ -483,7 +483,10 @@ export function FindingsSection({ data }: { data: Dashboard }) {
     [all],
   );
   const filtering = Boolean(nodeFilter || ruleFilter);
-  const items = all.filter((f) => (!nodeFilter || f.node === nodeFilter) && (!ruleFilter || f.rule === ruleFilter));
+  const items = useMemo(
+    () => all.filter((f) => (!nodeFilter || f.node === nodeFilter) && (!ruleFilter || f.rule === ruleFilter)),
+    [all, nodeFilter, ruleFilter],
+  );
   const openAll = all.filter((f) => !f.accepted).length;
   const trend = trendText(result?.trend);
   const open = items.filter((f) => !f.accepted);
