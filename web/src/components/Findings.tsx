@@ -308,7 +308,7 @@ export function FindingsSection({ data }: { data: Dashboard }) {
     }
   }
 
-  const all = result?.items ?? [];
+  const all = useMemo(() => result?.items ?? [], [result]);
   const nodes = useMemo(() => [...new Set(all.map((f) => f.node))].sort((a, b) => a.localeCompare(b)), [all]);
   const rules = useMemo(
     () => [...new Set(all.map((f) => f.rule))].map((r) => [r, ruleLabel(r)]).sort((a, b) => a[1].localeCompare(b[1])),

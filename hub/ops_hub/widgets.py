@@ -48,7 +48,7 @@ class WidgetType:
     id: str
     name: str
     fields: tuple[Field_, ...]
-    fetch: Callable[["Ctx"], "Result"]
+    fetch: Callable[[Ctx], Result]
     help: str = ""
 
 

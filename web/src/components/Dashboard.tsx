@@ -206,7 +206,7 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery }: Props) {
       groups: groups.map(({ id, title, collapsed, columns, items }) => ({ id, title, collapsed, columns, items: [...items] })),
       hidden: [...data.layout.hidden],
       overrides: { ...data.layout.overrides },
-      links: { ...(data.layout.links ?? {}) },
+      links: { ...data.layout.links },
     });
   }
 

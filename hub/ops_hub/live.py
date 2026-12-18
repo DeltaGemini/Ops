@@ -66,7 +66,7 @@ class Live:
             self.kick.clear()
             try:
                 await asyncio.wait_for(self.kick.wait(), RENEW_EVERY)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
 
     def publish(self, node: str, reading: dict[str, Any]) -> None:
@@ -100,7 +100,7 @@ class Live:
                     return
                 try:
                     yield await asyncio.wait_for(q.get(), heartbeat)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     yield ": keep-alive\n\n"
         finally:
             self.queues.discard(q)

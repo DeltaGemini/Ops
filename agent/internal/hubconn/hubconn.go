@@ -331,7 +331,7 @@ func (a *Agent) session(ctx context.Context, h config.Hub, l *link) error {
 	if err != nil {
 		return fmt.Errorf("dial: %w", err)
 	}
-	defer conn.CloseNow()
+	defer func() { _ = conn.CloseNow() }()
 	conn.SetReadLimit(1 << 20)
 
 	var w welcome

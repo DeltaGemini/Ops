@@ -27,3 +27,18 @@ include = ["ops_hub*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py312"
+
+[tool.ruff.lint]
+# Pyflakes, pycodestyle errors and warnings (no line length), import order,
+# pyupgrade and bugbear.
+select = ["E4", "E7", "E9", "F", "W", "I", "UP", "B"]
+ignore = [
+  # FastAPI declares dependencies as calls in default arguments (Depends(...)).
+  "B008",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["ops_hub"]

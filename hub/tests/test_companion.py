@@ -7,9 +7,10 @@ import asyncio
 import json
 import time
 
+from fastapi.testclient import TestClient
+
 from ops_hub import companion, tokens
 from ops_hub.app import create_apps
-from fastapi.testclient import TestClient
 
 KEY = "opsn_test-key"
 

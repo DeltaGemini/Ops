@@ -23,6 +23,7 @@ import json
 import logging
 import time
 from typing import Any
+
 from .db import serialized
 
 log = logging.getLogger("ops.audit")

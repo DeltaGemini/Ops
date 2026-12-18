@@ -9,7 +9,15 @@ from fastapi.testclient import TestClient
 
 from ops_hub import registry
 from ops_hub.app import create_apps
-from ops_hub.registry import Client, ImageRef, RegistryError, newer_tags, newer_versions, parse_ref, pick_platform
+from ops_hub.registry import (
+    Client,
+    ImageRef,
+    RegistryError,
+    newer_tags,
+    newer_versions,
+    parse_ref,
+    pick_platform,
+)
 from ops_hub.updates import SETTING, check_image, container_update, image_key
 
 from .conftest import PASSWORD

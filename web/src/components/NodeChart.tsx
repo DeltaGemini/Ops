@@ -186,7 +186,7 @@ function ChartSettings({ node, data, onClose, onSaved }: { node: NodeView; data:
   const [offTemps, setOffTemps] = useState<Set<string>>(new Set(prefs.hidden_temps ?? []));
   const [offFans, setOffFans] = useState<Set<string>>(new Set(prefs.hidden_fans ?? []));
   const disks = node.metrics?.disks ?? [];
-  const [names, setNames] = useState<Record<string, string>>(() => ({ ...(prefs.names ?? {}) }));
+  const [names, setNames] = useState<Record<string, string>>(() => ({ ...prefs.names }));
   const nameOf = (key: string) => names[key] ?? "";
   const setName = (key: string, value: string) => setNames((v) => ({ ...v, [key]: value }));
   const [error, setError] = useState<string | null>(null);

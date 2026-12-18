@@ -149,7 +149,7 @@ func (f *fakeBackend) ImageID(context.Context, string) (string, error) {
 }
 func (f *fakeBackend) HasImage(_ context.Context, id string) (bool, error) {
 	f.log("hasimage")
-	return !(f.gone && id == f.target.ImageID), nil
+	return !f.gone || id != f.target.ImageID, nil
 }
 func (f *fakeBackend) Tag(_ context.Context, id, ref string) error {
 	f.log("tag " + ref)

@@ -7,15 +7,15 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
+from .. import background
 from ..dashboard import saved_layout
 from ..models import (
-    OpacityBody,
-    Layout,
     DensityBody,
+    Layout,
+    OpacityBody,
     ThemeBody,
     WidgetConfigBody,
 )
-from .. import background
 from ..state import HubState
 from ..themes import list_themes
 from .deps import get_state, require_admin, require_writable

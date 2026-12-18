@@ -26,8 +26,8 @@ import ipaddress
 import time
 from typing import Any
 
-from .models import PortScanResult
 from .db import serialized
+from .models import PortScanResult
 
 SETTING = "port_scans"
 RESCAN_AFTER = 20 * 3600

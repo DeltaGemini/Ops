@@ -43,8 +43,8 @@ from typing import Any
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from .security import load_or_create_secret
 from .db import serialized
+from .security import load_or_create_secret
 
 log = logging.getLogger("ops.commands")
 
@@ -269,7 +269,7 @@ class CommandBus:
         try:
             await self.state.connections[node].send_json({"type": "exec", "request": request, "envelope": env})
             result = await asyncio.wait_for(fut, timeout)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             raise CommandError(f"{node} didn't answer in time") from None
         except (KeyError, RuntimeError, ConnectionError) as exc:
             raise CommandError(f"lost the connection to {node}: {type(exc).__name__}") from None

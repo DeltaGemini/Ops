@@ -22,8 +22,8 @@ import logging
 import time
 from typing import Any
 
-from .models import HostReport
 from .db import serialized
+from .models import HostReport
 
 log = logging.getLogger("ops.hostcheck")
 

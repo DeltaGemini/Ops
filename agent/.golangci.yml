@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# golangci-lint configuration for the agent, executor and worker.
+version: "2"
+linters:
+  default: standard
+  exclusions:
+    presets:
+      # Unchecked Close, Flush, os.Remove and similar calls on paths where
+      # the error cannot change the outcome.
+      - std-error-handling
+    rules:
+      # Test helpers and fake servers write and close without checking
+      # errors; a failure there shows up as a failed assertion instead.
+      - path: _test\.go
+        linters: [errcheck]

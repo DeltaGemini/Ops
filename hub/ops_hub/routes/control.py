@@ -7,10 +7,10 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from .. import control
 from ..models import (
     ConfirmBody,
 )
-from .. import control
 from ..state import HubState
 from .deps import get_state, require_admin
 

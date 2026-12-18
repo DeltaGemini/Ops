@@ -22,7 +22,7 @@ export function overlay(data: Dashboard | null, live: LiveReadings, now = Date.n
     const sensor = n.temp ? m.temps.find((t) => t.label === n.temp?.label) : undefined;
     return {
       ...n,
-      metrics: { ...(n.metrics ?? {}), ...m },
+      metrics: { ...n.metrics, ...m },
       metrics_at: m.collected_at,
       temp: n.temp && sensor ? { ...n.temp, value: sensor.value } : n.temp,
     };

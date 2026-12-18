@@ -23,7 +23,6 @@ import hashlib
 import http.client
 import json
 import logging
-import socket
 import ssl
 import time
 from dataclasses import dataclass, field
@@ -80,7 +79,7 @@ def peer_get(url: str, fingerprint: str, key: str, path: str, headers: dict[str,
     try:
         try:
             conn.connect()
-        except (OSError, socket.timeout) as exc:
+        except (TimeoutError, OSError) as exc:
             raise ReplicaError(f"can't reach the primary: {exc.strerror or exc}") from None
         der = conn.sock.getpeercert(binary_form=True) if conn.sock else None
         got = _fingerprint(der or b"")
