@@ -1784,6 +1784,7 @@ button.state-chip:focus-visible {
 .form input:not([type="checkbox"]),
 .accept-form input,
 .log-filter,
+.finding-search,
 .form select,
 select {
   padding: var(--ops-space-2);
@@ -2492,6 +2493,11 @@ select {
   align-items: center;
   gap: var(--ops-space-2) var(--ops-space-4);
   margin: var(--ops-space-3) 0;
+}
+
+.finding-search {
+  flex: 0 1 14rem;
+  min-width: 0;
 }
 
 .finding-filters label {

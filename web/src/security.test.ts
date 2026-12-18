@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { countsText, findingPlace, groupByPlace, groupByRule, placeName, hostReportText, portScanText, scannerText, tailscaleText, trendText } from "./security";
+import { countsText, findingPlace, groupByPlace, groupByRule, placeName, hostReportText, matchesContainer, portScanText, scannerText, tailscaleText, trendText } from "./security";
 import type { Finding, ScannerStatus } from "./types";
 
 const base: ScannerStatus = {
@@ -212,5 +212,19 @@ describe("trendText", () => {
   it("falls back to the oldest day", () => {
     expect(trendText([d("2026-12-08", 1), d("2026-12-10", 2)])).toBe("2 open findings: 1 more than on 2026-12-08 (1).");
     expect(trendText([d("2026-12-09", 1), d("2026-12-10", 1)])).toBe("1 open finding, the same as on 2026-12-09.");
+  });
+});
+
+describe("matchesContainer", () => {
+  it("matches part of a container name, ignoring case and spaces", () => {
+    expect(matchesContainer({ container: "web-proxy" }, "PROXY")).toBe(true);
+    expect(matchesContainer({ container: "web-proxy" }, "  web ")).toBe(true);
+    expect(matchesContainer({ container: "web-proxy" }, "db")).toBe(false);
+  });
+
+  it("keeps everything for an empty search and leaves out node findings otherwise", () => {
+    expect(matchesContainer({ container: "" }, "")).toBe(true);
+    expect(matchesContainer({ container: "" }, "   ")).toBe(true);
+    expect(matchesContainer({ container: "" }, "web")).toBe(false);
   });
 });
