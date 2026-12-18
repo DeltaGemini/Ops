@@ -358,6 +358,12 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
     node, the result). On a
     standby, the setup part (see below) is replaced by the primary's copy;
     live data and history are its own, from what agents report to it.
+  - `backups/ops-YYYY-MM-DD.db`: daily copies of `ops.db` made with
+    SQLite's backup API (folder mode 0700, files 0600), the newest
+    `OPS_BACKUP_KEEP` (7) kept, older ones deleted. Listed, made and
+    downloaded through `GET`/`POST /api/v1/backups` and
+    `GET /api/v1/backups/{name}` (admin login only). Widget credentials
+    inside stay encrypted; the key below is not copied.
   - `widget-secrets.key`: the key that encrypts widget credentials (mode
     0600), created on first start unless `OPS_SECRET_KEY_FILE` names a file
     you provide.

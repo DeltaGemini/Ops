@@ -51,6 +51,8 @@ class HubState:
     reads: Any = None
     # Whether each container's web address answers.
     services: Any = None
+    # Nightly copies of ops.db.
+    backups: Any = None
     # {node: {mount: days until full}}, worked out hourly by the monitor.
     forecasts: dict[str, dict[str, float]] = field(default_factory=dict)
     # build_nodes(): each node's containers, until its snapshot, address or
@@ -112,6 +114,9 @@ class HubState:
         from .servicecheck import ServiceChecks
 
         state.services = ServiceChecks(state, enabled=settings.service_checks)
+        from .backups import Backups
+
+        state.backups = Backups(state, keep=settings.backup_keep, hour=settings.backup_hour)
         return state
 
     @property

@@ -52,7 +52,7 @@ them back when you ask, and checks the whole setup for security problems.
   and **Problems only** shows just the tiles that need attention.
 - **Redundancy.** A second, read-only standby hub keeps the dashboard up
   when the first one's machine is down. It takes over only when you tell
-  it to.
+  it to. Each hub also keeps a week of nightly database backups.
 - **Companion API.** Device tokens, a compact status summary and a live
   event stream for phone apps and scripts
   ([`docs/companion-api.md`](docs/companion-api.md)).

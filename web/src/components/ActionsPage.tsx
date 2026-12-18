@@ -5,6 +5,7 @@ import { api, ApiError } from "../api";
 import { useLoad, usePoll } from "../polling";
 import { ago } from "../format";
 import type { ActionKind, ActionsResponse, Dashboard, OpsAction } from "../types";
+import { BackupsPanel } from "./BackupsPanel";
 import { DevicesPanel } from "./DevicesPanel";
 import { PowerIcon, RestartIcon } from "./Icons";
 import { Modal } from "./Modal";
@@ -131,6 +132,7 @@ export function ActionsPage({ data }: Props) {
         </section>
       )}
       {res && <DevicesPanel writable={writable} />}
+      {res && <BackupsPanel />}
       {editing && (
         <ActionDialog
           action={editing === "new" ? null : editing}

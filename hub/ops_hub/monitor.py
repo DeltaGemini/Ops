@@ -101,6 +101,9 @@ class Monitor:
             from . import digest  # digest imports dashboard, which imports this module
 
             await digest.tick(self.state, now)
+        backups = self.state.backups
+        if backups is not None and backups.due(now):
+            await asyncio.to_thread(backups.run, now)
         if now - self.last_maintained >= MAINTAIN_EVERY:
             await asyncio.to_thread(maintain, self.state.db, now)
             self.last_maintained = now

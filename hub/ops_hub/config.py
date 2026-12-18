@@ -67,6 +67,10 @@ class Settings:
     port_scan: bool = True
     # Check once a minute that each container's web address answers.
     service_checks: bool = True
+    # Daily copies of ops.db kept in data_dir/backups (0: none), made after
+    # this hour (hub local time).
+    backup_keep: int = 7
+    backup_hour: int = 3
     # Dashboard TLS: "off", "self-signed" or "files" (owner's certificate).
     web_tls: str = "off"
     web_tls_cert_file: Path | None = None
@@ -197,6 +201,8 @@ class Settings:
             scan_window=_scan_window(env.get("OPS_SCAN_WINDOW", "01-06")),
             port_scan=_on_off(env.get("OPS_PORT_SCAN", "on"), "OPS_PORT_SCAN"),
             service_checks=_on_off(env.get("OPS_SERVICE_CHECKS", "on"), "OPS_SERVICE_CHECKS"),
+            backup_keep=_whole(env.get("OPS_BACKUP_KEEP", "7"), "OPS_BACKUP_KEEP", 0, 60),
+            backup_hour=_whole(env.get("OPS_BACKUP_HOUR", "3"), "OPS_BACKUP_HOUR", 0, 23),
             tailscale_client_id=env.get("OPS_TAILSCALE_CLIENT_ID", "").strip() or None,
             tailscale_secret_file=path("OPS_TAILSCALE_CLIENT_SECRET_FILE"),
             tailscale_tailnet=_tailnet(env.get("OPS_TAILSCALE_TAILNET", "-")),
@@ -212,6 +218,16 @@ def _tailnet(value: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9._@-]{1,100}", v):
         raise ConfigError(f"OPS_TAILSCALE_TAILNET must be a tailnet name or -, got {value!r}")
     return v
+
+
+def _whole(value: str, name: str, low: int, high: int) -> int:
+    try:
+        n = int(value.strip())
+    except ValueError:
+        n = low - 1
+    if not low <= n <= high:
+        raise ConfigError(f"{name} must be a whole number from {low} to {high}, got {value!r}")
+    return n
 
 
 def _on_off(value: str, name: str) -> bool:

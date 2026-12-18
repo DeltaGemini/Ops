@@ -484,6 +484,14 @@ export interface Dashboard {
   services?: Record<string, ServiceCheck>;
 }
 
+/** The hub's nightly database copies. */
+export interface BackupStatus {
+  keep: number;
+  hour: number;
+  error: string | null;
+  backups: { name: string; size: number; created_at: number }[];
+}
+
 export interface ServiceCheck {
   ok: boolean;
   /** HTTP status of the last check; 0 when nothing answered. */

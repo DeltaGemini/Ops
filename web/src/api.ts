@@ -38,6 +38,7 @@ import type {
   UploadedIcon,
   ImageReport,
   LogTail,
+  BackupStatus,
 } from "./types";
 
 export class ApiError extends Error {
@@ -80,7 +81,12 @@ async function vulnerabilityReport(): Promise<{ text: string; filename: string }
 /** Save text as a file from the page itself (a blob, not a download over
  * the network, which some browsers hold back on plain-HTTP sites). */
 export function saveText(text: string, filename: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  saveBlob(new Blob([text], { type: "text/plain;charset=utf-8" }), filename);
+}
+
+/** Save a downloaded file from the page itself, as saveText does. */
+export function saveBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
@@ -90,7 +96,16 @@ export function saveText(text: string, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+async function backupFile(name: string): Promise<Blob> {
+  const res = await fetch(`/api/v1/backups/${encodeURIComponent(name)}`, { credentials: "same-origin" });
+  if (!res.ok) throw new ApiError(res.status, res.statusText);
+  return await res.blob();
+}
+
 export const api = {
+  backups: () => request<BackupStatus>("GET", "/backups"),
+  makeBackup: () => request<BackupStatus>("POST", "/backups"),
+  backupFile,
   vulnerabilityReport,
   hub: () => request<HubInfo>("GET", "/hub"),
   timeline: (since: number) =>
