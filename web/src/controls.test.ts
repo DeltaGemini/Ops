@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 import { actionsFor, controlBlocked } from "./components/ContainerControls";
-import { moveSection } from "./components/Dashboard";
+import { moveSection } from "./components/dashboardDrag";
 import { filterJobs } from "./components/History";
 import { isControl, itemText, jobTitle } from "./jobs";
 import type { Container, Group, UpdateJob } from "./types";
