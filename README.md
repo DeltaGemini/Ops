@@ -45,7 +45,7 @@ them back when you ask, and checks the whole setup for security problems.
 - **Control.** Start, stop and restart containers, shut down and reboot
   machines, and send Wake-on-LAN packets, from tiles or as named actions.
   All of these are off until you turn them on per machine.
-- **Alerts.** Machines going offline, running hot, containers that crash,
+- **Alerts.** Machines going offline, running hot or running out of disk space, containers that crash,
   keep restarting, turn unhealthy or stop answering on their web address, failed updates and new critical
   findings go to your own [ntfy](https://ntfy.sh) server, with
   optional daily or weekly summaries. Snooze a machine while you work on

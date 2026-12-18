@@ -366,12 +366,14 @@ export interface NodePrefs {
 export type MaxSource = "set" | "sensor" | "source" | "default" | "highest_seen";
 
 export interface Alert {
-  kind: "offline" | "hot" | "primary_unreachable" | "standby_offline" | "container";
+  kind: "offline" | "hot" | "primary_unreachable" | "standby_offline" | "container" | "disk_full";
   severity: "critical" | "warning";
   node: string;
   /** For "container": which container, and what is wrong with it. */
   container?: string;
   problem?: "unhealthy" | "restarting";
+  /** For "disk_full": the disk's name (the owner's, or its mount point); value is how full it is in %. */
+  disk?: string;
   since?: number | null;
   value?: number;
   max?: number;

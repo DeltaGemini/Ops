@@ -17,6 +17,8 @@ function alertText(a: Alert): string {
     return a.problem === "restarting"
       ? `${a.container} on ${a.node} is restarting`
       : `${a.container} on ${a.node} is unhealthy`;
+  if (a.kind === "disk_full")
+    return `${a.disk} on ${a.node} is ${a.severity === "critical" ? "critically" : "nearly"} full: ${Math.round(a.value ?? 0)} %`;
   if (a.kind === "standby_offline") return `Standby hub ${a.node} hasn't checked in since ${ago(a.since ?? null)}`;
   return `${a.node} is running hot: ${Math.round(a.value ?? 0)} °C of ${Math.round(a.max ?? 0)} °C`;
 }
