@@ -106,7 +106,10 @@ class HostChecks:
 
 def status(db: Any) -> list[dict[str, Any]]:
     return [{"node": n, "collected_at": r.get("collected_at"), "source": r.get("source"),
-             "problems": r.get("problems") or []} for n, r in sorted(reports(db).items())]
+             "problems": r.get("problems") or [],
+             "disks": sum(1 for d in r.get("disks") or [] if not d.get("error")),
+             "disks_unreadable": [d.get("device") for d in r.get("disks") or [] if d.get("error")]}
+            for n, r in sorted(reports(db).items())]
 
 
 # --- findings -----------------------------------------------------------------
@@ -127,6 +130,55 @@ def _days(seconds: float) -> int:
 def _finding(rule: str, severity: str, node: str, title: str, detail: str, fix: str | None = None) -> dict[str, Any]:
     return {"id": f"{rule}:{node}/", "rule": rule, "severity": severity, "title": title, "detail": detail,
             "fix": fix, "node": node, "container": "", "key": f"node:{node}"}
+
+
+# NVMe drives past this much of their rated write life get a finding.
+WORN_PERCENT = 90
+
+
+def _disk_label(d: dict[str, Any]) -> str:
+    return f"{d.get('device')}" + (f" ({d['model']})" if d.get("model") else "")
+
+
+def _disk_findings(name: str, disks: list[dict[str, Any]], seen: str) -> list[dict[str, Any]]:
+    """SMART: failing drives (critical), drives with bad sectors or media
+    errors (high) and worn-out SSDs (medium), one finding each per node."""
+    failing, errors, worn = [], [], []
+    for d in disks:
+        if d.get("error"):
+            continue
+        label = _disk_label(d)
+        nvme_warn = d.get("critical_warning", -1)
+        if d.get("passed") is False or (nvme_warn > 0 and nvme_warn & 0b01101):
+            failing.append(label)
+            continue
+        counts = []
+        for key, what in (("reallocated", "reallocated"), ("pending", "pending"), ("uncorrectable", "uncorrectable"),
+                          ("media_errors", "media errors")):
+            n = d.get(key, -1)
+            if n > 0:
+                counts.append(f"{n} {what}" + (" sectors" if key != "media_errors" else ""))
+        if counts:
+            errors.append(f"{label}: {', '.join(counts)}")
+        if d.get("percent_used", -1) >= WORN_PERCENT:
+            worn.append(f"{label}: {d['percent_used']} % of its rated life used")
+    out = []
+    backup = "Copy anything you can't lose off it now and plan to replace it. "
+    if failing:
+        out.append(_finding("disk_failing", "critical", name,
+                            f"Drive failing: {', '.join(failing)}",
+                            f"SMART reports {'these drives' if len(failing) > 1 else 'this drive'} as failing. "
+                            + backup + seen))
+    if errors:
+        out.append(_finding("disk_errors", "high", name,
+                            f"Drive errors on {len(errors)} drive{'s' if len(errors) != 1 else ''}",
+                            "; ".join(errors) + ". A few reallocated sectors can stay stable for years, but a "
+                            "rising count or any pending or uncorrectable sectors often come before a failure. "
+                            + backup + seen))
+    if worn:
+        out.append(_finding("disk_worn", "medium", name, "SSD nearly worn out",
+                            "; ".join(worn) + ". Plan to replace it before it reaches 100 %. " + seen))
+    return out
 
 
 def node_findings(node: dict[str, Any], done: dict[str, dict[str, Any]], now: float | None = None) -> list[dict[str, Any]]:
@@ -217,6 +269,8 @@ def node_findings(node: dict[str, Any], done: dict[str, dict[str, Any]], now: fl
             "behind a router this is common. A firewall wouldn't cover Docker's published ports anyway "
             f"(they skip the INPUT chain). {seen}",
             "https://docs.docker.com/engine/network/packet-filtering-firewalls/"))
+
+    out += _disk_findings(name, r.get("disks") or [], seen)
 
     if r.get("problems"):
         out.append(_finding(

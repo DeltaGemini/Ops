@@ -71,7 +71,9 @@ export function hostReportText(hosts: HostReportStatus[] | undefined, now = Date
     const when = h.collected_at ? ago(h.collected_at) : "never";
     const stale = h.collected_at && now - h.collected_at > 86400 ? ", out of date" : "";
     const gaps = h.problems.length ? `, ${h.problems.length} part${h.problems.length === 1 ? "" : "s"} unreadable` : "";
-    return `${h.node} ${when} (${h.source === "executor" ? "executor" : "agent"}${gaps}${stale})`;
+    const disks = h.disks ? `, ${h.disks} drive${h.disks === 1 ? "" : "s"} checked` : "";
+    const hidden = h.disks_unreadable?.length ? `, no SMART from ${h.disks_unreadable.join(", ")}` : "";
+    return `${h.node} ${when} (${h.source === "executor" ? "executor" : "agent"}${disks}${hidden}${gaps}${stale})`;
   });
   return `Host reports: ${parts.join("; ")}.`;
 }
@@ -102,6 +104,9 @@ const RULE_LABELS: Record<string, string> = {
   ssh_failures: "Failed logins",
   pending_updates: "Pending system updates",
   reboot_required: "Reboot required",
+  disk_failing: "Failing drives",
+  disk_errors: "Drive errors",
+  disk_worn: "Worn-out SSDs",
   dashboard_plain_http: "Dashboard on plain HTTP",
   dashboard_cert_expiry: "Dashboard certificate expiring",
   dashboard_cert_expired: "Dashboard certificate expired",

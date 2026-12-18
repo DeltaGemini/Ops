@@ -141,3 +141,40 @@ def test_a_standby_asks_nothing(make_state):
     standby.db.set_agent_info("node-a", {"executor": True})
     standby.connections["node-a"] = object()
     assert hostcheck.HostChecks(standby).due(NOW) == []
+
+
+def _disk_findings(state):
+    return {f["rule"]: f for f in hostcheck.node_findings({"name": "node-a"}, hostcheck.reports(state.db), now=NOW)
+            if f["rule"].startswith("disk_")}
+
+
+def test_disk_health_findings(state):
+    state.db.add_node("node-a", KEY)
+    hostcheck.store(state.db, "node-a", _report(disks=[
+        {"device": "/dev/sda", "type": "sat", "model": "Example Disk", "passed": True, "reallocated": 0,
+         "pending": 0, "uncorrectable": 0},
+        {"device": "/dev/sdb", "type": "sat", "model": "Old Disk", "passed": True, "reallocated": 8, "pending": 2},
+        {"device": "/dev/nvme0", "type": "nvme", "passed": True, "percent_used": 95, "media_errors": 0,
+         "critical_warning": 0},
+        {"device": "/dev/sdc", "type": "sat", "error": "couldn't read SMART"},
+    ]))
+    f = _disk_findings(state)
+    assert set(f) == {"disk_errors", "disk_worn"}
+    assert f["disk_errors"]["severity"] == "high" and "/dev/sdb (Old Disk): 8 reallocated sectors, 2 pending" \
+        in f["disk_errors"]["detail"]
+    assert f["disk_worn"]["severity"] == "medium" and "95 %" in f["disk_worn"]["detail"]
+    status = hostcheck.status(state.db)[0]
+    assert status["disks"] == 3 and status["disks_unreadable"] == ["/dev/sdc"]
+
+
+def test_failing_drive_is_critical(state):
+    state.db.add_node("node-a", KEY)
+    hostcheck.store(state.db, "node-a", _report(disks=[
+        {"device": "/dev/sda", "model": "Bad Disk", "passed": False, "reallocated": 300},
+        {"device": "/dev/nvme0", "passed": True, "critical_warning": 4},  # reliability degraded
+        {"device": "/dev/nvme1", "passed": True, "critical_warning": 2},  # only too warm: not failing
+    ]))
+    f = _disk_findings(state)
+    assert f["disk_failing"]["severity"] == "critical"
+    assert "/dev/sda (Bad Disk)" in f["disk_failing"]["title"] and "/dev/nvme0" in f["disk_failing"]["title"]
+    assert "nvme1" not in f["disk_failing"]["title"]

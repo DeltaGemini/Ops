@@ -223,8 +223,13 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   Packages"` (which package lists apt is configured to download, to spot
   sources it has no list for; it downloads nothing), or `checkupdates` on pacman systems, `iptables -S
   INPUT`, `iptables -S DOCKER-USER`, `ip6tables -S INPUT` (policies and rule
-  counts only: no rules are sent) and `systemctl is-active` for ufw and
-  firewalld. It reads the modification times of
+  counts only: no rules are sent), `systemctl is-active` for ufw and
+  firewalld, and, for drive health, `smartctl --scan-open --json` and then
+  `smartctl --json --info --health --attributes --device=TYPE DEVICE` for
+  each drive it lists (at most 16; device names and types are checked
+  against a strict pattern first). Only the verdict, model, a few error
+  counters, wear, temperature and power-on hours are sent; serial numbers
+  are not. It reads the modification times of
   `/var/lib/apt/periodic/update-stamp` and `update-success-stamp`,
   `/var/lib/apt/lists/*Release` (and whether each configured list exists), `/var/log/pacman.log` and whether
   `/run/reboot-required` exists. `ops-executor host-report` prints the same

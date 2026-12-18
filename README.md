@@ -37,9 +37,9 @@ them back when you ask, and checks the whole setup for security problems.
   time window if you like. Every job is
   on the **History** page.
 - **Security audit.** Risky container settings, known vulnerabilities in
-  your images (Trivy), failed SSH logins, pending OS updates, firewall
-  gaps, ports open to the network and Tailscale key expiry, sorted by
-  severity, on the **Alerts** page ([screenshot](docs/screenshots/alerts.png)).
+  your images (Trivy), failed SSH logins, pending OS updates, failing
+  drives (SMART), firewall gaps, ports open to the network and Tailscale
+  key expiry, sorted by severity, on the **Alerts** page ([screenshot](docs/screenshots/alerts.png)).
   Accept a finding to stop it counting, with a reason and an expiry if
   you like.
 - **Control.** Start, stop and restart containers, shut down and reboot

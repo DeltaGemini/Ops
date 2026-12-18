@@ -596,6 +596,9 @@ export interface HostReportStatus {
   /** "executor" (read as root) or "agent" (an agent running on the host). */
   source: string;
   problems: string[];
+  /** Drives whose SMART health was read (executor only), and those that gave none. */
+  disks?: number;
+  disks_unreadable?: string[];
 }
 
 export interface TailscaleStatus {

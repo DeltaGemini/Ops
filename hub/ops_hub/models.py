@@ -702,6 +702,25 @@ class FirewallReport(BaseModel):
     v6_input_policy: Text64 = ""
 
 
+class DiskHealth(BaseModel):
+    """One drive's SMART health from the executor; -1 means not reported."""
+
+    model_config = ConfigDict(extra="ignore")
+    device: Annotated[str, StringConstraints(max_length=80)] = ""
+    type: Text64 = ""
+    model: Annotated[str, StringConstraints(max_length=80)] = ""
+    passed: bool | None = None
+    reallocated: int = -1
+    pending: int = -1
+    uncorrectable: int = -1
+    media_errors: int = -1
+    percent_used: int = -1
+    critical_warning: int = -1
+    temp_c: float = 0
+    power_on_hours: int = 0
+    error: Annotated[str, StringConstraints(max_length=200)] = ""
+
+
 class HostReport(BaseModel):
     """A node's host report, from its executor (as root) or its agent
     (running directly on the host)."""
@@ -713,6 +732,7 @@ class HostReport(BaseModel):
     updates: UpdatesReport | None = None
     firewall: FirewallReport | None = None
     reboot_required: bool = False
+    disks: list[DiskHealth] = Field(default_factory=list, max_length=16)
     problems: list[Annotated[str, StringConstraints(max_length=300)]] = Field(default_factory=list, max_length=10)
 
     @field_validator("problems", mode="before")

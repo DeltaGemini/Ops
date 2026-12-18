@@ -1248,12 +1248,12 @@ the listed lines, but their counts stay as that worker made them until the
 next nightly rescan with a 0.21 worker; update the worker from the Updates
 page.
 
-### Host checks (failed logins, updates, firewall)
+### Host checks (failed logins, updates, firewall, drive health)
 
 Every 6 hours each node sends a **host report**: failed SSH logins over the
 last 7 days and where they came from, pending package updates and which are
-security updates, whether a restart is needed, and whether a firewall
-filters incoming traffic.
+security updates, whether a restart is needed, whether a firewall
+filters incoming traffic and, from an executor, each drive's SMART health.
 
 - On nodes with an **executor** (0.7 or later), the hub in control asks it
   with the signed, read-only `host_report` command; it reads everything as
@@ -1265,6 +1265,11 @@ filters incoming traffic.
   failed logins; it reads ufw's settings files instead of the firewall
   rules. On Arch-based systems it needs `checkupdates` (pacman-contrib).
 - Agents in containers don't read host reports (`OPS_HOST_REPORT=auto`).
+- **Drive health** needs root, so only an executor reads it, with
+  `smartctl` from smartmontools (OpenMediaVault installs it; elsewhere
+  `apt install smartmontools`). Without it the report says so. Many USB
+  drive adapters don't pass SMART through; the Alerts page lists drives
+  that gave none ("no SMART from /dev/sda").
 
 | Finding | When |
 |---|---|
@@ -1276,6 +1281,9 @@ filters incoming traffic.
 | N package updates waiting | pacman: medium when the last full upgrade is over 30 days old, else low |
 | Restart needed | `/run/reboot-required` exists (medium) |
 | No host firewall | incoming traffic is accepted (low) |
+| Drive failing | SMART's own verdict is "failed", or an NVMe drive reports spare space, reliability or read-only trouble (critical) |
+| Drive errors | reallocated, pending or uncorrectable sectors, or NVMe media errors (high) |
+| SSD nearly worn out | an NVMe drive has used 90 % or more of its rated write life (medium) |
 | Part of the host report couldn't be read | says what, and how to fix it (low) |
 
 ### What each node exposes (port scans)
