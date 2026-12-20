@@ -130,6 +130,22 @@
   --ops-stat-radius: var(--ops-radius-sm);
   --ops-stat-value-color: var(--ops-color-text);
   --ops-header-height: 3.5rem;
+  /* The page behind everything: a colour or gradients (add "fixed" to keep
+     it still while the page scrolls). A theme can also draw a half-disc
+     rising from a horizon line (--ops-page-sun, cut into bands by
+     --ops-page-sun-mask) and a floor below the horizon tilted away in
+     perspective (--ops-page-floor), both fixed to the screen. Off by default. */
+  --ops-page-bg: var(--ops-color-bg);
+  --ops-page-horizon: 62vh;
+  --ops-page-sun: none;
+  --ops-page-sun-mask: none;
+  --ops-page-sun-size: 44vmin;
+  --ops-page-floor: none;
+  --ops-page-floor-mask: none;
+  /* The Ops name in the header. */
+  --ops-logo-color: var(--ops-color-text);
+  --ops-logo-style: normal;
+  --ops-logo-shadow: none;
   --ops-focus-ring: 0 0 0 3px var(--ops-color-focus);
   --ops-transition: 120ms ease;
 }
@@ -640,4 +656,104 @@
   --ops-section-nav-radius: 999px;
   --ops-section-nav-item-height: 2.25rem;
   --ops-section-nav-text: #031200;
+}
+
+/*
+ * Vaporwave: an original dark theme after the 1980s-revival look. A night
+ * sky that turns to sunset pink at the horizon, a striped sun sinking into a
+ * cyan grid, see-through tiles over it, and neon pink, purple and cyan on the
+ * section bars, the header rule and the Ops name. Tiles are dark enough that
+ * text over the brightest part of the sky reads as well as on Dark; menus,
+ * dialogs and tables stay solid. Status colours are kept apart from the
+ * neon: mint for healthy, sun orange for warning, coral red for critical.
+ */
+:root[data-theme="vaporwave"] {
+  color-scheme: dark;
+  --ops-display-spacing: 0.08em;
+
+  --ops-color-bg: #1a0933;
+  --ops-color-surface: #1f0b3d;
+  --ops-color-surface-2: #2d1352;
+  --ops-color-header: #180830;
+  --ops-color-text: #f7ecff;
+  --ops-color-text-muted: #c8b2e8;
+  --ops-color-border: #4a2a78;
+  --ops-color-accent: #01cdfe;
+  --ops-color-accent-contrast: #1a0933;
+  --ops-color-focus: rgba(1, 205, 254, 0.55);
+  --ops-color-healthy: #05ffa1;
+  --ops-color-healthy-bg: rgba(5, 255, 161, 0.14);
+  --ops-color-warning: #ffb36b;
+  --ops-color-warning-bg: rgba(255, 179, 107, 0.16);
+  --ops-color-critical: #ff6b5a;
+  --ops-color-critical-bg: rgba(255, 107, 90, 0.2);
+  --ops-color-stopped: #b9a3d9;
+  --ops-color-stopped-bg: rgba(185, 163, 217, 0.14);
+  --ops-color-offline: #9a86b8;
+  --ops-color-group-frame: #b967ff;
+  --ops-color-section-1: #ff71ce;
+  --ops-color-section-2: #01cdfe;
+  --ops-color-section-3: #b967ff;
+  --ops-color-section-4: #05ffa1;
+  --ops-color-section-5: #fffb96;
+  --ops-color-section-6: #ffb36b;
+  --ops-color-section-7: #8fe3ff;
+  --ops-color-section-8: #e0a8ff;
+  --ops-color-cat-media: #ff71ce;
+  --ops-color-cat-arr: #ffb36b;
+  --ops-color-cat-downloads: #05ffa1;
+  --ops-color-cat-network: #01cdfe;
+  --ops-color-cat-monitoring: #b967ff;
+  --ops-color-cat-admin: #c8b2e8;
+  --ops-color-cat-apps: #fffb96;
+  --ops-color-cat-home: #ff9a8a;
+  --ops-color-cat-other: #b9a3d9;
+  /* A faint pink glow instead of a drop shadow. */
+  --ops-shadow: 0 0 16px rgba(255, 113, 206, 0.14);
+  --ops-color-chart-temp: #ff71ce;
+  --ops-color-chart-fan-1: #01cdfe;
+  --ops-color-chart-fan-2: #05ffa1;
+  --ops-color-chart-fan-3: #b967ff;
+  --ops-color-chart-fan-4: #fffb96;
+  --ops-color-chart-grid: #3a1d63;
+  --ops-color-bar-track: #3a1d63;
+
+  /* The sky: night purple at the top, sunset pink at the horizon, the dark
+     floor below it; then the sun, striped as it sets, and the grid. */
+  --ops-page-bg: linear-gradient(180deg, #12052a 0%, #2b0b52 calc(var(--ops-page-horizon) * 0.45), #7a1a7e calc(var(--ops-page-horizon) * 0.85), #ff5fa8 var(--ops-page-horizon), #12052a var(--ops-page-horizon), #0a0318 100%) fixed #12052a;
+  --ops-page-sun: linear-gradient(180deg, #fffb96 0%, #ffb36b 35%, #ff71ce 75%, #d43cff 100%);
+  --ops-page-sun-mask: linear-gradient(#000 0 48%, transparent 48% 54%, #000 54% 64%, transparent 64% 70%, #000 70% 78%, transparent 78% 85%, #000 85% 90%, transparent 90%);
+  --ops-page-floor:
+    repeating-linear-gradient(90deg, rgba(1, 205, 254, 0.55) 0 2px, transparent 2px 70px),
+    repeating-linear-gradient(180deg, rgba(1, 205, 254, 0.55) 0 2px, transparent 2px 70px);
+  --ops-page-floor-mask: linear-gradient(180deg, transparent 0%, #000 18%);
+
+  /* See-through tiles with a thin pink-to-cyan rule along the top. */
+  --ops-tile-bg: linear-gradient(160deg, rgba(46, 16, 86, 0.93), rgba(24, 8, 48, 0.92));
+  --ops-tile-band: linear-gradient(90deg, #ff71ce, #b967ff, #01cdfe);
+  --ops-tile-band-height: 2px;
+  --ops-stat-bg: rgba(10, 3, 24, 0.55);
+  --ops-stat-value-color: #8fe3ff;
+  --ops-header-band: linear-gradient(90deg, #ff71ce, #b967ff, #01cdfe);
+  --ops-header-band-height: 2px;
+  --ops-logo-color: #ff71ce;
+  --ops-logo-style: italic;
+  --ops-logo-shadow: 0 0 8px rgba(255, 113, 206, 0.7), 2px 2px 0 rgba(1, 205, 254, 0.55);
+
+  /* Sections: a neon line down the left and a solid neon title bar with
+     dark lettering (white on pink is too faint). */
+  --ops-group-frame-left: 3px;
+  --ops-group-radius: var(--ops-radius-sm);
+  --ops-group-padding: 0 0 0 var(--ops-space-3);
+  --ops-group-title-section: 100%;
+  --ops-group-title-color: #1a0933;
+  --ops-group-title-padding: var(--ops-space-1) var(--ops-space-3);
+  --ops-group-title-radius: var(--ops-radius-sm);
+  --ops-group-title-grow: 1 1 auto;
+  --ops-group-head-link-bg: rgba(26, 9, 51, 0.85);
+  --ops-section-nav: block;
+  --ops-section-nav-width: 10rem;
+  --ops-section-nav-gap: var(--ops-space-4);
+  --ops-section-nav-radius: var(--ops-radius-sm);
+  --ops-section-nav-text: #1a0933;
 }
