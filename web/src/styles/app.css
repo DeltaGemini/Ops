@@ -10,10 +10,44 @@
 /* The page colour sits on html alone: a background on body would be
    painted over the background image layer. */
 html {
-  background: var(--ops-color-bg);
+  background: var(--ops-page-bg);
   /* Nothing too wide (a long name, a big text size) may make the page
      scroll sideways on a phone; it is cut at the screen edge instead. */
   overflow-x: clip;
+}
+
+/* A theme's sun and floor (see --ops-page-sun and --ops-page-floor), fixed
+   behind everything. Both draw nothing unless the theme sets them. */
+body::before,
+body::after {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  pointer-events: none;
+}
+
+body::before {
+  left: 50%;
+  top: calc(var(--ops-page-horizon) - var(--ops-page-sun-size) / 2);
+  width: var(--ops-page-sun-size);
+  height: calc(var(--ops-page-sun-size) / 2);
+  transform: translateX(-50%);
+  border-radius: var(--ops-page-sun-size) var(--ops-page-sun-size) 0 0;
+  background: var(--ops-page-sun);
+  -webkit-mask: var(--ops-page-sun-mask);
+  mask: var(--ops-page-sun-mask);
+}
+
+body::after {
+  left: -60vw;
+  right: -60vw;
+  top: var(--ops-page-horizon);
+  height: 90vh;
+  transform-origin: 50% 0;
+  transform: perspective(40vh) rotateX(62deg);
+  background: var(--ops-page-floor);
+  -webkit-mask: var(--ops-page-floor-mask);
+  mask: var(--ops-page-floor-mask);
 }
 
 html,
@@ -78,7 +112,9 @@ a {
   font-weight: 800;
   font-size: var(--ops-text-lg);
   letter-spacing: 0.12em;
-  color: var(--ops-color-text);
+  color: var(--ops-logo-color);
+  font-style: var(--ops-logo-style);
+  text-shadow: var(--ops-logo-shadow);
   text-decoration: none;
   background: none;
   border: none;

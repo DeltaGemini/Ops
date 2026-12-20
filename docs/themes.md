@@ -1,13 +1,15 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Custom themes
 
-Ops ships with six themes: Light, Dark, Jefferies (amber section bars, a
+Ops ships with seven themes: Light, Dark, Jefferies (amber section bars, a
 column of section buttons and cut corners), Occupation (colour blocks
 with black seams and segmented meters) and Collective (glowing green
 nodes, gold lines and beaded meters), all three original sci-fi looks,
 and Island Base (a light 1960s seaside-modern look: sand and cream,
 lagoon teal, coral and palm green, pill-shaped section bars and striped
-bands). You can add your own as JSON files in a folder the hub reads:
+bands), and Vaporwave (a dark 1980s-revival look: a sunset sky with a
+striped sun sinking into a cyan grid, see-through tiles and neon pink,
+purple and cyan section bars). You can add your own as JSON files in a folder the hub reads:
 
 ```yaml
     environment:
@@ -47,7 +49,9 @@ theme files aren't copied between hubs (the choice of theme is).
   blocks with black seams, angular tiles, segmented meters and chevron
   section bars) or `collective` (system fonts; neon-green rings and glows,
   thin gold lines, capsule shapes and beaded meters) or `island` (Light's
-  layout in sand, cream, teal and coral, with striped bands). Your tokens override
+  layout in sand, cream, teal and coral, with striped bands) or `vaporwave`
+  (Dark's layout over a sunset sky, sun and grid, in neon pink, purple and
+  cyan). Your tokens override
   the base's. Themes written for 0.11 with the base
   `console` get `jefferies`.
 - `swatches`: up to five colours shown in the menu.
@@ -83,6 +87,10 @@ Keep readable contrast for the healthy, warning and critical colours.
 | `bar-height`, `bar-radius`, `bar-mask` | meter bars; `bar-mask` is a CSS mask such as `repeating-linear-gradient(110deg, #000 0 7px, transparent 7px 10px)` that cuts track and fill into segments |
 | `group-head-mask`, `group-head-pattern-opacity`, `group-head-link-bg` | a pattern in the section colour behind the section head, drawn through a CSS mask (shows beside the title when `group-title-grow` is `0 1 auto`), and a background for links in the head so they stay readable over it |
 | `header-band`, `header-band-height` | a band along the bottom of the header |
+| `logo-color`, `logo-style`, `logo-shadow` | the Ops name in the header: its colour, `italic` or `normal`, and a CSS `text-shadow` for a glow |
+| `page-bg` | the page behind everything: a colour or CSS gradients; add `fixed` to keep it still while the page scrolls. Defaults to `color-bg` (a theme that sets `page-bg` doesn't follow a later `color-bg` change) |
+| `page-horizon`, `page-sun`, `page-sun-mask`, `page-sun-size` | a half-disc (a colour or gradient) rising from a horizon line (`62vh` by default), fixed to the screen; `page-sun-mask` is a CSS mask that can cut it into bands. Off by default |
+| `page-floor`, `page-floor-mask` | a floor below the horizon tilted away in perspective, such as two `repeating-linear-gradient`s for a grid, and a mask to fade it in. Off by default |
 
 Themes may use only fonts the browser already has or that Ops bundles
 (Antonio, through the jefferies or occupation base): Ops loads nothing from outside.
