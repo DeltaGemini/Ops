@@ -135,6 +135,7 @@ export function TileSettingsDialog({ name, override, defaultIcon, defaultUrl, ki
         <label>
           Name
           <input type="text" maxLength={80} placeholder={name} value={title} onChange={(e) => setTitle(e.target.value)} />
+          {kind === "node" && <small>Shown for this node everywhere in Ops and in notifications.</small>}
         </label>
         <label>
           Opens when clicked

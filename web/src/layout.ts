@@ -5,6 +5,7 @@
 // and grouping stay the same on every screen, only the number of columns
 // changes.
 
+import { nodeNames } from "./nodeNames";
 import type { Container, Dashboard, Group, Layout, Link, NodeView } from "./types";
 
 export type Item =
@@ -185,7 +186,7 @@ export function displayName(item: Item, layout: Layout): string {
   if (item.kind === "security") return layout.overrides[item.key]?.title || "Security";
   const override = layout.overrides[item.key]?.title;
   if (override) return override;
-  if (item.kind === "node") return item.node.name;
+  if (item.kind === "node") return nodeNames(layout)(item.node.name);
   return item.container.labels["ops.name"] || item.container.service?.name || item.container.name;
 }
 
@@ -195,10 +196,17 @@ const fold = (s: string) =>
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
 
+/** The title of a section. One Ops made for a node carries the node's id
+ * until the owner types another title, so it shows the node's name. */
+export function groupTitle(group: Pick<Group, "id" | "title">, layout: Pick<Layout, "overrides">): string {
+  return group.id === autoGroupId(group.title) ? nodeNames(layout)(group.title) : group.title;
+}
+
 /** The names a tile can be found by: the name it shows and, for a
- * container, its container name (which may differ from the service name). */
+ * container or node, the name it has on its machine or in Ops itself. */
 export function searchNames(item: Item, layout: Layout): string[] {
   const names = [displayName(item, layout)];
+  if (item.kind === "node") names.push(item.node.name);
   if (item.kind === "container") names.push(item.container.name);
   return names;
 }

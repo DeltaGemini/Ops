@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../api";
 import { ago, clock, duration } from "../format";
+import { useNodeName, type NodeName } from "../nodeNames";
 import type { Alert, Dashboard, NotificationKind, Outage } from "../types";
 import { FindingsSection } from "./Findings";
 
@@ -9,23 +10,24 @@ interface Props {
   data: Dashboard;
 }
 
-function alertText(a: Alert): string {
-  if (a.kind === "offline") return `${a.node} is offline${a.since ? ` since ${ago(a.since)}` : ""}`;
+function alertText(a: Alert, name: NodeName): string {
+  const node = name(a.node);
+  if (a.kind === "offline") return `${node} is offline${a.since ? ` since ${ago(a.since)}` : ""}`;
   if (a.kind === "primary_unreachable")
     return `Primary hub ${a.node} is unreachable${a.since ? `; last check-in ${ago(a.since)}` : ""}${a.error ? ` (${a.error})` : ""}`;
   if (a.kind === "container")
     return a.problem === "restarting"
-      ? `${a.container} on ${a.node} is restarting`
-      : `${a.container} on ${a.node} is unhealthy`;
+      ? `${a.container} on ${node} is restarting`
+      : `${a.container} on ${node} is unhealthy`;
   if (a.kind === "disk_full")
-    return `${a.disk} on ${a.node} is ${a.severity === "critical" ? "critically" : "nearly"} full: ${Math.round(a.value ?? 0)} %`;
+    return `${a.disk} on ${node} is ${a.severity === "critical" ? "critically" : "nearly"} full: ${Math.round(a.value ?? 0)} %`;
   if (a.kind === "standby_offline") return `Standby hub ${a.node} hasn't checked in since ${ago(a.since ?? null)}`;
-  return `${a.node} is running hot: ${Math.round(a.value ?? 0)} °C of ${Math.round(a.max ?? 0)} °C`;
+  return `${node} is running hot: ${Math.round(a.value ?? 0)} °C of ${Math.round(a.max ?? 0)} °C`;
 }
 
 /** Hub outages are recorded as "hub:NAME". */
-function outageName(node: string): string {
-  return node.startsWith("hub:") ? `${node.slice(4)} (hub)` : node;
+function outageName(node: string, name: NodeName): string {
+  return node.startsWith("hub:") ? `${node.slice(4)} (hub)` : name(node);
 }
 
 const NETWORK: Record<string, string> = {
@@ -35,6 +37,7 @@ const NETWORK: Record<string, string> = {
 };
 
 export function AlertsPage({ data }: Props) {
+  const nodeName = useNodeName();
   const [outages, setOutages] = useState<Outage[] | null>(null);
   const [ntfy, setNtfy] = useState<{ configured: boolean; server: string | null } | null>(null);
   const [sends, setSends] = useState(false);
@@ -95,7 +98,7 @@ export function AlertsPage({ data }: Props) {
           <ul className="alert-list">
             {live.map((a, i) => (
               <li key={i} className="banner" data-tone={a.severity}>
-                {alertText(a)}
+                {alertText(a, nodeName)}
               </li>
             ))}
           </ul>
@@ -168,11 +171,13 @@ export function AlertsPage({ data }: Props) {
           <select id="outage-node" value={node} onChange={(e) => setNode(e.target.value)}>
             <option value="">All nodes</option>
             {data.nodes.map((n) => (
-              <option key={n.name}>{n.name}</option>
+              <option key={n.name} value={n.name}>
+                {nodeName(n.name)}
+              </option>
             ))}
             {[...new Set((outages ?? []).map((o) => o.node).filter((n) => n.startsWith("hub:")))].map((n) => (
               <option key={n} value={n}>
-                {outageName(n)}
+                {outageName(n, nodeName)}
               </option>
             ))}
           </select>
@@ -195,7 +200,7 @@ export function AlertsPage({ data }: Props) {
               <tbody>
                 {shown.map((o) => (
                   <tr key={o.id} data-open={o.ended_at === null || undefined}>
-                    <td>{outageName(o.node)}</td>
+                    <td>{outageName(o.node, nodeName)}</td>
                     <td>{clock(o.started_at)}</td>
                     <td>{o.ended_at ? duration(o.ended_at - o.started_at) : "ongoing"}</td>
                     <td>

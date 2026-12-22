@@ -13,6 +13,7 @@ import { HistoryPage } from "./components/History";
 import { Login } from "./components/Login";
 import { UpdatesPage } from "./components/UpdatesPage";
 import { overlay, useLive } from "./live";
+import { NodeNames, nodeNames } from "./nodeNames";
 import { applyDensity, applyTheme } from "./theme";
 import type { Dashboard as DashboardData, Density, HubInfo, Layout, Theme } from "./types";
 
@@ -137,9 +138,11 @@ export function App() {
   const shown = useMemo(() => overlay(data, live), [data, live]);
 
   const alerts = data?.alerts ?? [];
+  const layout = data?.layout;
+  const nodeName = useMemo(() => nodeNames(layout), [layout]);
 
   return (
-    <>
+    <NodeNames.Provider value={nodeName}>
       <Header
         toolsRef={setToolsSlot}
         hub={hub}
@@ -241,7 +244,7 @@ export function App() {
           )}
         </>
       )}
-    </>
+    </NodeNames.Provider>
   );
 }
 

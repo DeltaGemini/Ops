@@ -27,6 +27,21 @@ class NodeRow:
 
 
 class NodesMixin(Store):
+    def node_label(self, name: str) -> str:
+        """The name to show for a node: the one the owner gave its tile,
+        else its id. Only for text people read; keys, commands and logs
+        keep the id."""
+        return self.node_labels().get(name, name)
+
+    def node_labels(self) -> dict[str, str]:
+        """{node id: name to show} for the nodes the owner has named."""
+        overrides = (self.get_setting("layout") or {}).get("overrides") or {}
+        return {
+            key.removeprefix("node:"): title
+            for key, o in overrides.items()
+            if key.startswith("node:") and (title := (o.get("title") or "").strip())
+        }
+
     def add_node(self, name: str, key: str, address: str | None = None) -> None:
         with self._lock:
             self._conn.execute(

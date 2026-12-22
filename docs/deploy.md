@@ -1556,6 +1556,11 @@ tile. **Add** → **Link** (or the + beside a group's name) creates a link tile 
 a name, address, optional description and icon. Links are saved with the
 layout, so the standby shows them too.
 
+A node's tile name is the node's name everywhere in Ops: on container tiles,
+on every page and in notifications. Leave it empty to show the name the node
+was registered with. That registered name stays what the agent, executor and
+`ops-hub` commands use, so renaming the tile needs no change on the node.
+
 If none of the sets has an icon you like, **Upload icon…** in the icon
 picker adds your own: PNG or WebP, at most 256 KB each, up to 100 icons and
 3 MB in all. Ops checks the file's contents, not just its name, and refuses

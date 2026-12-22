@@ -38,7 +38,7 @@ def found(state: Any) -> tuple[dict[str, str], dict[str, str]]:
     for n in build_nodes(state, with_widgets=False):
         for c in n["containers"]:
             u = c.get("update") or {}
-            where = f"{c.get('name')} on {n['name']}"
+            where = f"{c.get('name')} on {n['display_name']}"
             if u.get("waiting"):
                 policy = policy_for(policies, c["key"])
                 if policy == DEFAULT or auto_note(policy, c, u):

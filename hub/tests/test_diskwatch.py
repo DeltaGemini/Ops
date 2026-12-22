@@ -59,6 +59,11 @@ def test_filling_fast_uses_the_forecast_and_the_owners_name():
     assert kinds(w.step(n, {"/srv/media": 1.0})) == [("Media", "fast")]
 
 
+def test_alert_uses_the_label_for_the_node():
+    title = DiskWatch().step(node(("/", 98)), None, "Attic")[0].title
+    assert title.endswith(" on Attic is critically full")
+
+
 def test_critical_disk_skips_the_filling_fast_alert():
     w = DiskWatch()
     assert kinds(w.step(node(("/", 98)), {"/": 0.5})) == [("/", "critical")]

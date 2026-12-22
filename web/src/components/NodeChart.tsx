@@ -5,6 +5,7 @@ import { useLatest, usePoll } from "../polling";
 import { linePath, segments, timeTicks, VIEW_H, VIEW_W } from "../chart";
 import { fanValue } from "../format";
 import { defaultDiskName, nameKey, sensorName } from "../names";
+import { useNodeName } from "../nodeNames";
 import type { ChartData, MaxSource, NodeView } from "../types";
 import { Modal } from "./Modal";
 
@@ -37,6 +38,7 @@ interface Props {
 }
 
 export function NodeChart({ node, writable }: Props) {
+  const nodeName = useNodeName();
   const [window_, setWindow] = useState("2h");
   const [data, setData] = useState<ChartData | null>(null);
   const [failed, setFailed] = useState(false);
@@ -91,7 +93,7 @@ export function NodeChart({ node, writable }: Props) {
         : "";
 
   return (
-    <figure className="chart" aria-label={usage ? `CPU and memory use for ${node.name}` : `Temperature and fans for ${node.name}`}>
+    <figure className="chart" aria-label={usage ? `CPU and memory use for ${nodeName(node.name)}` : `Temperature and fans for ${nodeName(node.name)}`}>
       <div className="chart-bar">
         <div className="segmented" role="group" aria-label="Time window">
           {WINDOWS.map((w) => (
@@ -177,6 +179,7 @@ export function NodeChart({ node, writable }: Props) {
 }
 
 function ChartSettings({ node, data, onClose, onSaved }: { node: NodeView; data: ChartData; onClose: () => void; onSaved: () => void }) {
+  const nodeName = useNodeName();
   const prefs = node.prefs ?? {};
   const [sensor, setSensor] = useState(prefs.temp_sensor ?? "");
   const [tempMax, setTempMax] = useState(prefs.temp_max ? String(prefs.temp_max) : "");
@@ -230,7 +233,7 @@ function ChartSettings({ node, data, onClose, onSaved }: { node: NodeView; data:
   }
 
   return (
-    <Modal title={`Chart settings: ${node.name}`} onClose={onClose}>
+    <Modal title={`Chart settings: ${nodeName(node.name)}`} onClose={onClose}>
       <form className="form" onSubmit={save}>
         {data.sensors.length > 0 && (
           <fieldset className="switches">

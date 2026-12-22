@@ -5,6 +5,7 @@
 import { useCallback, useState } from "react";
 import { api, ApiError } from "../api";
 import { ago, bytes, day } from "../format";
+import { useNodeName } from "../nodeNames";
 import { useLatest } from "../polling";
 import type { ImageReport, NodeImages, UnusedImage } from "../types";
 import { ChevronIcon } from "./Icons";
@@ -81,11 +82,12 @@ function ImageTable({ images, label }: { images: UnusedImage[]; label: string })
 }
 
 function NodeSection({ n }: { n: NodeImages }) {
+  const nodeName = useNodeName();
   const stale = n.read_at !== null && !n.connected;
   return (
     <div className={`image-node${stale ? " stale" : ""}`}>
       <h3 className="image-node-title">
-        {n.node}
+        {nodeName(n.node)}
         {n.read_at !== null && <span className="muted small"> · read {ago(n.read_at)}</span>}
       </h3>
       {n.error ? (
@@ -95,7 +97,7 @@ function NodeSection({ n }: { n: NodeImages }) {
       ) : (
         <p className="small">{nodeSummary(n)}</p>
       )}
-      {!!n.unused?.length && <ImageTable images={n.unused} label={`Unused images on ${n.node}`} />}
+      {!!n.unused?.length && <ImageTable images={n.unused} label={`Unused images on ${nodeName(n.node)}`} />}
       {!!n.rollback?.length && (
         <details className="small">
           <summary>
@@ -106,7 +108,7 @@ function NodeSection({ n }: { n: NodeImages }) {
             The image each container ran before its last update from Ops, kept so the update can be rolled back.
             Removing one takes that rollback away.
           </p>
-          <ImageTable images={n.rollback} label={`Rollback copies on ${n.node}`} />
+          <ImageTable images={n.rollback} label={`Rollback copies on ${nodeName(n.node)}`} />
         </details>
       )}
     </div>

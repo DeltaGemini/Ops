@@ -251,11 +251,11 @@ class CommandBus:
             if row and self.state.is_online(node, row.last_seen):
                 # Reporting recently (to another hub, or between check-ins),
                 # but commands need a live connection to this hub.
-                return f"{node}'s agent isn't connected to this hub right now; try again in a minute"
-            return f"{node} is offline; it can be updated once its agent is back"
+                return f"{self.state.db.node_label(node)}'s agent isn't connected to this hub right now; try again in a minute"
+            return f"{self.state.db.node_label(node)} is offline; it can be updated once its agent is back"
         info = (row.agent_info if row else None) or {}
         if not info.get("executor"):
-            return f"No executor on {node}, so Ops can't update it (see the executor in the deploy guide)"
+            return f"No executor on {self.state.db.node_label(node)}, so Ops can't update it (see the executor in the deploy guide)"
         return None
 
     async def send(self, node: str, command: str, container: str, action: str | None = None,
@@ -270,9 +270,9 @@ class CommandBus:
             await self.state.connections[node].send_json({"type": "exec", "request": request, "envelope": env})
             result = await asyncio.wait_for(fut, timeout)
         except TimeoutError:
-            raise CommandError(f"{node} didn't answer in time") from None
+            raise CommandError(f"{self.state.db.node_label(node)} didn't answer in time") from None
         except (KeyError, RuntimeError, ConnectionError) as exc:
-            raise CommandError(f"lost the connection to {node}: {type(exc).__name__}") from None
+            raise CommandError(f"lost the connection to {self.state.db.node_label(node)}: {type(exc).__name__}") from None
         finally:
             self.pending.pop(request, None)
         return result if isinstance(result, dict) else {"status": "failed", "error": "invalid answer"}

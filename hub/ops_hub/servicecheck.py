@@ -151,7 +151,7 @@ class ServiceChecks:
         while True:
             try:
                 for ch in await asyncio.to_thread(self.check):
-                    where = f"{ch.name} on {ch.node}"
+                    where = f"{ch.name} on {self.state.db.node_label(ch.node)}"
                     if ch.up:
                         await monitor.alert(f"{where} answers again", ch.detail, "default", ["green_circle"],
                                             kind="services", node=ch.node)

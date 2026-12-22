@@ -111,6 +111,7 @@ def build_nodes(state: HubState, now: float | None = None, with_widgets: bool = 
 
     all_actions = list_actions(state.db)
     unmanaged = state.commands.unmanaged() if state.commands else {}
+    labels = state.db.node_labels()
     nodes = []
     for row in state.db.list_nodes():
         snapshot = row.snapshot or {}
@@ -141,6 +142,7 @@ def build_nodes(state: HubState, now: float | None = None, with_widgets: bool = 
         nodes.append(
             {
                 "name": row.name,
+                "display_name": labels.get(row.name, row.name),
                 "key": node_key(row.name),
                 "online": state.is_online(row.name, row.last_seen, now),
                 "last_seen": row.last_seen,

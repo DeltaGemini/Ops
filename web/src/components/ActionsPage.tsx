@@ -4,6 +4,7 @@ import { actionStatus, actionSummary, normaliseMac, runText } from "../actions";
 import { api, ApiError } from "../api";
 import { useLoad, usePoll } from "../polling";
 import { ago } from "../format";
+import { useNodeName } from "../nodeNames";
 import type { ActionKind, ActionsResponse, Dashboard, OpsAction } from "../types";
 import { BackupsPanel } from "./BackupsPanel";
 import { DevicesPanel } from "./DevicesPanel";
@@ -17,6 +18,7 @@ interface Props {
 const POLL_MS = 10_000;
 
 export function ActionsPage({ data }: Props) {
+  const nodeName = useNodeName();
   const [res, setRes] = useState<ActionsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<{
@@ -45,7 +47,7 @@ export function ActionsPage({ data }: Props) {
       const r = await api.runAction(a.id);
       setMessage({
         tone: r.status === "done" ? "ok" : "critical",
-        text: runText(r),
+        text: runText(r, nodeName),
       });
     } catch (err) {
       setMessage({
@@ -102,8 +104,8 @@ export function ActionsPage({ data }: Props) {
               {a.kind === "reboot" ? <RestartIcon /> : <PowerIcon />}
               <h2>{a.name}</h2>
             </div>
-            <p className="muted small">{actionStatus(a)}</p>
-            <p className="muted small">{actionSummary(a)}</p>
+            <p className="muted small">{actionStatus(a, undefined, nodeName)}</p>
+            <p className="muted small">{actionSummary(a, nodeName)}</p>
             <div className="form-actions">
               <button className="button primary" disabled={!a.available || busy !== null} onClick={() => run(a)}>
                 {busy === a.id ? "Sending…" : "Run"}
@@ -124,7 +126,7 @@ export function ActionsPage({ data }: Props) {
             {res.runs.map((r) => (
               <li key={`${r.action}-${r.at}`} data-status={r.status}>
                 <span>{ago(r.at)}</span> {r.name}:{" "}
-                {r.status !== "done" ? r.error : r.kind && r.kind !== "wake" ? (r.note ?? "sent") : `sent by ${r.node}`}{" "}
+                {r.status !== "done" ? r.error : r.kind && r.kind !== "wake" ? (r.note ?? "sent") : `sent by ${r.node ? nodeName(r.node) : "a node"}`}{" "}
                 ({r.by})
               </li>
             ))}
@@ -159,6 +161,7 @@ function ActionDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const nodeName = useNodeName();
   const [kind, setKind] = useState<ActionKind>(action?.kind ?? "wake");
   const [node, setNode] = useState((action?.kind !== "wake" && action?.node) || nodes[0] || "");
   const [wakes, setWakes] = useState((action?.kind === "wake" && action.node) || "");
@@ -234,7 +237,7 @@ function ActionDialog({
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder={
-              kind === "wake" ? "Wake desktop" : `${kind === "reboot" ? "Reboot" : "Shut down"} ${node || "node-a"}`
+              kind === "wake" ? "Wake desktop" : `${kind === "reboot" ? "Reboot" : "Shut down"} ${node ? nodeName(node) : "node-a"}`
             }
           />
         </label>
@@ -244,7 +247,7 @@ function ActionDialog({
             <select value={node} onChange={(e) => setNode(e.target.value)}>
               {nodes.map((n) => (
                 <option key={n} value={n}>
-                  {n}
+                  {nodeName(n)}
                 </option>
               ))}
             </select>
@@ -261,7 +264,7 @@ function ActionDialog({
                 <option value="">Not a node (another machine)</option>
                 {nodes.map((n) => (
                   <option key={n} value={n}>
-                    {n}
+                    {nodeName(n)}
                   </option>
                 ))}
               </select>
@@ -292,7 +295,7 @@ function ActionDialog({
               {nodes.map((n) => (
                 <label key={n} className="check">
                   <input type="checkbox" checked={senders.includes(n)} onChange={() => toggle(n)} />
-                  {n}
+                  {nodeName(n)}
                   {senders.includes(n) && <small> ({senders.indexOf(n) + 1})</small>}
                 </label>
               ))}

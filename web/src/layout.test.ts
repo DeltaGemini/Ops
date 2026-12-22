@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   collectItems,
   containerHealth,
+  displayName,
   EMPTY_LAYOUT,
+  groupTitle,
   iconOf,
   LINKS_GROUP,
   matchesSearch,
@@ -14,6 +16,8 @@ import {
   toLayout,
   urlOf,
 } from "./layout";
+import { nodeNames } from "./nodeNames";
+import { findingPlace } from "./security";
 import type { Container, NodeView } from "./types";
 
 function container(node: string, name: string, extra: Partial<Container> = {}): Container {
@@ -47,6 +51,32 @@ function node(name: string, containers: string[], online = true): NodeView {
     containers: containers.map((c) => container(name, c)),
   };
 }
+
+describe("node names", () => {
+  const layout = { ...EMPTY_LAYOUT, overrides: { "node:node-a": { title: "Attic" } } };
+  const items = collectItems([node("node-a", ["web"]), node("node-b", [])]);
+
+  it("shows the owner's name, else the id", () => {
+    const name = nodeNames(layout);
+    expect(name("node-a")).toBe("Attic");
+    expect(name("node-b")).toBe("node-b");
+    expect(nodeNames(undefined)("node-a")).toBe("node-a");
+    expect(displayName(items.get("node:node-a")!, layout)).toBe("Attic");
+    expect(findingPlace({ container: "web", node: "node-a" }, undefined, name)).toBe("web on Attic");
+  });
+
+  it("titles a node's own section with its name until the owner types a title", () => {
+    expect(groupTitle({ id: "auto:node-a", title: "node-a" }, layout)).toBe("Attic");
+    expect(groupTitle({ id: "auto:node-a", title: "Media" }, layout)).toBe("Media");
+    expect(groupTitle({ id: "g-1", title: "node-a" }, layout)).toBe("node-a");
+  });
+
+  it("finds a node by its name and its id", () => {
+    const item = items.get("node:node-a")!;
+    expect(matchesSearch(item, layout, "attic")).toBe(true);
+    expect(matchesSearch(item, layout, "node-a")).toBe(true);
+  });
+});
 
 describe("mergeLayout", () => {
   it("groups everything by node when nothing is saved", () => {

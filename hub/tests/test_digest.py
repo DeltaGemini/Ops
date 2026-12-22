@@ -44,6 +44,31 @@ def test_summary_text(state):
     assert "Disks nearly full: /srv/data on node-a 91 %." in message
 
 
+def test_text_uses_the_owners_node_names(state):
+    from ops_hub import metrics as history
+    from ops_hub import timeline
+    from ops_hub.dashboard import build_nodes
+
+    from .test_health import _metrics
+
+    _setup(state)
+    disks = [{"mount": "/srv/data", "device": "/dev/sdb1", "fs_type": "ext4", "total": 100, "used": 91, "percent": 91.2}]
+    history.record(state.db, "node-a", _metrics(disks=disks))
+    now = time.time()
+    for name in ("node-a", "hub:hub-b"):
+        state.db.close_outage(state.db.open_outage(name, now - 600), now - 300)
+    assert build_nodes(state)[0]["display_name"] == "node-a"
+    state.db.set_setting("layout", {"overrides": {"node:node-a": {"title": " Attic "}, "node:node-b": {"size": "m"}}})
+    assert (state.db.node_label("node-a"), state.db.node_label("node-b")) == ("Attic", "node-b")
+    node = build_nodes(state)[0]
+    assert (node["name"], node["display_name"]) == ("node-a", "Attic")  # the id stays
+    _, message = digest.build(state, 86400, now)
+    assert "/srv/data on Attic 91 %." in message
+    assert "Outages: Hub hub-b 1×, Attic 1×." in message
+    titles = {e["title"] for e in timeline.events(state, now - 3600, now)}
+    assert {"Attic went offline", "Hub hub-b went offline"} <= titles
+
+
 def test_sent_once_and_only_when_turned_on(state):
     state.notifier = Recorder(choices=lambda: state.db.get_setting(KINDS_SETTING))
     _setup(state)

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { ago } from "./format";
+import { nodeId, type NodeName } from "./nodeNames";
 import type { Finding, FindingsDay, HostReportStatus, ScannerStatus, TailscaleStatus } from "./types";
 
 /** One line about the scanner worker, for the Security findings section. */
@@ -41,12 +42,12 @@ export function scannerText(
 }
 
 /** Where a finding is: "container on node", or just the node. */
-export function findingPlace(f: Pick<Finding, "container" | "node">, sep = " on "): string {
-  return f.container ? `${f.container}${sep}${f.node}` : f.node;
+export function findingPlace(f: Pick<Finding, "container" | "node">, sep = " on ", name: NodeName = nodeId): string {
+  return f.container ? `${f.container}${sep}${name(f.node)}` : name(f.node);
 }
 
 /** One line about the nightly port scans of the nodes. */
-export function portScanText(s: ScannerStatus | null, now = Date.now() / 1000): string {
+export function portScanText(s: ScannerStatus | null, now = Date.now() / 1000, name: NodeName = nodeId): string {
   if (!s || s.workers.length === 0) return "";
   if (s.port_scan === false) return "Port scans of the nodes are switched off (OPS_PORT_SCAN=off).";
   const scans = s.port_scans ?? [];
@@ -55,15 +56,15 @@ export function portScanText(s: ScannerStatus | null, now = Date.now() / 1000): 
   }
   const parts = scans.map((p) => {
     const when = p.scanned_at ? ago(p.scanned_at) : "never";
-    if (!p.ok) return `${p.node}: failed ${when} (${p.error ?? "no answer"})`;
+    if (!p.ok) return `${name(p.node)}: failed ${when} (${p.error ?? "no answer"})`;
     const stale = p.scanned_at && now - p.scanned_at > 3 * 86400 ? ", out of date" : "";
-    return `${p.node}: ${p.open} open, ${when}${stale}`;
+    return `${name(p.node)}: ${p.open} open, ${when}${stale}`;
   });
   return `Port scans from the worker: ${parts.join("; ")}.`;
 }
 
 /** One line about the host reports (failed logins, updates, firewall). */
-export function hostReportText(hosts: HostReportStatus[] | undefined, now = Date.now() / 1000): string {
+export function hostReportText(hosts: HostReportStatus[] | undefined, now = Date.now() / 1000, name: NodeName = nodeId): string {
   if (!hosts || hosts.length === 0) {
     return "No host reports yet: nodes with an executor (0.7 or later) send one every 6 hours, as do agents running directly on the host.";
   }
@@ -73,7 +74,7 @@ export function hostReportText(hosts: HostReportStatus[] | undefined, now = Date
     const gaps = h.problems.length ? `, ${h.problems.length} part${h.problems.length === 1 ? "" : "s"} unreadable` : "";
     const disks = h.disks ? `, ${h.disks} drive${h.disks === 1 ? "" : "s"} checked` : "";
     const hidden = h.disks_unreadable?.length ? `, no SMART from ${h.disks_unreadable.join(", ")}` : "";
-    return `${h.node} ${when} (${h.source === "executor" ? "executor" : "agent"}${disks}${hidden}${gaps}${stale})`;
+    return `${name(h.node)} ${when} (${h.source === "executor" ? "executor" : "agent"}${disks}${hidden}${gaps}${stale})`;
   });
   return `Host reports: ${parts.join("; ")}.`;
 }
@@ -225,8 +226,8 @@ export function matchesContainer(f: Pick<Finding, "container">, query: string): 
 }
 
 /** A group's name: the container, or "node (host)". */
-export function placeName(g: Pick<PlaceGroup, "container" | "node">): string {
-  return g.container || `${g.node} (host)`;
+export function placeName(g: Pick<PlaceGroup, "container" | "node">, name: NodeName = nodeId): string {
+  return g.container || `${name(g.node)} (host)`;
 }
 
 /** "1 critical, 2 high" from per-severity counts; "" when all are zero. */

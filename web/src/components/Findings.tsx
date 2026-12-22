@@ -3,6 +3,7 @@
  * package, export, and review by type. */
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../api";
+import { useNodeName } from "../nodeNames";
 import {
   groupByPlace,
   groupByRule,
@@ -37,6 +38,7 @@ function readView(): "container" | "list" {
 }
 
 export function FindingsSection({ data }: { data: Dashboard }) {
+  const nodeName = useNodeName();
   const [result, setResult] = useState<{
     summary: SecuritySummary;
     items: Finding[];
@@ -151,8 +153,8 @@ export function FindingsSection({ data }: { data: Dashboard }) {
             {(result.scanner?.scanned ?? 0) > 0 && <ExportVulns onError={setError} />}
           </p>
         )}
-        {result && portScanText(result.scanner) && <p className="muted small">{portScanText(result.scanner)}</p>}
-        {result && <p className="muted small">{hostReportText(result.hosts)}</p>}
+        {result && portScanText(result.scanner) && <p className="muted small">{portScanText(result.scanner, undefined, nodeName)}</p>}
+        {result && <p className="muted small">{hostReportText(result.hosts, undefined, nodeName)}</p>}
         {result && tailscaleText(result.tailscale) && <p className="muted small">{tailscaleText(result.tailscale)}</p>}
         {error && (
           <p className="banner" data-tone="warning" role="status">
@@ -193,7 +195,7 @@ export function FindingsSection({ data }: { data: Dashboard }) {
                   <option value="">All</option>
                   {nodes.map((n) => (
                     <option key={n} value={n}>
-                      {n}
+                      {nodeName(n)}
                     </option>
                   ))}
                 </select>

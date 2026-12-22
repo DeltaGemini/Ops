@@ -2,6 +2,7 @@
 /** The Updates page's table: one section per node, rows with policy and pin details. */
 import { useEffect, useRef, useState } from "react";
 import { POLICY_HELP, POLICY_NAMES } from "../jobs";
+import { useNodeName } from "../nodeNames";
 import type { UpdateItem, UpdatePolicy } from "../types";
 import { AppIcon } from "./AppIcon";
 import { ChevronIcon } from "./Icons";
@@ -44,6 +45,7 @@ export type PolicyChange = (u: UpdateItem, policy: UpdatePolicy) => void;
 const POLICIES: UpdatePolicy[] = ["manual", "auto-patch", "auto-all"];
 
 function PolicyCell({ u, onPolicy }: { u: UpdateItem; onPolicy?: PolicyChange }) {
+  const nodeName = useNodeName();
   const policy = u.policy ?? "manual";
   if (u.policy_fixed)
     return (
@@ -55,7 +57,7 @@ function PolicyCell({ u, onPolicy }: { u: UpdateItem; onPolicy?: PolicyChange })
     <span className="updates-policy">
       {onPolicy ? (
         <select
-          aria-label={`Update policy for ${u.container} on ${u.node}`}
+          aria-label={`Update policy for ${u.container} on ${nodeName(u.node)}`}
           title={POLICY_HELP[policy]}
           value={policy}
           onChange={(e) => onPolicy(u, e.target.value as UpdatePolicy)}
@@ -92,6 +94,7 @@ function Row({
   selection?: Selection;
   onPolicy?: PolicyChange;
 }) {
+  const nodeName = useNodeName();
   const notes = u.status === "current" ? null : releaseNotes(u.source);
   const badge = updateBadge(u);
   return (
@@ -102,7 +105,7 @@ function Row({
             <input
               type="checkbox"
               className="updates-select"
-              aria-label={`Update ${u.container} on ${u.node}`}
+              aria-label={`Update ${u.container} on ${nodeName(u.node)}`}
               title={`Update ${u.container}`}
               checked={selection.selected.has(u.key)}
               onChange={() => selection.toggle(u.key)}
@@ -112,7 +115,7 @@ function Row({
           <AppIcon icon={u.icon ?? null} label={u.container} small />
           <span>
             <strong>{u.container}</strong>
-            <span className="muted small"> on {u.node}</span>
+            <span className="muted small"> on {nodeName(u.node)}</span>
             {selection && u.blocked && <span className="updates-blocked small">{u.blocked}</span>}
             {selection && !u.blocked && selection.mates(u.key).length > 0 && (
               <span className="muted small updates-stack">

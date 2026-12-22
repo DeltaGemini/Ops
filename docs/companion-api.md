@@ -39,7 +39,7 @@ summary from the other one: it hears from every agent itself.
   "hub": {"name": "hub-a", "role": "primary", "term": 1, "writable": true, "in_control": true, "version": "0.8.0"},
   "generated_at": 1800000000.0,
   "nodes": [
-    {"name": "node-a", "online": true, "last_seen": 1800000000.0,
+    {"name": "node-a", "display_name": "Attic", "online": true, "last_seen": 1800000000.0,
      "temp_c": 52.1, "temp_max_c": 85, "cpu_percent": 7.5, "mem_percent": 41.0,
      "containers": {"total": 24, "running": 23, "unhealthy": 0},
      "updates": 2, "alerts": 0}
@@ -49,6 +49,9 @@ summary from the other one: it hears from every agent itself.
   "security": {"critical": 0, "high": 1, "medium": 3, "low": 9}
 }
 ```
+
+`name` is the node's id, used in every other call; show `display_name`, the
+name the owner gave the node (the id when they gave none).
 
 It comes from data the hub already holds, so it's cheap to poll.
 

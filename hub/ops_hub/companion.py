@@ -45,6 +45,7 @@ def summary(state: Any, containers: bool = False, now: float | None = None) -> d
         temp = n.get("temp")
         entry: dict[str, Any] = {
             "name": n["name"],
+            "display_name": n["display_name"],
             "online": n["online"],
             "last_seen": n["last_seen"],
             "temp_c": round(temp["value"], 1) if temp else None,
