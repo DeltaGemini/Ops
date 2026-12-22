@@ -45,7 +45,7 @@ export function BackupsPanel() {
   return (
     <section className="panel">
       <div className="group-head">
-        <h2>Hub backups</h2>
+        <h2 className="group-title">Hub backups</h2>
         {res && !off && (
           <button className="button" onClick={makeNow} disabled={busy}>
             {busy ? "Backing up…" : "Back up now"}

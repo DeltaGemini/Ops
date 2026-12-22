@@ -81,6 +81,7 @@ Keep readable contrast for the healthy, warning and critical colours.
 | `section-nav-width`, `section-nav-gap`, `section-nav-radius`, `section-nav-item-height`, `section-nav-text` | that column's size and buttons |
 | `tile-radius`, `tile-height` | tile corners, and the smallest tile height (tiles in a row share a height) |
 | `tile-clip`, `stat-clip`, `section-clip` | a CSS `clip-path` such as `polygon(…)` for cut corners on tiles, stat boxes and section bars and buttons; `none` by default |
+| `callout-radius`, `icon-button-radius` | corners of banners and callouts (several lines of text, so not a pill), and of the icon buttons in the header and dialogs |
 | `stat-bg`, `stat-radius`, `stat-value-color` | the boxes service stats sit in |
 | `tile-bg` | the tile background: a colour or a CSS gradient |
 | `tile-band`, `tile-band-height` | a band along each tile's top edge (a colour or gradient); `0px` high by default |

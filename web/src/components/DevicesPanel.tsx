@@ -42,7 +42,7 @@ export function DevicesPanel({ writable }: { writable: boolean }) {
   return (
     <section className="panel">
       <div className="group-head">
-        <h2>Companion devices</h2>
+        <h2 className="group-title">Companion devices</h2>
         {writable && (
           <button className="button" onClick={() => setAdding(true)}>
             Add device
