@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { runText } from "../actions";
 import { api, ApiError } from "../api";
+import { useNodeName } from "../nodeNames";
 import type { ActionRun, NodeView, PowerAction } from "../types";
 import { BellOffIcon, PowerIcon, RestartIcon } from "./Icons";
 import { StateChip, type ChipAction } from "./StateChip";
@@ -26,6 +27,7 @@ function runsHub(node: NodeView): boolean {
 
 /** The result of the last shutdown or reboot sent from the tile, for 30 seconds. */
 export function PowerNote({ run, onDone }: { run: ActionRun | null; onDone: () => void }) {
+  const nodeName = useNodeName();
   useEffect(() => {
     if (!run) return;
     const t = window.setTimeout(onDone, 30_000);
@@ -34,7 +36,7 @@ export function PowerNote({ run, onDone }: { run: ActionRun | null; onDone: () =
   if (!run) return null;
   return (
     <p className="widget-note" data-tone={run.status === "done" ? undefined : "critical"} role="status">
-      {runText(run)}
+      {runText(run, nodeName)}
     </p>
   );
 }
@@ -67,6 +69,7 @@ export function NodePower({
   snoozedUntil?: number | null;
   onSnoozed?: (until: number | null) => void;
 }) {
+  const nodeName = useNodeName();
   const [asking, setAsking] = useState<PowerAction | null>(null);
   const [waking, setWaking] = useState(false);
 
@@ -96,12 +99,12 @@ export function NodePower({
     } catch (err) {
       onSent({
         action: wake?.action ?? null,
-        name: wake?.name ?? `Wake ${node.name}`,
+        name: wake?.name ?? `Wake ${nodeName(node.name)}`,
         at: Date.now() / 1000,
         by: "",
         node: null,
         status: "failed",
-        error: err instanceof ApiError ? err.message : `Could not wake ${node.name}.`,
+        error: err instanceof ApiError ? err.message : `Could not wake ${nodeName(node.name)}.`,
       });
     }
     setWaking(false);
@@ -187,6 +190,7 @@ function ConfirmPower({
   onClose: () => void;
   onSent: (r: ActionRun) => void;
 }) {
+  const nodeName = useNodeName();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const verb = VERB[action];
@@ -197,17 +201,17 @@ function ConfirmPower({
     try {
       const r = await api.powerNode(node.name, action);
       if (r.status === "done") return onSent(r);
-      setError(runText(r));
+      setError(runText(r, nodeName));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : `Could not ${verb.toLowerCase()} ${node.name}.`);
+      setError(err instanceof ApiError ? err.message : `Could not ${verb.toLowerCase()} ${nodeName(node.name)}.`);
     }
     setBusy(false);
   }
 
   return (
-    <Modal title={`${verb} ${node.name}`} onClose={onClose}>
+    <Modal title={`${verb} ${nodeName(node.name)}`} onClose={onClose}>
       <p>
-        {verb} <strong>{node.name}</strong>?
+        {verb} <strong>{nodeName(node.name)}</strong>?
       </p>
       <p className="muted small">
         {action === "reboot"
@@ -218,12 +222,12 @@ function ConfirmPower({
       </p>
       {runsHub(node) && (
         <p className="banner" data-tone="warning">
-          An Ops hub runs on {node.name}. Its dashboard is unavailable
+          An Ops hub runs on {nodeName(node.name)}. Its dashboard is unavailable
           {action === "reboot" ? " until the node is back" : " while the node is off"}; use the other hub meanwhile.
         </p>
       )}
       <p className="muted small">
-        Sent to {node.name}'s executor, which runs <code>systemctl {action === "reboot" ? "reboot" : "poweroff"}</code>{" "}
+        Sent to {nodeName(node.name)}'s executor, which runs <code>systemctl {action === "reboot" ? "reboot" : "poweroff"}</code>{" "}
         a few seconds after answering. It refuses while an update runs there, and unless its config turns power control
         on.
       </p>

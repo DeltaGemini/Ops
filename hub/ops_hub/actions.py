@@ -188,13 +188,13 @@ async def run(state: Any, action_id: str, who: str) -> dict[str, Any]:
                                                                         "broadcast": action["broadcast"]},
                                                timeout=WAKE_TIMEOUT)
         except CommandError as exc:
-            tried.append(f"{node}: {exc}")
+            tried.append(f"{state.db.node_label(node)}: {exc}")
             continue
         entry["node"] = node
         if result.get("status") == "done":
             entry["status"] = "done"
             break
-        tried.append(f"{node}: {str(result.get('error') or result.get('status'))[:200]}")
+        tried.append(f"{state.db.node_label(node)}: {str(result.get('error') or result.get('status'))[:200]}")
     if entry["status"] != "done":
         entry["error"] = "; ".join(tried) or why_not(state, action)
     _record(state.db, entry)
@@ -222,8 +222,8 @@ async def wake_node(state: Any, node: str, who: str) -> dict[str, Any]:
     """Wake a node with the wake action that names it."""
     action = wake_action(state.db, node)
     if action is None:
-        raise ActionError(f"No Wake-on-LAN action wakes {node}. Add one on the Actions page "
-                          f"and choose {node} as the node it wakes.")
+        raise ActionError(f"No Wake-on-LAN action wakes {state.db.node_label(node)}. Add one on the Actions page "
+                          f"and choose {state.db.node_label(node)} as the node it wakes.")
     return await run(state, action["id"], who)
 
 
@@ -241,11 +241,11 @@ def power_why_not(state: Any, node: str) -> str | None:
         return f"No node called {node}"
     if node not in state.connections:
         if state.is_online(node, row.last_seen):
-            return f"{node}'s agent isn't connected to this hub right now; try again in a minute"
-        return f"{node} is offline"
+            return f"{state.db.node_label(node)}'s agent isn't connected to this hub right now; try again in a minute"
+        return f"{state.db.node_label(node)} is offline"
     info = row.agent_info or {}
     if not info.get("executor"):
-        return f"No executor on {node}, so Ops can't shut it down or reboot it (see the executor in the deploy guide)"
+        return f"No executor on {state.db.node_label(node)}, so Ops can't shut it down or reboot it (see the executor in the deploy guide)"
     return bus.can_send(node)
 
 
@@ -262,7 +262,7 @@ async def power(state: Any, node: str, command: str, who: str,
         raise ActionError(why)
     verb = "Shut down" if command == "shutdown" else "Reboot"
     entry: dict[str, Any] = {"action": action["id"] if action else None,
-                             "name": action["name"] if action else f"{verb} {node}",
+                             "name": action["name"] if action else f"{verb} {state.db.node_label(node)}",
                              "kind": command, "at": time.time(), "by": who, "node": node,
                              "status": "failed", "error": None}
     try:
@@ -277,5 +277,5 @@ async def power(state: Any, node: str, command: str, who: str,
     notifier = getattr(state, "notifier", None)
     if entry["status"] == "done" and notifier is not None and notifier.configured:
         doing = "shutting down" if command == "shutdown" else "rebooting"
-        await notifier.send(f"{node} is {doing}", f"{verb} sent from Ops by {who}.", tags=["electric_plug"], kind="power")
+        await notifier.send(f"{state.db.node_label(node)} is {doing}", f"{verb} sent from Ops by {who}.", tags=["electric_plug"], kind="power")
     return entry

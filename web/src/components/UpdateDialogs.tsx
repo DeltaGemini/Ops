@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import { clock, listTags } from "../format";
 import { stackGroups } from "../jobs";
+import { useNodeName } from "../nodeNames";
 import { Markdown } from "../markdown";
 import type { JobItem, PreviewItem, ReleaseNotes, UpdateItem, UpdateJob } from "../types";
 import { JobList } from "./History";
@@ -90,6 +91,7 @@ export function NotesDialog({ item, onClose }: { item: UpdateItem; onClose: () =
 }
 
 export function StackNote({ node, stack, names }: { node: string; stack: string; names: string[] }) {
+  const nodeName = useNodeName();
   const [separate, setSeparate] = useState(false);
   const [error, setError] = useState<string | null>(null);
   function change(together: boolean) {
@@ -104,14 +106,14 @@ export function StackNote({ node, stack, names }: { node: string; stack: string;
       <span>
         {separate ? (
           <>
-            Stack <strong>{stack}</strong> on {node} now updates one container at a time.{" "}
+            Stack <strong>{stack}</strong> on {nodeName(node)} now updates one container at a time.{" "}
             <button className="link-button" onClick={() => change(true)}>
               Update it together again
             </button>
           </>
         ) : (
           <>
-            Stack <strong>{stack}</strong> on {node} updates together: {names.join(", ")}. Every image is pulled first;
+            Stack <strong>{stack}</strong> on {nodeName(node)} updates together: {names.join(", ")}. Every image is pulled first;
             then they're redeployed in the stack's start order and checked together, and if one fails, all of them go
             back to their previous images.{" "}
             <button className="link-button" onClick={() => change(false)}>
@@ -136,6 +138,7 @@ export function PreviewDialog({
   onClose: () => void;
   onStarted: (job: UpdateJob) => void;
 }) {
+  const nodeName = useNodeName();
   const [items, setItems] = useState<PreviewItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -177,7 +180,7 @@ export function PreviewDialog({
           <section key={i.key} className="preview-item" data-ok={i.ok}>
             <h3>
               {i.container ?? i.key}
-              <span className="muted small"> on {i.node}</span>
+              <span className="muted small"> on {i.node ? nodeName(i.node) : "an unknown node"}</span>
             </h3>
             {i.ok ? (
               <>

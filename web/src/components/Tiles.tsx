@@ -2,6 +2,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { ago, bytes, checkProgress, number } from "../format";
 import { containerHealth, type Health, type Item } from "../layout";
+import { useNodeName } from "../nodeNames";
 import { findingPlace } from "../security";
 import type {
   Container,
@@ -38,6 +39,7 @@ function serviceProblem(s: ServiceCheck): string {
 }
 
 function SecurityBody({ title, size, editing }: { title: string; size: Size; editing: boolean }) {
+  const nodeName = useNodeName();
   const s = useContext(SecurityData);
   const top = (s?.top ?? []).slice(0, size === "s" ? 3 : size === "m" ? 6 : 12);
   const serious = (s?.by_severity.critical ?? 0) + (s?.by_severity.high ?? 0);
@@ -77,7 +79,7 @@ function SecurityBody({ title, size, editing }: { title: string; size: Size; edi
           {top.map((f) => (
             <li key={f.id}>
               <span className="updates-name">{f.title}</span>
-              <span className="updates-detail">{findingPlace(f, " · ")}</span>
+              <span className="updates-detail">{findingPlace(f, " · ", nodeName)}</span>
             </li>
           ))}
         </ul>
@@ -230,6 +232,7 @@ function LinkBody({ link, title, icon }: { link: Link; title: string; icon?: str
 }
 
 function UpdatesBody({ title, size, editing }: { title: string; size: Size; editing: boolean }) {
+  const nodeName = useNodeName();
   const { summary, waiting } = useContext(UpdatesData);
   const shown = waiting.slice(0, size === "s" ? 3 : size === "m" ? 6 : 12);
   return (
@@ -258,7 +261,7 @@ function UpdatesBody({ title, size, editing }: { title: string; size: Size; edit
             <li key={container.key}>
               <span className="updates-name">{container.service?.name ?? container.name}</span>
               <span className="updates-detail">
-                {updateText(container.update)} · {node.name}
+                {updateText(container.update)} · {nodeName(node.name)}
               </span>
             </li>
           ))}
@@ -288,6 +291,7 @@ function ContainerBody({
   size: Size;
   showNode?: boolean;
 }) {
+  const nodeName = useNodeName();
   const health = containerHealth(c, node.online);
   const service = useContext(ServiceData)[c.key];
   const update = updateText(c.update);
@@ -306,7 +310,7 @@ function ContainerBody({
             {title}
           </p>
           <p className="tile-sub" title={c.image}>
-            {showNode && <span className="node-tag">{node.name}</span>}
+            {showNode && <span className="node-tag">{nodeName(node.name)}</span>}
             {title !== c.name && <span className="tile-sub-text">{c.name}</span>}
           </p>
         </div>

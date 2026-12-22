@@ -17,6 +17,7 @@ import {
   stepName,
   type Progress,
 } from "../jobs";
+import { useNodeName } from "../nodeNames";
 import type { Dashboard, JobItem, UpdateJob } from "../types";
 import { Modal } from "./Modal";
 
@@ -167,6 +168,7 @@ export function JobList({
   canUpdate: boolean;
   onRollback: (item: JobItem) => void;
 }) {
+  const nodeName = useNodeName();
   return (
       <div className="jobs">
         {jobs.map((job) => (
@@ -186,7 +188,7 @@ export function JobList({
                 <li key={item.key} data-status={item.status}>
                   <div>
                     <strong>{item.container}</strong>
-                    <span className="muted small"> on {item.node}</span>
+                    <span className="muted small"> on {nodeName(item.node)}</span>
                     {item.group && <span className="muted small"> · stack {item.group}</span>}
                     {": "}
                     {itemText(item, job.kind)}
@@ -199,7 +201,7 @@ export function JobList({
                       </>
                     )}
                   </div>
-                  {job.status === "running" && <ProgressBar progress={itemProgress(item, job.kind)} label={`${item.container} on ${item.node}`} />}
+                  {job.status === "running" && <ProgressBar progress={itemProgress(item, job.kind)} label={`${item.container} on ${nodeName(item.node)}`} />}
                   {item.steps.length > 0 && (
                     <details className="job-steps">
                       <summary className="small">Steps</summary>
@@ -238,6 +240,7 @@ export function RollbackDialog({
   onClose: () => void;
   onStarted: (job: UpdateJob) => void;
 }) {
+  const nodeName = useNodeName();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const pull = item.steps.find((s) => s.command === "pull_image");
@@ -256,7 +259,7 @@ export function RollbackDialog({
   return (
     <Modal title={`Roll back ${item.container}`} onClose={onClose}>
       <p>
-        Put <strong>{item.container}</strong> on {item.node} back on the image it ran before its last update
+        Put <strong>{item.container}</strong> on {nodeName(item.node)} back on the image it ran before its last update
         {pull?.image_before ? ` (${shortId(pull.image_before)})` : ""}, then recreate just that service.
       </p>
       <p className="muted small">

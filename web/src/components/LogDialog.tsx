@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import { clock } from "../format";
+import { useNodeName } from "../nodeNames";
 import { useLoad, usePoll } from "../polling";
 import type { LogLine, LogTail } from "../types";
 import { Modal } from "./Modal";
@@ -41,6 +42,7 @@ export function LogDialog({
   title: string;
   onClose: () => void;
 }) {
+  const nodeName = useNodeName();
   const [lines, setLines] = useState(200);
   const [tail, setTail] = useState<LogTail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -115,7 +117,7 @@ export function LogDialog({
             ref={box}
             className="log-lines"
             tabIndex={0}
-            aria-label={`Last ${tail.lines.length} log lines of ${container} on ${node}`}
+            aria-label={`Last ${tail.lines.length} log lines of ${container} on ${nodeName(node)}`}
             onScroll={(e) => {
               const el = e.currentTarget;
               atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
@@ -133,7 +135,7 @@ export function LogDialog({
             )}
           </pre>
           <p className="muted small">
-            {container} on {node}, read {clock(tail.read_at)}
+            {container} on {nodeName(node)}, read {clock(tail.read_at)}
             {tail.truncated ? "; the oldest lines were left out to keep the answer small" : ""}. Lines in the error
             stream are marked. Read from the node just now and not stored by Ops.
           </p>

@@ -141,7 +141,7 @@ class Monitor:
         if not fresh:
             return
         worst = fresh[0]["severity"]
-        lines = [f"{f['title']}: {f['container'] + ' on ' if f['container'] else ''}{f['node']}" for f in fresh[:5]]
+        lines = [f"{f['title']}: {f['container'] + ' on ' if f['container'] else ''}{self.state.db.node_label(f['node'])}" for f in fresh[:5]]
         if len(fresh) > 5:
             lines.append(f"and {len(fresh) - 5} more")
         await self.alert(
@@ -233,7 +233,7 @@ class Monitor:
                 db.open_outage(node.name, node.last_seen)
                 log.warning("node %s is offline (last seen %s ago)", node.name, duration(now - node.last_seen))
                 await self.alert(
-                    f"{node.name} is offline",
+                    f"{db.node_label(node.name)} is offline",
                     f"No contact for {duration(now - node.last_seen)}.",
                     "high",
                     ["red_circle"],
@@ -244,7 +244,7 @@ class Monitor:
                 db.close_outage(current["id"], now)
                 lasted = duration(now - current["started_at"])
                 log.info("node %s is back after %s", node.name, lasted)
-                await self.alert(f"{node.name} is back", f"Offline for {lasted}.", "default", ["green_circle"],
+                await self.alert(f"{db.node_label(node.name)} is back", f"Offline for {lasted}.", "default", ["green_circle"],
                                  kind="nodes", node=node.name)
 
     async def check_containers(self, now: float) -> None:
@@ -259,7 +259,7 @@ class Monitor:
                 await self.container_alert(e)
 
     async def container_alert(self, e: Event) -> None:
-        where = f"{e.container} on {e.node}"
+        where = f"{e.container} on {self.state.db.node_label(e.node)}"
         if e.kind == "unhealthy":
             title, priority, tags = f"{where} is unhealthy", "high", ["warning"]
         elif e.kind == "healthy_again":
@@ -277,7 +277,7 @@ class Monitor:
         for node in self.state.db.list_nodes():
             if not self.state.is_online(node.name, node.last_seen, now):
                 continue
-            for e in self.disks.step(node, self.state.forecasts.get(node.name)):
+            for e in self.disks.step(node, self.state.forecasts.get(node.name), self.state.db.node_label(node.name)):
                 log.warning("disk alert: %s", e.title)
                 priority = "high" if e.kind in ("critical", "fast") else "default"
                 await self.alert(e.title, e.detail, priority, ["floppy_disk"], kind="disks", node=e.node)
@@ -292,7 +292,7 @@ class Monitor:
             if node.name not in self.hot and value >= limit * TEMP_ALERT_AT:
                 self.hot.add(node.name)
                 await self.alert(
-                    f"{node.name} is running hot",
+                    f"{self.state.db.node_label(node.name)} is running hot",
                     f"{sensor['label']}: {value:.0f} °C (maximum {limit:.0f} °C).",
                     "high",
                     ["thermometer"],

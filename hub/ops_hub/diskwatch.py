@@ -60,8 +60,10 @@ class DiskWatch:
     # (node, mount) of disks alerted as filling fast
     fast: set[tuple[str, str]] = field(default_factory=set)
 
-    def step(self, node: Any, forecast: dict[str, float] | None) -> list[Event]:
-        """Look at one online node's disks; return the alerts to send."""
+    def step(self, node: Any, forecast: dict[str, float] | None, label: str | None = None) -> list[Event]:
+        """Look at one online node's disks; return the alerts to send, which
+        call the node `label`."""
+        label = label or node.name
         out: list[Event] = []
         forecast = forecast or {}
         seen: set[str] = set()
@@ -81,14 +83,14 @@ class DiskWatch:
                 detail = f"{name} is at {pct:.0f} %{free}."
                 if now == 2:
                     detail += " Containers and Ops itself stop working when it is completely full."
-                out.append(Event(node.name, name, kind, f"{name} on {node.name} is {word}", detail))
+                out.append(Event(node.name, name, kind, f"{name} on {label} is {word}", detail))
             elif had and pct < CLEAR_BELOW:
                 del self.levels[key]
             days = forecast.get(mount)
             if days is not None and days <= FAST_DAYS and key not in self.fast:
                 self.fast.add(key)
                 if self.levels.get(key, 0) < 2:  # a critical alert already says enough
-                    out.append(Event(node.name, name, "fast", f"{name} on {node.name} is filling up fast",
+                    out.append(Event(node.name, name, "fast", f"{name} on {label} is filling up fast",
                                      f"At this rate it is full in about {max(days, 0):.1f} days; now {pct:.0f} %{free}."))
             elif key in self.fast and (days is None or days > FAST_CLEAR_DAYS):
                 self.fast.discard(key)

@@ -11,9 +11,11 @@ import {
 import { api, ApiError } from "../api";
 import { ago } from "../format";
 import { ControlProvider } from "./ContainerControls";
+import { useNodeName } from "../nodeNames";
 import {
   collectItems,
   displayName,
+  groupTitle,
   iconOf,
   LINKS_GROUP,
   matchesSearch,
@@ -60,6 +62,7 @@ interface Props {
 }
 
 export function Dashboard({ data, onSaved, onRefresh, query, onQuery, toolsSlot }: Props) {
+  const nodeName = useNodeName();
   const [draft, setDraft] = useState<Draft | null>(null);
   const narrow = useNarrow();
   const [details, setDetails] = usePhoneDetails();
@@ -196,21 +199,21 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery, toolsSlot 
         <HubBanners hub={data.hub} />
         {offline.map((n) => (
           <div key={n.name} className="banner" data-tone="critical" role="status">
-            {n.name} is offline (last seen {ago(n.last_seen)}). Its tiles show the last known data.
+            {nodeName(n.name)} is offline (last seen {ago(n.last_seen)}). Its tiles show the last known data.
           </div>
         ))}
         {(data.alerts ?? [])
           .filter((a) => a.kind === "hot")
           .map((a) => (
             <div key={`hot-${a.node}`} className="banner" data-tone="warning" role="status">
-              {a.node} is running hot: {Math.round(a.value ?? 0)} °C of {Math.round(a.max ?? 0)} °C.
+              {nodeName(a.node)} is running hot: {Math.round(a.value ?? 0)} °C of {Math.round(a.max ?? 0)} °C.
             </div>
           ))}
         {(data.alerts ?? [])
           .filter((a) => a.kind === "disk_full" && a.severity === "critical")
           .map((a) => (
             <div key={`disk-${a.node}-${a.disk}`} className="banner" data-tone="critical" role="status">
-              {a.disk} on {a.node} is critically full ({Math.round(a.value ?? 0)} %). Containers start failing when it is
+              {a.disk} on {nodeName(a.node)} is critically full ({Math.round(a.value ?? 0)} %). Containers start failing when it is
               completely full.
             </div>
           ))}
@@ -298,7 +301,7 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery, toolsSlot 
             onOpen={(id) => toggleCollapsed(id, true)}
             groups={shownGroups
               .map((g, index) => ({
-                group: g,
+                group: { ...g, title: groupTitle(g, layout) },
                 colour: (index % SECTION_COLOURS) + 1,
                 health: sectionHealth(g.items.filter((k) => !hidden.has(k)).map((k) => items.get(k))),
               }))
@@ -334,7 +337,7 @@ export function Dashboard({ data, onSaved, onRefresh, query, onQuery, toolsSlot 
               return (
                 <GroupSection
                   key={group.id}
-                  group={group}
+                  group={{ ...group, title: groupTitle(group, layout) }}
                   colour={(index % SECTION_COLOURS) + 1}
                   editing={editing}
                   // Searching and editing show every section open, so matches

@@ -5,6 +5,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, ApiError } from "../api";
 import { CONTROL_VERBS, itemText } from "../jobs";
+import { useNodeName } from "../nodeNames";
 import type { Container, ControlAction, NodeView, UpdateJob } from "../types";
 import type { Health } from "../layout";
 import { LogIcon, PlayIcon, RestartIcon, StopIcon } from "./Icons";
@@ -203,6 +204,7 @@ function ConfirmControl({
   onClose: () => void;
   onStarted: (job: UpdateJob) => void;
 }) {
+  const nodeName = useNodeName();
   const { node, container, title, action } = asking;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -222,11 +224,11 @@ function ConfirmControl({
   return (
     <Modal title={`${verb} ${title}`} onClose={onClose}>
       <p>
-        {verb} <strong>{container.name}</strong> on {node.name}?
+        {verb} <strong>{container.name}</strong> on {nodeName(node.name)}?
       </p>
       <p className="muted small">{EXPLAIN[action]}</p>
       <p className="muted small">
-        Runs on {node.name}'s executor as{" "}
+        Runs on {nodeName(node.name)}'s executor as{" "}
         <code>
           docker container {action} {container.name}
         </code>{" "}

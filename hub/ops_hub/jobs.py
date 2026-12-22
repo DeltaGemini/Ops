@@ -175,7 +175,7 @@ class Jobs:
                 if job.get("stop_on_failure") and not stopped:
                     bad = next((i for i in unit if i["status"] not in ("done", "unchanged", "skipped")), None)
                     if bad is not None:
-                        stopped.append(f"{bad['container']} on {bad['node']}")
+                        stopped.append(f"{bad['container']} on {self.state.db.node_label(bad['node'])}")
                 self.state.db.save_job(job)
 
         if job.get("stop_on_failure"):
@@ -351,11 +351,11 @@ class Jobs:
         if job.get("automatic") and self.state.notifier.configured:
             done = [i for i in job["items"] if i["status"] == "done"]
             if done:
-                names = ", ".join(f"{i['container']} on {i['node']}" for i in done[:5])
+                names = ", ".join(f"{i['container']} on {self.state.db.node_label(i['node'])}" for i in done[:5])
                 await self.state.notifier.send("Updated automatically", f"{names}.", priority="low", tags=["package"],
                                                kind="auto_update")
         if bad and self.state.notifier.configured:
-            names = ", ".join(f"{i['container']} on {i['node']}" for i in bad[:5])
+            names = ", ".join(f"{i['container']} on {self.state.db.node_label(i['node'])}" for i in bad[:5])
             what = {"update": "Update", "rollback": "Rollback", "start": "Start", "stop": "Stop",
                     "restart": "Restart"}.get(job["kind"], "Job")
             await self.state.notifier.send(
@@ -445,7 +445,7 @@ class Jobs:
         if seen is not None and seen.get("image_id") == before and seen.get("state") == "running":
             detail = f"the new image didn't start, so the executor put {name} back on the previous one"
         elif seen is None:
-            detail = f"{name} hasn't reported back from {node}"
+            detail = f"{name} hasn't reported back from {self.state.db.node_label(node)}"
         else:
             detail = f"{name} is {seen.get('state')} ({seen.get('status')})"
         item["steps"].append({"command": "health", "status": "failed", "error": detail, "at": time.time()})
@@ -536,5 +536,5 @@ class Jobs:
                     return True, None
             await asyncio.sleep(HEALTH_POLL)
         if seen is None:
-            return False, f"{name} hasn't reappeared on {node}"
+            return False, f"{name} hasn't reappeared on {self.state.db.node_label(node)}"
         return False, f"{name} is {seen.get('state')} ({seen.get('status')})"

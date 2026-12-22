@@ -114,7 +114,7 @@ class Reads:
     async def ask(self, node: str, kind: str, timeout: float, **fields: Any) -> dict[str, Any]:
         ws = self.state.connections.get(node)
         if ws is None:
-            raise ReadError(f"{node}'s agent isn't connected to this hub right now")
+            raise ReadError(f"{self.state.db.node_label(node)}'s agent isn't connected to this hub right now")
         request = uuid.uuid4().hex
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
         self.pending[request] = (node, fut)
@@ -122,9 +122,9 @@ class Reads:
             await ws.send_json({"type": kind, "request": request, **fields})
             return await asyncio.wait_for(fut, timeout)
         except TimeoutError:
-            raise ReadError(f"{node} didn't answer in time") from None
+            raise ReadError(f"{self.state.db.node_label(node)} didn't answer in time") from None
         except (RuntimeError, ConnectionError) as exc:
-            raise ReadError(f"lost the connection to {node}: {type(exc).__name__}") from None
+            raise ReadError(f"lost the connection to {self.state.db.node_label(node)}: {type(exc).__name__}") from None
         finally:
             self.pending.pop(request, None)
 
@@ -207,9 +207,9 @@ class Reads:
         if container not in names:
             raise LookupError("No such container on this node")
         if not (row.agent_info or {}).get("images"):
-            raise ReadError(f"{node}'s agent is too old to read logs; update it to 0.43 or later")
+            raise ReadError(f"{self.state.db.node_label(node)}'s agent is too old to read logs; update it to 0.43 or later")
         if not (row.agent_info or {}).get("logs"):
-            raise ReadError(f"Reading logs is off on {node}. Its owner can turn it on with "
+            raise ReadError(f"Reading logs is off on {self.state.db.node_label(node)}. Its owner can turn it on with "
                             "OPS_CONTAINER_LOGS=on in the agent's settings.")
         lines = min(max(int(lines), 1), MAX_LINES)
         answer = await self.ask(node, "logs", LOGS_TIMEOUT, container=container, lines=lines)

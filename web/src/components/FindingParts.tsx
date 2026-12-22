@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { api, ApiError, saveText } from "../api";
 import { ago, day } from "../format";
+import { useNodeName } from "../nodeNames";
 import { countsText, findingPlace, placeName } from "../security";
 import type { AcceptOptions, Finding, PackageSummary, SecuritySummary } from "../types";
 import type { PlaceGroup } from "../security";
@@ -92,6 +93,7 @@ export function FindingRow({
   /** Accept (with options) or, for an accepted finding, undo that. */
   onAccept: (f: Finding, opts?: AcceptOptions) => Promise<void>;
 }) {
+  const nodeName = useNodeName();
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   async function send(opts?: AcceptOptions) {
@@ -112,7 +114,7 @@ export function FindingRow({
         <strong>{f.title}</strong>
         <span className="muted small">
           {" "}
-          {!inGroup && findingPlace(f)}
+          {!inGroup && findingPlace(f, undefined, nodeName)}
           {!inGroup && !f.node_online && " (offline; last known settings)"}
           {f.first_seen ? `${inGroup ? "" : " · "}since ${ago(f.first_seen)}` : ""}
           {f.accepted && f.accepted_at ? ` · accepted ${ago(f.accepted_at)}` : ""}
@@ -334,6 +336,7 @@ export function PlaceRow({
   canAccept: boolean;
   onAccept: (f: Finding, opts?: AcceptOptions) => Promise<void>;
 }) {
+  const nodeName = useNodeName();
   const [open, setOpen] = useState(false);
   const [showAccepted, setShowAccepted] = useState(false);
   const counts = countsText(g.counts);
@@ -349,9 +352,9 @@ export function PlaceRow({
             {SEVERITY_NAMES[g.severity]}
           </span>
         )}
-        <strong>{placeName(g)}</strong>
+        <strong>{placeName(g, nodeName)}</strong>
         <span className="muted">
-          {g.container ? `on ${g.node}` : ""}
+          {g.container ? `on ${nodeName(g.node)}` : ""}
           {!g.nodeOnline && " (offline; last known settings)"}
         </span>
         <span className="place-counts">

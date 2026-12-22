@@ -22,6 +22,7 @@ from typing import Any
 
 from . import audit
 from .dashboard import build_nodes, update_summary
+from .timeline import who
 
 log = logging.getLogger("ops.digest")
 
@@ -49,7 +50,7 @@ def build(state: Any, period: float, now: float) -> tuple[str, str]:
     nodes = build_nodes(state, now=now, with_widgets=False)
     online = sum(1 for n in nodes if n["online"])
     lines = [f"Nodes: {online} of {len(nodes)} online."]
-    offline = [n["name"] for n in nodes if not n["online"]]
+    offline = [n["display_name"] for n in nodes if not n["online"]]
     if offline:
         lines[-1] += f" Offline: {', '.join(offline)}."
 
@@ -58,8 +59,8 @@ def build(state: Any, period: float, now: float) -> tuple[str, str]:
     if hub_rows:
         by: dict[str, int] = {}
         for o in hub_rows:
-            by[o["node"].removeprefix("hub:")] = by.get(o["node"].removeprefix("hub:"), 0) + 1
-        lines.append("Outages: " + ", ".join(f"{name} {n}×" for name, n in sorted(by.items())) + ".")
+            by[o["node"]] = by.get(o["node"], 0) + 1
+        lines.append("Outages: " + ", ".join(f"{who(state.db, name)} {n}×" for name, n in sorted(by.items())) + ".")
     else:
         lines.append("Outages: none.")
 
@@ -77,11 +78,11 @@ def build(state: Any, period: float, now: float) -> tuple[str, str]:
         for d in (n.get("metrics") or {}).get("disks") or []:
             pct = d.get("percent")
             if isinstance(pct, (int, float)) and pct >= DISK_WARN:
-                full.append(f"{d.get('mount')} on {n['name']} {pct:.0f} %")
+                full.append(f"{d.get('mount')} on {n['display_name']} {pct:.0f} %")
     if full:
         lines.append("Disks nearly full: " + ", ".join(full) + ".")
     soon = sorted(
-        (days, mount, name)
+        (days, mount, state.db.node_label(name))
         for name, disks in (getattr(state, "forecasts", None) or {}).items()
         for mount, days in disks.items()
         if days <= FORECAST_DAYS
