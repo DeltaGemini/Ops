@@ -214,7 +214,7 @@ a {
   width: 2.25rem;
   height: 2.25rem;
   border: none;
-  border-radius: var(--ops-radius-md);
+  border-radius: var(--ops-icon-button-radius);
   background: transparent;
   color: var(--ops-color-text-muted);
   cursor: pointer;
@@ -235,8 +235,9 @@ a {
 
 .badge {
   position: absolute;
-  top: 0.1rem;
-  right: 0.1rem;
+  /* Off the icon's top right corner, growing outwards with more digits. */
+  bottom: calc(50% + 0.15rem);
+  left: calc(50% + 0.2rem);
   min-width: 1.1rem;
   height: 1.1rem;
   padding: 0 0.3rem;
@@ -270,6 +271,11 @@ a {
   border: var(--ops-border-width) solid var(--ops-color-border);
   border-radius: var(--ops-radius-md);
   box-shadow: var(--ops-shadow);
+  /* Scrolls when it is taller than the screen: the header stays put, so the
+     page can't scroll the rest into view. */
+  max-height: calc(100vh - var(--ops-header-height) - var(--ops-space-4));
+  max-height: calc(100dvh - var(--ops-header-height) - var(--ops-space-4));
+  overflow-y: auto;
   z-index: 20;
 }
 
@@ -337,7 +343,7 @@ a {
   gap: var(--ops-space-3);
   margin-bottom: var(--ops-space-4);
   padding: var(--ops-space-3) var(--ops-space-4);
-  border-radius: var(--ops-radius-md);
+  border-radius: var(--ops-callout-radius);
   background: var(--ops-color-surface-2);
   font-size: var(--ops-text-sm);
 }
@@ -657,6 +663,16 @@ a {
     var(--ops-section-colour, var(--ops-color-group-frame)) var(--ops-group-elbow)
   );
   pointer-events: none;
+}
+
+/* A head outside a section frame (the Actions page and its panels) has no
+   left bar to join. */
+:not(.group) > .group-head {
+  margin-left: 0;
+}
+
+:not(.group) > .group-head::after {
+  display: none;
 }
 
 .group.collapsed .group-head {
@@ -1384,6 +1400,10 @@ button.state-chip:focus-visible {
   .page {
     padding: var(--ops-space-4) var(--ops-space-3);
   }
+  /* Icon-only here, so shaped like the icon buttons beside them. */
+  .header-tools .button {
+    border-radius: var(--ops-icon-button-radius);
+  }
 }
 
 /* The narrowest phones (or a large text size): the logo gives its room to
@@ -1798,6 +1818,14 @@ button.state-chip:focus-visible {
   margin-bottom: var(--ops-space-3);
 }
 
+.modal-head .icon-button {
+  flex: none;
+  /* The condensed theme fonts draw a very small ×. */
+  font-family: system-ui, sans-serif;
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
 .modal-head h2 {
   margin: 0;
   font-family: var(--ops-font-display);
@@ -1862,6 +1890,7 @@ select {
   background: var(--ops-color-surface);
 }
 
+.actions-page > .panel + .panel { margin-top: var(--ops-space-4); }
 .panel p { margin: 0 0 var(--ops-space-2); }
 .panel p:last-child { margin-bottom: 0; }
 
@@ -2219,7 +2248,7 @@ select {
 
 .markdown ul,
 .markdown ol {
-  padding-left: var(--ops-space-4);
+  padding-left: 1.25rem;
 }
 
 .markdown li[data-depth="1"] { margin-left: var(--ops-space-4); }
@@ -2239,7 +2268,7 @@ select {
 
 .markdown pre {
   padding: var(--ops-space-2) var(--ops-space-3);
-  border-radius: var(--ops-radius-sm);
+  border-radius: var(--ops-code-radius);
   background: var(--ops-color-surface-2);
   overflow-x: auto;
 }
@@ -2631,7 +2660,7 @@ select {
 .undo-note {
   margin: 0 0 var(--ops-space-3);
   padding: var(--ops-space-2) var(--ops-space-3);
-  border-radius: var(--ops-radius-sm);
+  border-radius: var(--ops-callout-radius);
   background: var(--ops-color-surface-2);
   font-size: var(--ops-text-sm);
 }
@@ -2899,8 +2928,15 @@ select {
     min-width: 1.5rem;
     min-height: 1.5rem;
   }
+  /* The tap area may reach past the section bar, which keeps its height. */
   .group-toggle {
     min-height: 2.75rem;
+    margin-block: -0.5rem;
+  }
+  /* Links inside a line of text: the tap area doesn't push the lines apart. */
+  p .link-button,
+  .updates-table td .link-button {
+    margin-block: -0.75rem;
   }
 }
 /* Seven header buttons fit a phone only at 40 px each. */
@@ -3014,7 +3050,10 @@ select {
   border-left: 3px solid var(--ops-color-warning);
   background: var(--ops-color-warning-bg);
   color: var(--ops-color-text);
-  border-radius: var(--ops-radius-sm);
+  border-radius: var(--ops-callout-radius);
+  /* Square where the accent line runs, so it stays a straight line. */
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
   padding: var(--ops-space-2) var(--ops-space-3);
   margin: var(--ops-space-2) 0;
   font-size: var(--ops-text-sm);

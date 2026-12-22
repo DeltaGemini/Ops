@@ -39,6 +39,11 @@
   --ops-control-radius: var(--ops-radius-sm);
   /* Code and command output blocks, and dialogs on narrow screens. */
   --ops-code-radius: var(--ops-radius-sm);
+  /* Banners and callouts: boxes holding several lines of text, so never a
+     pill, even where small controls are. */
+  --ops-callout-radius: var(--ops-radius-md);
+  /* Header and dialog icon buttons, seen while pressed or open. */
+  --ops-icon-button-radius: var(--ops-radius-md);
   --ops-dialog-radius-narrow: var(--ops-radius-md);
   --ops-chart-radius: 6px;
   /* Group frames: a theme can draw a coloured bar along the top and left
@@ -351,9 +356,12 @@
   --ops-tile-radius: 4px 20px 20px 4px;
   --ops-control-radius: 999px;
   --ops-code-radius: 4px 14px 14px 4px;
+  --ops-callout-radius: 8px;
+  --ops-icon-button-radius: 999px;
   --ops-dialog-radius-narrow: 18px;
   --ops-chart-radius: 2px 14px 14px 2px;
-  --ops-group-radius: 34px 0 0 0;
+  /* As wide as the frame's left bar, so the curve meets the title bar flush. */
+  --ops-group-radius: 26px 0 0 0 / 34px 0 0 0;
   /* The section title is the top bar of the frame: a filled head joined to
      the left bar by a rounded elbow, with a rounded end on the right. */
   --ops-group-frame-top: 0;
@@ -608,6 +616,8 @@
   --ops-tile-radius: 18px;
   --ops-control-radius: 999px;
   --ops-code-radius: 10px;
+  --ops-callout-radius: 12px;
+  --ops-icon-button-radius: 999px;
   --ops-chart-radius: 12px;
   --ops-dialog-radius-narrow: 18px;
   --ops-border-width: 1px;

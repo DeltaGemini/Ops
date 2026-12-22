@@ -45,7 +45,7 @@
   &[data-theme="jefferies"] {
     --ops-group-frame-left: 14px;
     --ops-group-elbow: 12px;
-    --ops-group-radius: 22px 0 0 0;
+    --ops-group-radius: 14px 0 0 0 / 22px 0 0 0;
     --ops-group-padding: 0 0 0 var(--ops-space-3);
     --ops-group-head-padding: 0.1rem var(--ops-space-3);
     --ops-group-head-inset: var(--ops-space-3);
@@ -79,6 +79,11 @@
   .tile:hover .state-chip-caret,
   .state-chip:focus-visible .state-chip-caret,
   .state-chip[aria-expanded="true"] .state-chip-caret { opacity: 1; }
+
+  /* No hover on touch screens: the caret shows that the tag opens a menu. */
+  @media (hover: none) {
+    .state-chip-caret { opacity: 0.8; }
+  }
 
   /* The status line goes; what else it holds (an update, last seen) stays. */
   .tile-meta-status,
