@@ -61,15 +61,19 @@ lets the agent read Docker and nothing else.
 
 ```yaml
   ops-socket-proxy:
-    image: tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+    image: wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
     container_name: ops-socket-proxy
     restart: unless-stopped
-    environment:
-      CONTAINERS: 1
-      IMAGES: 1
-      VERSION: 1
-      EVENTS: 0
-      POST: 0
+    user: "0:0"       # to open the Docker socket; all capabilities are dropped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command:
+      - '-listenip=0.0.0.0'
+      # Requests to the loopback port below arrive from Docker's bridge gateway.
+      - '-allowfrom=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16'
+      # The only calls the agent makes. Every other path and method is refused.
+      - '-allowGET=/(version|containers/json|images/json|containers/[a-zA-Z0-9][a-zA-Z0-9_.-]*/(json|stats|logs))'
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     ports:

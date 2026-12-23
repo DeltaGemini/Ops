@@ -204,15 +204,19 @@ Run the agent next to a socket proxy that allows `GET` requests only:
 ```yaml
 services:
   ops-socket-proxy:
-    image: tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+    image: wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
     container_name: ops-socket-proxy
     restart: unless-stopped
-    environment:
-      CONTAINERS: 1   # GET /containers/*
-      IMAGES: 1       # GET /images/* (image cleanup report)
-      VERSION: 1      # GET /version
-      EVENTS: 0
-      POST: 0         # no changes, ever
+    user: "0:0"       # to open the Docker socket; all capabilities are dropped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command:
+      - '-listenip=0.0.0.0'
+      # Requests to the loopback port below arrive from Docker's bridge gateway.
+      - '-allowfrom=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16'
+      # The only calls the agent makes. Every other path and method is refused.
+      - '-allowGET=/(version|containers/json|images/json|containers/[a-zA-Z0-9][a-zA-Z0-9_.-]*/(json|stats|logs))'
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     ports:
@@ -544,7 +548,8 @@ with **Follow**), with lines from the error stream marked and a filter. The
 lines go from the agent through the hub to your browser and are never
 stored or written to any log; the hub only logs who read which
 container's log. It is off by default because logs can hold passwords and
-tokens. The socket proxy needs `CONTAINERS: 1`, which agents already use.
+tokens. The socket proxy must allow `GET /containers/{id}/logs`, as the
+example in section 3 does (`CONTAINERS: 1` on `tecnativa/docker-socket-proxy`).
 For a log viewer that keeps history, run one in your deploy backend and
 link it from a tile.
 
@@ -613,7 +618,8 @@ the Updates page, Ops lists, per node, the images no container uses
 (stopped containers count as users) and how much space removing them
 would free. It reads each node's image list when you open the section or
 press **Read again**, through the agent's socket proxy (`GET` only, which
-needs `IMAGES: 1` on the proxy), and keeps the lists in memory only. A node
+needs `/images/json` allowed on the proxy, or `IMAGES: 1` on
+`tecnativa/docker-socket-proxy`), and keeps the lists in memory only. A node
 that is offline shows the last list read, greyed out.
 
 - **Untagged** images are older versions an update replaced:
