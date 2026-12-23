@@ -31,12 +31,17 @@ Runs on every node. **Read-only**: it never changes anything on the node.
     **Show log**): never followed, at most 1,000 lines and 2 MB read, at
     most two at a time, only for a container the agent itself reports
 
-  Recommended socket proxy settings: `CONTAINERS=1`, `IMAGES=1` (for the
-  image cleanup report), `VERSION=1` (on by default), `POST=0`, everything
-  else off. With `POST=0` the proxy refuses every request other than a
-  `GET`. Note that `CONTAINERS=1` lets anything that can reach the
-  proxy read container logs, whatever `OPS_CONTAINER_LOGS` says, so keep
-  the proxy bound to `127.0.0.1`. The socket proxy is the only component
+  The recommended socket proxy, `wollomatic/socket-proxy`, is set up in
+  `docs/deploy.md` to allow `GET` on exactly the paths above and refuse
+  every other path and method. With `tecnativa/docker-socket-proxy` instead,
+  use `CONTAINERS=1`, `IMAGES=1` (for the image cleanup report),
+  `VERSION=1` (on by default), `POST=0`, everything else off; that allows
+  every `GET` under `/containers` and `/images`, including reading files out
+  of containers (`/containers/{id}/archive` and `/export`). Either way,
+  anything that can reach the proxy can read container environment variables
+  and logs, whatever `OPS_CONTAINER_LOGS` says, so keep the proxy bound to
+  `127.0.0.1`. To rule out logs, remove `|logs` from the wollomatic
+  allowlist. The socket proxy is the only component
   that mounts `/var/run/docker.sock`, read-only.
 - **What it reports per container:** id (first 12 characters), name, image,
   image id, state, status text, creation time, published ports, and only
