@@ -143,7 +143,7 @@ function Row({
         {u.pin && <PinLine pin={u.pin} />}
         {notes && (
           <>
-            {" · "}
+            {u.pin ? null : " · "}
             {notes.startsWith("https://github.com/") ? (
               <button className="link-button" onClick={() => onNotes(u)}>
                 Release notes
@@ -248,7 +248,7 @@ export function Section({
           </h2>
         )}
       </div>
-      {closed ? null : note && <p className="muted small updates-section-note">{note}</p>}
+      {closed ? null : note && <p className="panel muted small updates-section-note">{note}</p>}
       {closed ? null : items.length === 0 ? (
         <p className="panel muted">{empty}</p>
       ) : (
