@@ -2178,7 +2178,7 @@ select {
   .updates-table thead th:first-child { width: auto; }
   .updates-table tbody tr {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) fit-content(50%);
     gap: var(--ops-space-1) var(--ops-space-3);
     padding: var(--ops-space-3);
     border-top: 1px solid var(--ops-color-border);
@@ -2192,6 +2192,13 @@ select {
   .updates-table tbody td:nth-child(2) { display: none; }
   .updates-table tbody td:nth-child(3) { grid-column: 1; }
   .updates-table tbody td:nth-child(4) { grid-column: 2; align-self: start; }
+  /* A line to paste, or a note under the policy, needs the whole width:
+     side by side, one squeezes the other to a letter per line. */
+  .updates-table tbody tr:has(.updates-pin, .updates-policy > .updates-warning, .updates-policy > .updates-blocked)
+    > td:is(:nth-child(3), :nth-child(4)) {
+    grid-column: 1 / -1;
+  }
+  .updates-policy > :is(.updates-warning, .updates-blocked) { margin-top: var(--ops-space-1); }
 }
 
 .update-badge[data-kind="major"] {
@@ -2837,7 +2844,10 @@ select {
 /* Links in a section's head take the head's text colour, so they stay
    readable on a filled head. */
 .group-head > a.link-button {
+  display: inline-flex;
+  align-items: center;
   margin-left: auto;
+  border-radius: var(--ops-control-radius);
   padding: 0 var(--ops-space-2);
   color: inherit;
   font-weight: 600;
@@ -2937,6 +2947,9 @@ select {
   p .link-button,
   .updates-table td .link-button {
     margin-block: -0.75rem;
+  }
+  .group-head > a.link-button {
+    margin-block: -0.5rem;
   }
 }
 /* Seven header buttons fit a phone only at 40 px each. */

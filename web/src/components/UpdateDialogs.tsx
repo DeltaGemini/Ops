@@ -257,7 +257,7 @@ export function RunningJobs({
       {running.length > 0 ? (
         <JobList jobs={running} canUpdate={canUpdate} onRollback={onRollback} />
       ) : (
-        <p className="muted small">
+        <p className="panel muted small">
           Nothing running. Past updates, rollbacks and container actions are on the History page.
         </p>
       )}
