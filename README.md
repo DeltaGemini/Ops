@@ -30,8 +30,9 @@ them back when you ask, and checks the whole setup for security problems.
   AdGuard Home and qBittorrent.
 - **Updates.** Ops checks the registries every 6 hours (or when you press
   **Check now**) and lists containers with newer images, with release notes.
-  Tick containers, read the exact commands in a preview, confirm, and Ops
-  pulls, recreates, health-checks and, if something fails, rolls back.
+  Tick containers, check the preview (**Show More** has the exact
+  commands), confirm, and Ops pulls, recreates, health-checks and, if
+  something fails, rolls back.
   Containers of one compose stack update together. Optional per-container
   policies update patch releases, or everything, automatically, within a
   time window if you like. Every job is

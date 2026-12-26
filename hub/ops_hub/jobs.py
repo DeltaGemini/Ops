@@ -87,6 +87,8 @@ class Jobs:
                         out["error"] = r.get("error") or "preview failed"
                         return out
                     out[action] = r.get("preview")
+                    if r.get("followers"):
+                        out["followers"] = [str(f) for f in r["followers"]][:20]
                     out["stack"], out["service"] = r.get("stack"), r.get("service")
                     if r.get("no_rollback"):
                         out["no_rollback"], out["note"] = True, r.get("note")

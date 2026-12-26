@@ -752,10 +752,10 @@ Both hubs need Ops 0.5.5 or later for this.
 ## 9. Updating containers from Ops (executor, optional)
 
 Without an executor Ops only looks. With one, the primary hub can update a
-container you tick on the Updates page: it shows a preview of the exact
-commands, and after you confirm it pulls the image, recreates just that
-service, waits for it to be healthy, and keeps the old image so you can
-roll back. See `PERMISSIONS.md` for everything the executor can do.
+container you tick on the Updates page: it shows a preview (the exact
+commands are under **Show More**), and after you confirm it pulls the
+image, recreates just that service, waits for it to be healthy, and keeps
+the old image so you can roll back. See `PERMISSIONS.md` for everything the executor can do.
 
 The executor is a host service, not a container: it runs as root under
 systemd so it can run the deploy tool without a stored password. It has two
@@ -911,8 +911,8 @@ Containers that share another container's network (`network_mode:
 service:vpn`, typical for apps behind a VPN container) lose their network
 when that container is recreated. The executor (0.30 or later) notices
 them, recreates them straight after it, even when they have no update of
-their own, and restarts them after a start or restart; the preview's `up`
-step names them, and the health check covers them too. With an older
+their own, and restarts them after a start or restart; the preview
+names them, and the health check covers them too. With an older
 executor, recreate them yourself afterwards (in OpenMediaVault, **Down**
 then **Up** on the stack).
 

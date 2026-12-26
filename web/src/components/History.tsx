@@ -20,6 +20,7 @@ import {
 import { useNodeName } from "../nodeNames";
 import type { Dashboard, JobItem, UpdateJob } from "../types";
 import { Modal } from "./Modal";
+import { ShowMore } from "./ShowMore";
 
 const POLL_MS = 3_000;
 const PAGE = 25;
@@ -216,7 +217,11 @@ export function JobList({
                               </span>
                             )}
                             {s.error && <span> — {s.error}</span>}
-                            {s.output && <pre className="job-output">{s.output}</pre>}
+                            {s.output && (
+                              <ShowMore what={`output of ${stepName(s)} for ${item.container}`}>
+                                <pre className="job-output">{s.output}</pre>
+                              </ShowMore>
+                            )}
                           </li>
                         ))}
                       </ol>
