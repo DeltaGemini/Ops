@@ -142,6 +142,13 @@ def test_preview(state):
     assert item["pull"].endswith("pull app") and item["up"].endswith("up app")
 
 
+def test_preview_names_containers_sharing_the_network(state):
+    _node(state)
+    state.connections["node-a"] = FakeAgent(state, {"preview": {"followers": ["torrent"]}})
+    [item] = asyncio.run(state.jobs.preview([CONTAINER]))
+    assert item["ok"] and item["followers"] == ["torrent"]
+
+
 def test_preview_reports_refusals(state):
     _node(state)
     state.connections["node-a"] = FakeAgent(state, {"preview": {"status": "refused", "error": "not managed by OMV"}})

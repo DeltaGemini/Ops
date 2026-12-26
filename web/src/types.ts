@@ -173,6 +173,8 @@ export interface PreviewItem {
   service?: string | null;
   pull?: string | null;
   up?: string | null;
+  /** Containers sharing this one's network, recreated straight after it. */
+  followers?: string[];
   error?: string | null;
   no_rollback?: boolean;
   note?: string | null;

@@ -9,6 +9,7 @@ import { Markdown } from "../markdown";
 import type { JobItem, PreviewItem, ReleaseNotes, UpdateItem, UpdateJob } from "../types";
 import { JobList } from "./History";
 import { Modal } from "./Modal";
+import { ShowMore } from "./ShowMore";
 import { releaseNotes } from "./UpdatesTable";
 
 export function NotesDialog({ item, onClose }: { item: UpdateItem; onClose: () => void }) {
@@ -187,7 +188,15 @@ export function PreviewDialog({
                 <p className="small">
                   Stack <strong>{i.stack}</strong>, service <strong>{i.service}</strong>
                 </p>
-                <pre className="job-output">{`${i.pull}\n${i.up}`}</pre>
+                {!!i.followers?.length && (
+                  <p className="small">
+                    Also recreates <strong>{i.followers.join(", ")}</strong>, which{" "}
+                    {i.followers.length === 1 ? "shares" : "share"} its network.
+                  </p>
+                )}
+                <ShowMore what={`commands for ${i.container ?? i.key}`}>
+                  <pre className="job-output">{`${i.pull}\n${i.up}`}</pre>
+                </ShowMore>
                 {i.self_update && (
                   <p className="banner">
                     This is part of Ops. The executor pulls the new image, answers, then recreates the container by

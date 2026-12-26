@@ -2951,6 +2951,11 @@ select {
   .group-head > a.link-button {
     margin-block: -0.5rem;
   }
+  /* Lines up with the text above it, however wide its tap area. */
+  .show-more > .link-button {
+    margin-inline-start: calc(-1 * var(--ops-space-2));
+    margin-block: -0.5rem;
+  }
 }
 /* Seven header buttons fit a phone only at 40 px each. */
 @media (pointer: coarse) and (max-width: 36rem) {
