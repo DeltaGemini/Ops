@@ -431,6 +431,12 @@ a {
   color: var(--ops-color-accent-contrast);
 }
 
+/* Stays filled: the plain hover background would leave its text unreadable,
+   and phones keep the hover look after a tap. */
+.button.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ops-color-accent) 88%, var(--ops-color-text));
+}
+
 .button.small {
   padding: var(--ops-space-1) var(--ops-space-2);
   font-size: var(--ops-text-xs);
@@ -1879,6 +1885,8 @@ select {
   flex-wrap: wrap;
   gap: var(--ops-space-2);
 }
+
+.preview .form-actions { margin-top: var(--ops-space-3); }
 
 /* --- alerts page --- */
 
