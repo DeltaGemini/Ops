@@ -8,7 +8,7 @@ import base64
 import json
 import time
 
-from ops_hub import commands, jobs, policies
+from ops_hub import commands, jobs, policies, safety
 from ops_hub.registry import parse_ref
 from ops_hub.updates import SETTING as RESULTS
 from ops_hub.updates import image_key
@@ -40,6 +40,7 @@ def _setup(state, executor=True, moved=True):
             "image": ref.name, "tag": ref.tag, "checked_at": time.time(), "error": None,
             "ids": {"index": None, "manifest": top, "config": top}, "newer": [], "major": [],
         }
+    safety.set_wait(state.db, 0)  # test_safety.py covers the waiting period
     state.db.set_setting(RESULTS, {"checked_at": time.time(), "images": images})
     state.connections["node-a"] = FakeAgent(state)
 
@@ -249,7 +250,7 @@ def test_window_holds_automatic_updates(state, monkeypatch):
     assert state.db.list_jobs() == []
 
     async def inside():
-        job = await policies.run_automatic(state, now=_hour(4))
+        job = await policies.run_automatic(state, now=_hour(4) + 86400)
         await asyncio.gather(*state.jobs.tasks)
         return job
 
@@ -275,6 +276,7 @@ def test_window_past_midnight_and_validation(state):
 def test_snoozed_nodes_wait(state):
     _setup(state)
     policies.set_policy(state.db, LATEST, "auto-all")
+    asyncio.run(policies.refresh(state, time.time()))
     state.db.set_setting("snoozed_nodes", {"node-a": time.time() + 3600})
     assert policies.candidates(state) == []
     state.db.set_setting("snoozed_nodes", {})
@@ -291,7 +293,7 @@ def test_api_window(state, admin):
     assert admin.put("/api/v1/updates/window", json={}).json()["auto_window"] is None
 
 
-def test_monitor_starts_automatic_updates_when_the_window_opens(state, monkeypatch):
+def test_monitor_looks_every_ten_minutes(state, monkeypatch):
     from ops_hub.monitor import Monitor
 
     started = []
@@ -300,15 +302,17 @@ def test_monitor_starts_automatic_updates_when_the_window_opens(state, monkeypat
         started.append(now)
 
     monkeypatch.setattr(policies, "run_automatic", fake)
-    policies.set_window(state.db, (3, 5))
     m = Monitor(state)
+    m.check_auto_updates(_hour(3))  # no policies and no scanner: nothing to look at
+    policies.set_policy(state.db, LATEST, "auto-all")
 
     async def go():
-        m.check_auto_update_window(_hour(14))
-        m.check_auto_update_window(_hour(4))
+        m.check_auto_updates(_hour(14))
         await asyncio.sleep(0)
-        m.check_auto_update_window(_hour(4) + 60)  # too soon for another look
+        m.check_auto_updates(_hour(15))
+        await asyncio.sleep(0)
+        m.check_auto_updates(_hour(15) + 60)  # too soon for another look
         await asyncio.sleep(0)
 
     asyncio.run(go())
-    assert started == [_hour(4)]
+    assert started == [_hour(14), _hour(15)]

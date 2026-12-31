@@ -40,6 +40,7 @@ KINDS: list[tuple[str, str, bool]] = [
     ("findings", "There are new security findings", True),
     ("job_failed", "An update or container action needs attention", True),
     ("auto_update", "Containers are updated automatically", True),
+    ("held", "An automatic update is held for you, or an urgent security update needs you", True),
     ("power", "A shutdown or reboot is sent from Ops", True),
     ("updates", "New updates are waiting", False),
     ("majors", "A new major version is available", False),

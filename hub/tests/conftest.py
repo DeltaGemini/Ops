@@ -8,6 +8,7 @@ import anyio.from_thread
 import pytest
 from fastapi.testclient import TestClient
 
+from ops_hub import exploited, jobs, safety
 from ops_hub.app import create_apps
 from ops_hub.config import Settings
 from ops_hub.state import HubState
@@ -53,6 +54,14 @@ def admin(web: TestClient) -> TestClient:
     r = web.post("/api/v1/auth/login", json={"password": PASSWORD})
     assert r.status_code == 200, r.text
     return web
+
+
+@pytest.fixture(autouse=True)
+def no_lookups(monkeypatch):
+    """Updates settle at once, and nothing asks a registry or GitHub."""
+    monkeypatch.setattr(jobs, "STABLE_FOR", 0.0)
+    monkeypatch.setattr(safety, "look_up", lambda *_: {"from": None, "to": None, "breaking": [], "retry": False})
+    monkeypatch.setattr(exploited, "refresh", lambda *_: None)
 
 
 @contextlib.contextmanager

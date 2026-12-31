@@ -225,7 +225,9 @@ def test_unhealthy_after_update(state, monkeypatch):
     job = asyncio.run(_start_and_wait(state, "update"))
     item = job["items"][0]
     assert item["status"] == "unhealthy" and job["status"] == "partial"
-    assert "exited" in item["steps"][-1]["error"]
+    health, back = item["steps"][-2:]
+    assert "exited" in health["error"]
+    assert back["command"] == "rollback" and "put back" in item["note"]
 
 
 def test_a_one_shot_helper_is_healthy_when_it_finishes_again(state, monkeypatch):

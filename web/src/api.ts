@@ -146,6 +146,7 @@ export const api = {
     request<{ together: boolean }>("PUT", "/updates/stack", { node, project, together }),
   setAutoWindow: (w: AutoWindow | null) =>
     request<{ auto_window: AutoWindow | null }>("PUT", "/updates/window", w ?? {}),
+  setAutoWait: (days: number) => request<{ auto_wait: number }>("PUT", "/updates/wait", { days }),
   setPolicy: (key: string, policy: UpdatePolicy) =>
     request<{ key: string; policy: UpdatePolicy; policy_note: string | null; policy_warning?: string | null }>("PUT", "/updates/policy", {
       key,

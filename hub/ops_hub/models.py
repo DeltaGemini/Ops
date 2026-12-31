@@ -484,6 +484,12 @@ class WindowBody(Strict):
     end: int | None = Field(default=None, ge=0, le=24)
 
 
+class WaitBody(Strict):
+    """Days a new image waits before it is installed automatically."""
+
+    days: int = Field(ge=0, le=30)
+
+
 class StackModeBody(Strict):
     node: str = Field(min_length=1, max_length=100)
     project: str = Field(min_length=1, max_length=200)

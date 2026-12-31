@@ -14,6 +14,10 @@ scanned once. An image never scanned is scanned at any time; a rescan
 (new vulnerabilities are published every day) happens at most once a day,
 inside the scan window (`OPS_SCAN_WINDOW`, 01-06 hub local time by default).
 
+When a tag moves on, the image a container still runs keeps being scanned
+(by digest), so the new image can be compared with it before an automatic
+update (see safety.py).
+
 Worker registrations and results are settings, so the standby has them
 with the setup and can carry on after a takeover.
 """
@@ -125,6 +129,48 @@ def targets(db: Any) -> dict[str, dict[str, Any]]:
     return out
 
 
+def _image_ids(db: Any) -> dict[str, list[str]]:
+    """digest → every ID a node can know that image by."""
+    images = (db.get_setting(UPDATES_SETTING) or {}).get("images") or {}
+    out: dict[str, set[str]] = {}
+    for entry in images.values():
+        ids = entry.get("ids") or {}
+        if ids.get("manifest") and not entry.get("error"):
+            out.setdefault(ids["manifest"], set()).update(
+                v for v in [*ids.values(), *(entry.get("variants") or [])] if v)
+    return {d: sorted(v) for d, v in out.items()}
+
+
+def outrun(db: Any, done: dict[str, dict[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
+    """Like targets(), for images scanned earlier that a container still
+    runs although the tag has moved on."""
+    done = scans(db) if done is None else done
+    current = targets(db)
+    running = {c.get("image_id") for n in db.list_nodes() for c in (n.snapshot or {}).get("containers") or []}
+    return {
+        d: {"digest": d, "ref": e["ref"], "platform": f"linux/{e.get('arch') or 'amd64'}",
+            "image": e.get("image") or "", "arch": e.get("arch") or "amd64"}
+        for d, e in done.items()
+        if d not in current and e.get("ref") and running.intersection(e.get("image_ids") or [])
+    }
+
+
+@serialized
+def remember_ids(db: Any) -> None:
+    """Note on each scan of a current image the IDs and reference it is
+    known by, while the update check still has them."""
+    done, current, known = scans(db), targets(db), _image_ids(db)
+    changed = False
+    for d, e in done.items():
+        if d in current:
+            ids = sorted({*(e.get("image_ids") or []), *known.get(d, [])})
+            if e.get("ref") != current[d]["ref"] or e.get("image_ids") != ids:
+                e.update(ref=current[d]["ref"], image_ids=ids)
+                changed = True
+    if changed:
+        db.set_setting(SCANS_SETTING, done)
+
+
 def scans(db: Any) -> dict[str, dict[str, Any]]:
     raw = db.get_setting(SCANS_SETTING) or {}
     return raw if isinstance(raw, dict) else {}
@@ -141,7 +187,7 @@ def in_window(window: tuple[int, int] | None, now: float) -> bool:
 def is_due(entry: dict[str, Any] | None, window: tuple[int, int] | None, now: float) -> bool:
     if not entry:
         return True
-    age = now - float(entry.get("scanned_at") or 0)
+    age = now - max(float(entry.get("scanned_at") or 0), float(entry.get("tried_at") or 0))
     if not entry.get("ok"):
         return age >= RETRY_AFTER
     return age >= RESCAN_AFTER and in_window(window, now)
@@ -165,7 +211,8 @@ class Scans:
         db = self.state.db
         done = scans(db)
         window = self.state.settings.scan_window
-        due = [t for d, t in targets(db).items() if is_due(done.get(d), window, now)]
+        wanted = {**targets(db), **outrun(db, done)}
+        due = [t for d, t in wanted.items() if is_due(done.get(d), window, now)]
         # Never-scanned images first, then the oldest scans.
         due.sort(key=lambda t: (done.get(t["digest"]) is not None, (done.get(t["digest"]) or {}).get("scanned_at", 0)))
         return due
@@ -178,6 +225,7 @@ class Scans:
             log.error("worker %s runs %s %s, a compromised release; not handing it any work",
                       worker, info.scanner.name, info.scanner.version)
             return {"jobs": [], "wait": IDLE_WAIT, "refused": "This scanner release must not be used; replace it."}
+        remember_ids(self.state.db)
         self.leases = {d: lease for d, lease in self.leases.items() if lease[1] > now}
         due = [t for t in self._due(now) if t["digest"] not in self.leases]
         if not due:
@@ -198,7 +246,8 @@ class Scans:
         worker, or still in use, are kept."""
         now = time.time() if now is None else now
         db = self.state.db
-        wanted = targets(db)
+        done = scans(db)
+        wanted = {**targets(db), **outrun(db, done)}
         lease = self.leases.pop(result.digest, None)
         if result.digest not in wanted and (lease is None or lease[0] != worker):
             return False
@@ -219,6 +268,8 @@ class Scans:
             "kernel": result.kernel.model_dump(),
             "checked": result.checked,
             "vulns": [],
+            "ref": target.get("ref"),
+            "image_ids": _image_ids(db).get(result.digest) or (done.get(result.digest) or {}).get("image_ids") or [],
         }
         if banned(result.scanner.name, result.scanner.version):
             entry.update(ok=False, error=f"{result.scanner.name} {result.scanner.version} is a compromised release; "
@@ -226,10 +277,16 @@ class Scans:
         elif result.ok:
             # Workers before 0.21 list a vulnerability once per package and
             # include kernel packages; merge and drop those here too.
-            entry["vulns"] = merge_vulns([v.model_dump() for v in result.vulns])[:MAX_VULNS]
+            merged = merge_vulns([v.model_dump() for v in result.vulns])
+            entry["vulns"] = merged[:MAX_VULNS]
+            entry["ids_by_severity"] = {s: [v["id"] for v in merged if v["severity"] == s] for s in ("critical", "high")}
             if result.packages is not None:
                 entry["packages"] = [p.model_dump() for p in result.packages][:MAX_PACKAGES]
-        done = scans(db)
+        kept = done.get(result.digest)
+        if not entry["ok"] and kept and kept.get("ok") and result.digest not in targets(db):
+            # An older image may be gone from its registry: its last good
+            # scan is still what the new image is compared with.
+            entry = {**kept, "tried_at": now}
         done[result.digest] = entry
         # Forget images that are no longer in use.
         done = {d: e for d, e in done.items() if d in wanted}

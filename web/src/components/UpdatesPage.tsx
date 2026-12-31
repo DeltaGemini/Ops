@@ -7,6 +7,7 @@ import type { Dashboard, JobItem, UpdateItem, UpdateJob, UpdatesResponse } from 
 import { RollbackDialog } from "./History";
 import { ImageCleanup } from "./ImageCleanup";
 import { NotesDialog, PreviewDialog, RunningJobs } from "./UpdateDialogs";
+import { AutoWait } from "./AutoWait";
 import { AutoWindow } from "./AutoWindow";
 import { Section, type PolicyChange, type Selection } from "./UpdatesTable";
 
@@ -89,12 +90,17 @@ export function UpdatesPage({ data }: Props) {
       }
     : undefined;
 
+  const latestResult = useLatest();
+  const load = useCallback(() => {
+    latestResult(api.updates(), setResult, () => setMessage("Could not load update results."));
+  }, [latestResult]);
+
   const onPolicy: PolicyChange | undefined = canUpdate
     ? (u, policy) => {
         setMessage(null);
         api
           .setPolicy(u.key, policy)
-          .then((r) =>
+          .then((r) => {
             setResult((res) =>
               res
                 ? {
@@ -111,8 +117,9 @@ export function UpdatesPage({ data }: Props) {
                     ),
                   }
                 : res,
-            ),
-          )
+            );
+            load(); // whether it now waits or is held
+          })
           .catch((err) => setMessage(err instanceof ApiError ? err.message : "Could not save the policy."));
       }
     : undefined;
@@ -123,11 +130,6 @@ export function UpdatesPage({ data }: Props) {
     setPreviewing(null);
     setRollbackFor(null);
   }
-
-  const latestResult = useLatest();
-  const load = useCallback(() => {
-    latestResult(api.updates(), setResult, () => setMessage("Could not load update results."));
-  }, [latestResult]);
 
   useEffect(load, [load, data.generated_at]);
 
@@ -199,6 +201,13 @@ export function UpdatesPage({ data }: Props) {
                   primary hub after each check (or, with a time window, once it opens), only when a rollback copy can be kept and the node isn't snoozed, and appear in the history. They
                   never change a container's tag: moving to a newer tag is done in your deploy backend.
                 </p>
+                <p>
+                  <strong>Before an automatic update</strong>, a new image waits, so a bad release has time to be
+                  noticed. It is held for you when it is a new major version, its release notes mention breaking changes,
+                  or it adds critical vulnerabilities. A fix for a vulnerability attackers are known to use doesn't
+                  wait; a fix for another critical one waits 1 day. None of this proves an update is safe. If a container
+                  doesn't come back healthy, Ops puts the previous image back, but not data the new version changed.
+                </p>
               </details>
               {!standby && (
                 <AutoWindow
@@ -206,6 +215,16 @@ export function UpdatesPage({ data }: Props) {
                   value={result.auto_window ?? null}
                   editable={canUpdate}
                   onSaved={(w) => setResult((r) => (r ? { ...r, auto_window: w } : r))}
+                />
+              )}
+              {!standby && result.auto_wait !== undefined && (
+                <AutoWait
+                  value={result.auto_wait}
+                  editable={canUpdate}
+                  onSaved={(auto_wait) => {
+                    setResult((r) => (r ? { ...r, auto_wait } : r));
+                    load();
+                  }}
                 />
               )}
               {canUpdate && selected.size === 0 && (

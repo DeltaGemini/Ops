@@ -34,6 +34,10 @@ log = logging.getLogger("ops.jobs")
 
 HEALTH_WAIT = 120.0
 HEALTH_POLL = 5.0
+# After an update, a container without a health check of its own has to keep
+# running this long before it counts as healthy: one that crashes at start
+# is "running" for a moment too.
+STABLE_FOR = 30.0
 # How long the hub waits for its own agent or hub to come back on the new
 # image (the executor waits 3 minutes before it rolls back).
 SELF_WAIT = 300.0
@@ -69,6 +73,8 @@ class Jobs:
     state: Any
     bus: CommandBus
     tasks: set = field(default_factory=set)
+    # True while automatic updates are being chosen (policies.run_automatic).
+    choosing: bool = False
 
     async def preview(self, keys: list[str]) -> list[dict[str, Any]]:
         async def one(key: str) -> dict[str, Any]:
@@ -112,10 +118,12 @@ class Jobs:
         return [flat[k] for k in keys]
 
     def start(self, kind: str, keys: list[str], automatic: bool = False,
-              skipped: dict[str, str] | None = None, stop_on_failure: bool = False) -> dict[str, Any]:
+              skipped: dict[str, str] | None = None, stop_on_failure: bool = False,
+              reasons: dict[str, str] | None = None) -> dict[str, Any]:
         """Start a job in the background. `skipped` holds containers an
-        automatic job leaves alone, with the reason, so the history says so."""
-        skipped = skipped or {}
+        automatic job leaves alone, with the reason, so the history says so;
+        `reasons` why it updates the others now."""
+        skipped, reasons = skipped or {}, reasons or {}
         job = {
             "id": uuid.uuid4().hex[:16],
             "kind": kind,  # update | rollback | start | stop | restart
@@ -131,7 +139,7 @@ class Jobs:
             "items": [
                 {"key": k, "node": (split_key(k) or ("", ""))[0], "container": (split_key(k) or ("", ""))[1],
                  "status": "skipped" if k in skipped else "waiting", "steps": [],
-                 **({"note": skipped[k]} if k in skipped else {})}
+                 **({"note": skipped[k]} if k in skipped else {"why": reasons[k]} if k in reasons else {})}
                 for k in keys
             ],
         }
@@ -273,7 +281,7 @@ class Jobs:
             for i in items:
                 i["status"] = "checking"
             self.state.db.save_job(job)
-            checks = await asyncio.gather(*(self._health_all(i, one_shot[id(i)]) for i in items))
+            checks = await asyncio.gather(*(self._health_all(i, one_shot[id(i)], STABLE_FOR) for i in items))
             for i, (healthy, detail) in zip(items, checks, strict=False):
                 i["steps"].append({"command": "health", "status": "done" if healthy else "failed", "error": detail,
                                    "at": time.time()})
@@ -384,6 +392,8 @@ class Jobs:
         one_shot = is_one_shot(container_state(self.state, node, name))
         for command in commands:
             if not await self._send_step(job, item, command):
+                if command == "redeploy_stack":
+                    await self._put_back(job, item)
                 return
         if job["kind"] == "stop":
             stopped, detail = await self._stopped(node, name)
@@ -391,12 +401,28 @@ class Jobs:
                                   "at": time.time()})
             item["status"] = "done" if stopped else "failed"
             return
-        healthy, detail = await self._health_all(item, one_shot)
+        healthy, detail = await self._health_all(item, one_shot, STABLE_FOR if job["kind"] == "update" else 0.0)
         item["steps"].append({"command": "health", "status": "done" if healthy else "failed", "error": detail,
                               "at": time.time()})
         pull = next((s for s in item["steps"] if s["command"] == "pull_image"), None)
         changed = pull is not None and pull.get("image_before") != pull.get("image_after")
         item["status"] = ("done" if changed or job["kind"] != "update" else "unchanged") if healthy else "unhealthy"
+        if not healthy and job["kind"] == "update":
+            await self._put_back(job, item)
+
+    async def _put_back(self, job: dict[str, Any], item: dict[str, Any]) -> None:
+        """Roll back a container updated on its own whose update failed. Its
+        status keeps saying what went wrong; the note says what was done."""
+        pull = self._changed(item)
+        if pull is None:
+            return  # nothing new was installed, so there is nothing to undo
+        if pull.get("no_rollback"):
+            item["note"] = "It couldn't be rolled back: Docker no longer had its previous image. Check it."
+            return
+        was = item["status"]
+        ok = await self._send_step(job, item, "rollback")
+        item["status"] = was
+        item["note"] = ("It was put back on its previous image." if ok else "Rolling it back failed too; check it.")
 
     async def _self_item(self, job: dict[str, Any], item: dict[str, Any]) -> None:
         """Update one of Ops's own containers with self_update."""
@@ -507,33 +533,41 @@ class Jobs:
             await asyncio.sleep(HEALTH_POLL)
         return False, f"{name} is still {seen.get('state') if seen else 'unknown'}"
 
-    async def _health_all(self, item: dict[str, Any], one_shot: bool = False) -> tuple[bool, str | None]:
+    async def _health_all(self, item: dict[str, Any], one_shot: bool = False,
+                          stable: float = 0.0) -> tuple[bool, str | None]:
         """The item's health check, and that of the containers sharing its
         network that were recreated or restarted with it: a VPN container's
         clients count as part of its update."""
         node = item["node"]
         followers = next((s.get("followers") for s in reversed(item["steps"]) if s.get("followers")), None) or []
-        checks = await asyncio.gather(self._health(node, item["container"], one_shot),
-                                      *(self._health(node, f) for f in followers))
+        checks = await asyncio.gather(self._health(node, item["container"], one_shot, stable),
+                                      *(self._health(node, f, False, stable) for f in followers))
         healthy = all(ok for ok, _ in checks)
         detail = "; ".join(d for _, d in checks if d) or None
         return healthy, detail
 
-    async def _health(self, node: str, name: str, one_shot: bool = False) -> tuple[bool, str | None]:
+    async def _health(self, node: str, name: str, one_shot: bool = False,
+                      stable: float = 0.0) -> tuple[bool, str | None]:
         """Wait until the agent reports the container running and not
         unhealthy. Containers with a health check get the time it needs. A
         one-shot container (one that had finished with exit code 0 before,
         such as a helper that copies files and exits) is healthy once it
-        has finished with exit code 0 again."""
+        has finished with exit code 0 again. With `stable`, one without a
+        health check must be seen running for that many seconds in a row."""
         deadline = time.monotonic() + HEALTH_WAIT
         seen = None
+        since: float | None = None
         while time.monotonic() < deadline:
             c = await asyncio.to_thread(container_state, self.state, node, name)
             if c is not None:
                 seen = c
                 status = str(c.get("status") or "").lower()
                 if c.get("state") == "running" and "unhealthy" not in status and "starting" not in status:
-                    return True, None
+                    since = time.monotonic() if since is None else since
+                    if "(healthy)" in status or time.monotonic() - since >= stable:
+                        return True, None
+                else:
+                    since = None
                 if one_shot and is_one_shot(c):
                     return True, None
             await asyncio.sleep(HEALTH_POLL)

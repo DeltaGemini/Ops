@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -24,16 +25,21 @@ from ..models import (
     PolicyBody,
     RollbackBody,
     StackModeBody,
+    WaitBody,
     WindowBody,
 )
 from ..policies import (
     auto_note,
     get_policies,
     get_window,
+    highlights,
+    pending,
     policy_for,
+    review,
     set_policy,
     set_window,
 )
+from ..safety import get_wait, set_wait
 from ..stacks import modes as stack_modes
 from ..stacks import project_of, set_together, together
 from ..state import HubState
@@ -60,6 +66,7 @@ def updates(state: HubState = Depends(get_state)) -> dict[str, Any]:
     nodes = build_nodes(state, with_widgets=False)
     policies = get_policies(state.db)
     modes = stack_modes(state.db)
+    verdicts = review(state, pending(state, nodes)[0]) if state.writable else {}
     items = []
     for n in nodes:
         for c in n["containers"]:
@@ -87,6 +94,10 @@ def updates(state: HubState = Depends(get_state)) -> dict[str, Any]:
                     # Why the policy won't update it by itself, or None.
                     "policy_note": auto_note(policy, c, u),
                     "policy_warning": policy_warning(c.get("image"), policy),
+                    # Whether an automatic update waits, is held, or is urgent, and
+                    # why; None when there is nothing to say.
+                    "safety": {k: verdicts[c["key"]][k] for k in ("state", "text", "urgent")}
+                    if c["key"] in verdicts else None,
                     # The compose stack it belongs to, and whether that stack's
                     # containers update together (the default).
                     "stack": project_of(c),
@@ -98,7 +109,8 @@ def updates(state: HubState = Depends(get_state)) -> dict[str, Any]:
     items.sort(key=lambda i: (order.get(i["status"], 9), i["node"], i["container"] or ""))
     window = get_window(state.db)
     return {"summary": update_summary(state, nodes), "items": items,
-            "auto_window": {"start": window[0], "end": window[1]} if window else None}
+            "auto_window": {"start": window[0], "end": window[1]} if window else None,
+            "auto_wait": get_wait(state.db)}
 
 
 @router.get("/updates/notes", tags=["updates"], dependencies=[Depends(require_admin)])
@@ -152,7 +164,10 @@ async def preview_updates(body: KeysBody, state: HubState = Depends(get_state)) 
     why = _blocked(state, keys)
     if why:
         raise HTTPException(status.HTTP_409_CONFLICT, why)
-    return {"items": await state.jobs.preview(keys)}
+    items, notable = await asyncio.gather(state.jobs.preview(keys), highlights(state, keys))
+    # What to read before confirming: urgent fixes, new vulnerabilities, major
+    # versions and breaking changes, most important first.
+    return {"items": [{**i, "highlights": notable.get(i["key"], [])} for i in items]}
 
 
 @router.post(
@@ -229,6 +244,18 @@ def put_auto_window(body: WindowBody, state: HubState = Depends(get_state)) -> d
         raise HTTPException(422, str(exc)) from None
     window = get_window(state.db)
     return {"auto_window": {"start": window[0], "end": window[1]} if window else None}
+
+
+@router.put(
+    "/updates/wait",
+    tags=["updates"],
+    dependencies=[Depends(require_admin), Depends(require_writable)],
+)
+def put_auto_wait(body: WaitBody, state: HubState = Depends(get_state)) -> dict[str, Any]:
+    """How many days a new image waits before it is installed automatically
+    (0 for no wait). Security fixes wait less."""
+    set_wait(state.db, body.days)
+    return {"auto_wait": get_wait(state.db)}
 
 
 @router.put(

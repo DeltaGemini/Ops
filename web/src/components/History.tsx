@@ -193,6 +193,7 @@ export function JobList({
                     {item.group && <span className="muted small"> · stack {item.group}</span>}
                     {": "}
                     {itemText(item, job.kind)}
+                    {item.why && <span className="muted small"> {item.why}</span>}
                     {canUpdate && canRollback(job, item) && (
                       <>
                         {" "}
