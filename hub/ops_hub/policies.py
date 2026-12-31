@@ -14,8 +14,9 @@ Ops never edits compose files, so an automatic update only ever pulls the
 tag the container already uses and recreates it, exactly like a manual one.
 A newer tag (10.11 → 10.12) stays a manual change in the deploy backend.
 
-Automatic updates run on the primary only, right after each update check,
-and only where a rollback copy can be kept. Each runs as an ordinary update
+Automatic updates run on the primary only, once the safety checks allow
+it (a waiting period, and reasons to hold an update for the owner: see
+safety.py), and only where a rollback copy can be kept. Each runs as an ordinary update
 job marked automatic, so it is in the history and can be rolled back. A
 container is tried once per new image: a failed automatic update is not
 retried until the registry has another new image for it.
@@ -30,16 +31,18 @@ uses them only after a takeover).
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
 from typing import Any
 
+from . import exploited, safety, scans
 from .commands import is_self_image
 from .dashboard import build_nodes
 from .db import serialized
 from .monitor import snoozed_until
-from .registry import is_version, parse_ref
+from .registry import Client, RegistryError, is_version, parse_ref
 from .scans import in_window
 from .stacks import modes as stack_modes
 from .stacks import project_of, together
@@ -141,33 +144,110 @@ def target(container: dict[str, Any], arch: str, update: dict[str, Any], results
     return f"update:{top}" if top else None
 
 
-def candidates(state: Any) -> list[tuple[str, str]]:
-    """(container key, target) for every container its policy says to
-    update now and that hasn't been tried for that image yet."""
+def pending(state: Any, nodes: list[dict[str, Any]] | None = None) -> tuple[list[dict[str, Any]], set[str]]:
+    """Every container with a new image for the tag it uses, whatever its
+    policy, and the keys of those that are up to date."""
     db = state.db
     policies = get_policies(db)
-    if not policies:
-        return []
     results = db.get_setting(RESULTS_SETTING) or {}
-    attempts = _attempts(db)
     snapshots = {n.name: n.snapshot for n in db.list_nodes()}
-    out: list[tuple[str, str]] = []
-    for n in build_nodes(state, with_widgets=False):
-        if snoozed_until(db, n["name"]):
-            continue  # someone is working on that node: wait for the snooze to end
+    out: list[dict[str, Any]] = []
+    settled: set[str] = set()
+    for n in build_nodes(state, with_widgets=False) if nodes is None else nodes:
         arch = node_arch(snapshots.get(n["name"]))
         for c in n["containers"]:
-            policy = policy_for(policies, c["key"])
             update = c.get("update")
-            if policy == DEFAULT or update is None or auto_note(policy, c, update):
+            if update is None or is_self_image(c.get("image")):
                 continue
             goal = target(c, arch, update, results)
-            if goal is None or attempts.get(c["key"]) == goal:
+            if goal is None:
+                if update.get("status") in ("current", "newer", "major"):
+                    settled.add(c["key"])
                 continue
-            if state.commands.why_not(n["name"], c):
-                continue  # offline or no executor: try again after the next check
-            out.append((c["key"], goal))
-    return _whole_stacks(state, out)
+            ref = parse_ref(c.get("image", ""))
+            entry = (results.get("images") or {}).get(image_key(ref, arch)) if ref else None
+            policy = policy_for(policies, c["key"])
+            out.append({"key": c["key"], "node": n["name"], "node_label": db.node_label(n["name"]), "container": c,
+                        "update": update, "entry": entry or {}, "target": goal, "policy": policy,
+                        "untagged": update.get("status") == "untagged",
+                        "automatic": policy != DEFAULT and auto_note(policy, c, update) is None})
+    return out, settled
+
+
+def review(state: Any, items: list[dict[str, Any]], now: float | None = None) -> dict[str, dict[str, Any]]:
+    """What safety.py decides for each of pending()'s containers. For ones
+    Ops doesn't update by itself, only whether the update is urgent."""
+    now = time.time() if now is None else now
+    db = state.db
+    records, wait, attempts = safety.watched(db), safety.get_wait(db), _attempts(db)
+    done = scans.scans(db) if safety.scanning(db) else None
+    known = exploited.known(db) if done is not None else frozenset()
+    out = {}
+    for i in items:
+        record = records.get(i["key"])
+        if record and record.get("target") != i["target"]:
+            record = None
+        found = safety.compare(i["container"], i["entry"], done, known) if done is not None else None
+        v = safety.decide(i, record, found, wait, now)
+        if not i["automatic"]:
+            if not v["urgent"]:
+                continue
+            fixes = safety._list(found["exploited"])
+            v.update(state="manual", text=f"Urgent: it fixes {fixes}, which attackers are known to use. "
+                                          "Ops won't install it by itself.")
+        elif attempts.get(i["key"]) == i["target"]:
+            v.update(state="tried", text="Already tried automatically; see the history. It waits for you now.")
+        out[i["key"]] = v
+    return out
+
+
+async def highlights(state: Any, keys: list[str], timeout: float = 12.0) -> dict[str, list[dict[str, str]]]:
+    """safety.highlights() for containers someone is about to update,
+    looking up first what isn't known yet, for at most `timeout` seconds."""
+    items, settled = pending(state)
+    safety.observe(state.db, {i["key"]: i["target"] for i in items}, settled, time.time())
+    chosen = [i for i in items if i["key"] in keys]
+    try:
+        await asyncio.wait_for(asyncio.to_thread(safety.refresh_facts, state, chosen, time.time()), timeout)
+    except TimeoutError:
+        log.info("version and release notes lookups are still running; showing what is known")
+    records = safety.watched(state.db)
+    done = scans.scans(state.db) if safety.scanning(state.db) else None
+    known = exploited.known(state.db)
+    return {i["key"]: safety.highlights(
+        records.get(i["key"]), None if done is None else safety.compare(i["container"], i["entry"], done, known))
+        for i in chosen}
+
+
+def candidates(state: Any, now: float | None = None) -> list[tuple[str, str]]:
+    """(container key, target) for every container its policy and the safety
+    checks say to update now and that hasn't been tried for that image yet."""
+    if not get_policies(state.db):
+        return []
+    items, _ = pending(state)
+    verdicts = review(state, items, now)
+    ready: list[dict[str, Any]] = []
+    waiting: list[dict[str, Any]] = []
+    for i in items:
+        if not i["automatic"] or snoozed_until(state.db, i["node"]):
+            continue  # snoozed: someone is working on that node
+        if state.commands.why_not(i["node"], i["container"]):
+            continue  # offline or no executor: try again later
+        verdict = verdicts[i["key"]]["state"]
+        if verdict in ("ready", "waiting"):
+            (ready if verdict == "ready" else waiting).append(i)
+    # A security fix takes along the members of its stack that are only
+    # waiting; ones held for the owner keep the whole stack back.
+    modes = stack_modes(state.db)
+
+    def stack(i: dict[str, Any]) -> tuple[str, str] | None:
+        project = project_of(i["container"])
+        return (i["node"], project) if project and together(modes, i["node"], project) else None
+
+    early = {stack(i) for i in ready if verdicts[i["key"]]["early"]} - {None}
+    records = safety.watched(state.db)
+    ready += [i for i in waiting if stack(i) in early and (records.get(i["key"]) or {}).get("facts")]
+    return _whole_stacks(state, [(i["key"], i["target"]) for i in ready])
 
 
 def _whole_stacks(state: Any, found: list[tuple[str, str]]) -> list[tuple[str, str]]:
@@ -206,22 +286,110 @@ def _remember(db: Any, tried: dict[str, str]) -> None:
     db.set_meta(ATTEMPTS_META, json.dumps({k: v for k, v in attempts.items() if k in keep}, separators=(",", ":")))
 
 
+def _moved(state: Any, found: list[tuple[str, str]], items: dict[str, dict[str, Any]]) -> set[str]:
+    """Containers whose tag no longer points to the image that was checked
+    (or can't be asked about): a pull would bring something else."""
+    out: set[str] = set()
+    client = Client(private_ok=frozenset(state.settings.private_registries))
+    try:
+        for key, _ in found:
+            checked = items[key]["entry"].get("digest")
+            ref = parse_ref(items[key]["container"].get("image", ""))
+            if not checked or ref is None:
+                continue
+            try:
+                if client.head_digest(ref) != checked:
+                    out.add(key)
+            except RegistryError as exc:
+                log.info("not updating %s now: %s", key, exc)
+                out.add(key)
+    finally:
+        client.close()
+    return out
+
+
+async def refresh(state: Any, now: float) -> None:
+    """Record new images and look up what the safety checks need."""
+    items, settled = pending(state)
+    safety.observe(state.db, {i["key"]: i["target"] for i in items}, settled, now)
+    if items and safety.scanning(state.db):
+        await asyncio.to_thread(exploited.refresh, state, now)
+    await asyncio.to_thread(safety.refresh_facts, state, [i for i in items if i["automatic"]], now)
+
+
+async def _alert(state: Any, now: float, open_now: bool) -> None:
+    """Tell the owner once per image about updates that need them: held
+    ones once their wait is over, and urgent ones at once."""
+    items, _ = pending(state)
+    verdicts = review(state, items, now)
+    going = {k for k, _ in candidates(state, now)} if open_now else set()
+    records = safety.watched(state.db)
+    urgent: list[tuple[dict[str, Any], str]] = []
+    held: list[tuple[dict[str, Any], str]] = []
+    for i in items:
+        v = verdicts.get(i["key"])
+        if v is None or v["state"] == "tried" or i["key"] in going or snoozed_until(state.db, i["node"]):
+            continue
+        told = (records.get(i["key"]) or {}).get("alerted") or []
+        line = f"{i['container'].get('name')} on {i['node_label']}: {v['text']}"
+        if v["urgent"] and "urgent" not in told:
+            if v["state"] == "ready":
+                line += (" It starts when the time window opens." if not open_now else
+                         " It can't start yet: its node isn't available, or its stack has a container that is held or manual.")
+            urgent.append((i, line))
+        elif v["state"] == "held" and v["overdue"] and not v["urgent"] and "held" not in told:
+            held.append((i, line))
+    for kind, found, title, priority in (
+        ("urgent", urgent, "Urgent security update", "high"),
+        ("held", held, "Automatic update held for you", "default"),
+    ):
+        if not found:
+            continue
+        lines = [line for _, line in found[:5]] + ([f"and {len(found) - 5} more"] if len(found) > 5 else [])
+        wanted = state.notifier.configured and state.notifier.wants("held")
+        if wanted and not await state.notifier.send(title, "\n".join(lines) + "\nSee the Updates page.", priority=priority,
+                                                    tags=["warning"], kind="held"):
+            continue  # not delivered: try again next time
+        for i, _ in found:
+            safety.mark_alerted(state.db, i["key"], i["target"], kind)
+
+
 async def run_automatic(state: Any, now: float | None = None) -> dict[str, Any] | None:
-    """Start an automatic update job for whatever the policies allow.
-    Returns the job, or None when there is nothing to do (or it isn't the
-    time window for automatic updates)."""
-    if not state.writable or state.jobs is None:
+    """Start an automatic update job for whatever the policies and safety
+    checks allow, and alert about what they hold. Returns the job, or None
+    when there is nothing to do now."""
+    if not state.writable or state.jobs is None or state.jobs.choosing:
         return None
+    state.jobs.choosing = True  # an update check and the monitor may both ask
+    try:
+        return await _run_automatic(state, time.time() if now is None else now)
+    finally:
+        state.jobs.choosing = False
+
+
+async def _run_automatic(state: Any, now: float) -> dict[str, Any] | None:
     window = get_window(state.db)
-    if window is not None and not in_window(window, time.time() if now is None else now):
-        log.info("automatic updates wait for their window (%02d-%02d)", *window)
+    open_now = window is None or in_window(window, now)
+    await refresh(state, now)
+    await _alert(state, now, open_now)
+    if not open_now:
+        log.debug("automatic updates wait for their window")
         return None
     if any(j.get("status") == "running" for j in state.db.list_jobs(20)):
-        log.info("an update job is running; automatic updates wait for the next check")
+        log.info("an update job is running; automatic updates wait for the next look")
         return None
-    found = candidates(state)
+    found = candidates(state, now)
     if not found:
         return None
+    items = {i["key"]: i for i in pending(state)[0]}
+    moved = await asyncio.to_thread(_moved, state, found, items)
+    if moved:
+        found = _whole_stacks(state, [f for f in found if f[0] not in moved])
+        if state.updates is not None:
+            state.updates.wake.set()  # look at what the tags point to now
+        if not found:
+            return None
+    verdicts = review(state, list(items.values()), now)
     keys = [k for k, _ in found]
     previews = {p["key"]: p for p in await state.jobs.preview(keys)}
     skipped: dict[str, str] = {}
@@ -232,6 +400,8 @@ async def run_automatic(state: Any, now: float | None = None) -> dict[str, Any] 
         elif p.get("no_rollback"):
             skipped[k] = NO_ROLLBACK_NOTE
     _remember(state.db, dict(found))
-    job = state.jobs.start("update", keys, automatic=True, skipped=skipped)
+    reasons = {k: verdicts[k]["text"] if verdicts[k]["state"] == "ready" else
+               "Updated with its stack, which has a security fix." for k in keys if k in verdicts}
+    job = state.jobs.start("update", keys, automatic=True, skipped=skipped, reasons=reasons)
     log.info("automatic update job %s: %d container(s), %d skipped", job["id"], len(keys), len(skipped))
     return job

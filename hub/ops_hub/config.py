@@ -67,6 +67,8 @@ class Settings:
     port_scan: bool = True
     # Check once a minute that each container's web address answers.
     service_checks: bool = True
+    # Download CISA's list of exploited vulnerabilities (see exploited.py).
+    exploited_list: bool = True
     # Daily copies of ops.db kept in data_dir/backups (0: none), made after
     # this hour (hub local time).
     backup_keep: int = 7
@@ -201,6 +203,7 @@ class Settings:
             scan_window=_scan_window(env.get("OPS_SCAN_WINDOW", "01-06")),
             port_scan=_on_off(env.get("OPS_PORT_SCAN", "on"), "OPS_PORT_SCAN"),
             service_checks=_on_off(env.get("OPS_SERVICE_CHECKS", "on"), "OPS_SERVICE_CHECKS"),
+            exploited_list=_on_off(env.get("OPS_EXPLOITED_LIST", "on"), "OPS_EXPLOITED_LIST"),
             backup_keep=_whole(env.get("OPS_BACKUP_KEEP", "7"), "OPS_BACKUP_KEEP", 0, 60),
             backup_hour=_whole(env.get("OPS_BACKUP_HOUR", "3"), "OPS_BACKUP_HOUR", 0, 23),
             tailscale_client_id=env.get("OPS_TAILSCALE_CLIENT_ID", "").strip() or None,

@@ -30,6 +30,11 @@ export function NotesDialog({ item, onClose }: { item: UpdateItem; onClose: () =
   return (
     <Modal title={`Release notes: ${item.service ?? item.container}`} onClose={onClose}>
       <div className="notes">
+        {item.safety && (item.safety.urgent || item.safety.state === "held") && (
+          <p className="banner" data-tone={item.safety.urgent ? "critical" : "warning"}>
+            {item.safety.text}
+          </p>
+        )}
         {!notes && !error && <p className="muted">Loading from GitHub…</p>}
         {notes && !problem && (
           <p className="muted small">
@@ -128,6 +133,34 @@ export function StackNote({ node, stack, names }: { node: string; stack: string;
   );
 }
 
+const TONE_ORDER = ["critical", "warning", "healthy", "muted"];
+
+/** What to know before confirming, at the top of the preview: most important first. */
+export function Highlights({ items }: { items: PreviewItem[] }) {
+  const nodeName = useNodeName();
+  const lines = items
+    .flatMap((i) => (i.highlights ?? []).map((h) => ({ ...h, item: i })))
+    .sort((a, b) => TONE_ORDER.indexOf(a.tone) - TONE_ORDER.indexOf(b.tone));
+  if (!lines.length) return null;
+  return (
+    <section className="preview-highlights" aria-label="Read this first">
+      {lines.map((l) => (
+        <p key={`${l.item.key} ${l.text}`} className="banner" data-tone={l.tone === "muted" ? undefined : l.tone}>
+          <span>
+            {items.length > 1 && (
+              <strong>
+                {l.item.container ?? l.item.key}
+                {l.item.node ? ` on ${nodeName(l.item.node)}` : ""}:{" "}
+              </strong>
+            )}
+            {l.text}
+          </span>
+        </p>
+      ))}
+    </section>
+  );
+}
+
 export function PreviewDialog({
   keys,
   info,
@@ -169,11 +202,12 @@ export function PreviewDialog({
     <Modal title="Preview update" onClose={onClose}>
       <div className="preview">
         {!items && !error && <p className="muted">Asking each node's executor what it would run…</p>}
+        {items && <Highlights items={items} />}
         {items && (
           <p className="muted small">
             Nothing has run yet. For each container, OpenMediaVault will pull the new image, then recreate just that
             service. Ops then waits up to 2 minutes for it to be running and healthy. If the image changed, the old one
-            is kept so you can roll back.
+            is kept, and Ops puts it back if the new one doesn't come up healthy.
           </p>
         )}
         {items && stackGroups(ready, info).map((g) => <StackNote key={`${g.node}/${g.stack}`} {...g} />)}

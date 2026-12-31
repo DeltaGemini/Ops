@@ -125,7 +125,8 @@ def _container_lines(ordered: list[tuple[str, dict[str, Any]]],
 
 def report(state: Any, now: float | None = None) -> str:
     now = time.time() if now is None else now
-    done = scans.scans(state.db)
+    older = scans.outrun(state.db)  # kept only to compare updates with
+    done = {d: e for d, e in scans.scans(state.db).items() if d not in older}
     users = _users(state)
     accepted = {f["key"] for f in audit.findings(state) if f.get("rule") == "image_cves" and f.get("accepted")}
     hub = state.settings.hub_name

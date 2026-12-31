@@ -155,6 +155,14 @@ function Row({
             )}
           </>
         )}
+        {u.safety && (
+          <span
+            className="updates-safety small"
+            data-tone={u.safety.urgent ? "critical" : u.safety.state === "held" ? "warning" : undefined}
+          >
+            {u.safety.text}
+          </span>
+        )}
       </td>
       <td>
         <PolicyCell u={u} onPolicy={onPolicy} />

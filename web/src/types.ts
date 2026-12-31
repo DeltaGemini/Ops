@@ -139,6 +139,19 @@ export interface UpdateSummary {
 /** Whether the primary hub updates a container by itself. */
 export type UpdatePolicy = "manual" | "auto-patch" | "auto-all";
 
+export interface UpdateSafety {
+  state: "ready" | "waiting" | "held" | "tried" | "manual";
+  text: string;
+  /** Fixes a vulnerability attackers are known to use. */
+  urgent: boolean;
+}
+
+/** Something to read before confirming an update. */
+export interface Highlight {
+  tone: "critical" | "warning" | "healthy" | "muted";
+  text: string;
+}
+
 export interface UpdateItem extends ContainerUpdate {
   key: string;
   node: string;
@@ -153,6 +166,8 @@ export interface UpdateItem extends ContainerUpdate {
   policy?: UpdatePolicy;
   /** Why the policy won't update it by itself, or null. */
   policy_note?: string | null;
+  /** Whether its automatic update waits or is held, or the update is urgent, and why. */
+  safety?: UpdateSafety | null;
   /** Shown with an automatic policy on a vulnerability scanner. */
   policy_warning?: string | null;
   /** Ops's own agent and hub stay manual. */
@@ -178,6 +193,8 @@ export interface PreviewItem {
   error?: string | null;
   no_rollback?: boolean;
   note?: string | null;
+  /** What to read first, most important first. */
+  highlights?: Highlight[];
   /** One of Ops's own containers: the executor recreates it itself. */
   self_update?: boolean;
 }
@@ -225,6 +242,8 @@ export interface JobItem {
   steps: JobStep[];
   /** Why an automatic update left it alone, or what happened to its stack. */
   note?: string | null;
+  /** Why an automatic update installed it when it did. */
+  why?: string;
   /** The compose stack it was updated with, as one group. */
   group?: string | null;
 }
@@ -275,6 +294,8 @@ export interface UpdatesResponse {
   items: UpdateItem[];
   /** Hours (hub local time) when automatic updates may run; null for any time. */
   auto_window?: AutoWindow | null;
+  /** Days a new image waits before it installs automatically (hub 0.50 and later). */
+  auto_wait?: number;
 }
 
 export interface AutoWindow {

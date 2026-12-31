@@ -108,7 +108,7 @@ class Monitor:
             from . import digest  # digest imports dashboard, which imports this module
 
             await digest.tick(self.state, now)
-            self.check_auto_update_window(now)
+            self.check_auto_updates(now)
         backups = self.state.backups
         if backups is not None and backups.due(now):
             await asyncio.to_thread(backups.run, now)
@@ -121,16 +121,15 @@ class Monitor:
             self.state.forecasts = await asyncio.to_thread(forecast.all_nodes, self.state.db, now)
             self.last_forecast = now
 
-    def check_auto_update_window(self, now: float) -> None:
-        """With a time window for automatic updates, start them while it is
-        open: the update checks themselves may well run outside it."""
+    def check_auto_updates(self, now: float) -> None:
+        """Look every ten minutes, not only after an update check: a waiting
+        period ends, a scan finishes or the time window opens in between.
+        Outside the window this only alerts about what needs the owner."""
         if now - self.last_auto_update < AUTO_UPDATE_EVERY or (self.auto_task and not self.auto_task.done()):
             return
-        from . import policies
-        from .scans import in_window
+        from . import policies, safety
 
-        window = policies.get_window(self.state.db)
-        if window is None or not in_window(window, now):
+        if not policies.get_policies(self.state.db) and not safety.scanning(self.state.db):
             return
         self.last_auto_update = now
         self.auto_task = asyncio.get_running_loop().create_task(policies.run_automatic(self.state, now))

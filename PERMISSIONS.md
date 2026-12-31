@@ -552,7 +552,9 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   to the node's agent over its existing connection; nothing new is
   opened. An update is `preview` (before you confirm), then `pull_image`,
   `redeploy_stack`, and a wait of up to 2 minutes for the agent to report
-  the container running and not unhealthy. One command at a time per node.
+  the container running and not unhealthy (for 30 seconds in a row when it
+  has no health check). If that fails and the image had changed, the hub
+  sends `rollback` for it. One command at a time per node.
   A failure or unhealthy result sends an ntfy alert if ntfy is set up.
   Ops's own agent and hub containers (images named `ops-agent` or
   `ops-hub`) are updated only when you tick and confirm them, with one
@@ -583,9 +585,19 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   update policy is `manual` by default, which never changes anything. With
   `auto-patch` (only tags that name a version, such as `10.11`) or
   `auto-all` (any tag, including `latest`), the primary runs the same
-  commands as a confirmed update, without anyone confirming, right after
-  each update check when the registry has a new image for the tag the
-  container already uses. It first runs `preview` and skips the container
+  commands as a confirmed update, without anyone confirming, when the
+  registry has a new image for the tag the container already uses and the
+  safety checks allow it (looked at after each update check and every ten
+  minutes): a waiting period, 3 days by default, shorter for security
+  fixes, and holding new major versions, breaking changes and new critical
+  vulnerabilities for you. For these checks the hub reads the new image's
+  config (its version label) from its registry, the project's releases
+  from GitHub, and CISA's list of exploited vulnerabilities, and compares
+  the stored scans; when each image was first seen and what was found is
+  kept in the hub's database, not copied to a standby. The same is looked
+  up for the containers you tick when you open the update preview. Just
+  before updating, it checks that the tag still points to the image it
+  checked. It first runs `preview` and skips the container
   if the preview fails or no rollback copy could be kept. Each new image is
   tried once. The job appears in the update history marked automatic and
   can be rolled back; ntfy gets a low-priority note for each automatic
@@ -599,7 +611,8 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   the project named in the image's `org.opencontainers.image.source` label
   (GitHub projects only), and keeps the answer in memory for an hour. Same
   limits as the registry checks (15 s timeout, 4 MB cap, certificates
-  checked). Nothing is fetched until someone asks. The notes are shown as
+  checked). Besides that,
+  only the update preview and automatic updates fetch them. The notes are shown as
   text: HTML in them is dropped, links must be `http(s)`, and images become
   links, so the browser loads nothing from GitHub unless you click a link.
 - **Security findings (container configuration):** worked out on each hub
@@ -617,7 +630,8 @@ service (`config/ops-executor.service`). Without it, Ops only looks.
   when a node goes offline for about a minute, comes back, or runs within
   5 % of its temperature maximum, when new security findings appear, when its standby stops copying the
   database, when an update or container action fails or containers are
-  updated automatically, for a takeover or hand-back, for a shutdown or
+  updated automatically, when an automatic update is held or an urgent
+  security update needs you, for a takeover or hand-back, for a shutdown or
   reboot sent from Ops, and when you press "Send a test alert". If you turn
   them on, it also posts when new updates are waiting and when a new major
   version appears, and a daily or weekly summary (all off by default). Each kind can be turned off on the
@@ -692,7 +706,9 @@ program into a volume the worker mounts read-only at `/scanner`.
 - **Storage:** `/cache` (a named volume): Trivy's vulnerability database
   (about 1 GB once unpacked) and its layer cache.
 - **On the hub:** results are kept in the `image_scans` setting, by image
-  digest, and copied to the standby with the setup. Images no longer in use
+  digest, and copied to the standby with the setup. An image a container
+  still runs after its tag moved on keeps being scanned, to compare the new
+  one with. Images no longer in use
   are dropped at the next result.
 
 ## Outbound network access
@@ -714,7 +730,8 @@ program into a volume the worker mounts read-only at `/scanner`.
 | Hub in control (the primary, or the standby after a takeover) | the registry of each image in use (for example `registry-1.docker.io` and `auth.docker.io`, `ghcr.io`, `lscr.io`, `quay.io`) and the CDN hosts they redirect to | image update checks: anonymous, read-only, every 6 hours by default and on Check now |
 | Executor (when a Wake-on-LAN action runs) | the action's broadcast address on your network (`255.255.255.255` or a private address), UDP port 9 | one magic packet per run; nothing is received |
 | Hub in control | `api.tailscale.com`, only if `OPS_TAILSCALE_CLIENT_ID` is set | Tailscale device checks every 4 hours: an OAuth token (client credentials), then the device list. The OAuth client should have only the devices read scope; Ops never changes anything in your tailnet |
-| Either hub | `api.github.com` | release notes, only when you open them on the Updates page; anonymous, cached for an hour |
+| Either hub | `api.github.com` | release notes, when you open them or an update preview on the Updates page, and for new images of containers that update automatically; anonymous, cached for an hour |
+| Hub in control | `raw.githubusercontent.com` | CISA's public list of exploited vulnerabilities, whole, every 12 hours while updates are waiting and a scanner worker is registered; nothing about your images is sent (`OPS_EXPLOITED_LIST=off` to stop) |
 | Standby hub | the primary's agent endpoint (`OPS_PRIMARY_URL`) | copy the setup (TLS, pinned); while in control after a takeover, send its setup and update history there instead |
 | Web UI | the hub it was loaded from | API calls |
 | Web UI (your browser) | the icon CDN, `https://cdn.jsdelivr.net` by default (`OPS_ICON_CDN`; `off` switches it off) | tile icons, and the icon lists the icon picker searches. Requests carry no cookies and no referrer, but the CDN can see your browser's IP address and which icons it asks for. Nothing else is loaded from outside: no third-party scripts or fonts (the Jefferies and Occupation themes' font is bundled), and the page's Content-Security-Policy allows only this one origin for images and fetches |
@@ -725,8 +742,8 @@ program into a volume the worker mounts read-only at `/scanner`.
   (FastAPI) includes optional OpenTelemetry instrumentation; Ops switches all
   of it off in code, ignores the `OTEL_*` / `FASTAPI_OTEL_*` environment
   variables, and installs no exporter.
-- No phoning home. The only update checks are the image registry checks
-  and the on-request release notes listed above (plus the optional Tailscale
+- No phoning home. The only outside lookups are the image registry checks,
+  the release notes and the list of exploited vulnerabilities listed above (plus the optional Tailscale
   device check, which talks only to Tailscale's API with your own client); Ops never checks for
   updates to itself on any other server.
 - No data leaves your network except the outbound calls listed in the table above.

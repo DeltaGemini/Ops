@@ -2322,6 +2322,17 @@ select {
   color: var(--ops-color-warning);
 }
 
+.updates-safety {
+  display: block;
+  color: var(--ops-color-text-muted);
+}
+
+.updates-safety[data-tone="warning"] { color: var(--ops-color-warning); }
+.updates-safety[data-tone="critical"] { color: var(--ops-color-critical); font-weight: 600; }
+
+.preview-highlights { margin-bottom: var(--ops-space-4); }
+.preview-highlights .banner { margin-bottom: var(--ops-space-2); }
+
 .updates-policy select {
   width: auto;
   min-width: 9rem;

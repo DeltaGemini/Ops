@@ -35,7 +35,9 @@ them back when you ask, and checks the whole setup for security problems.
   something fails, rolls back.
   Containers of one compose stack update together. Optional per-container
   policies update patch releases, or everything, automatically, within a
-  time window if you like. Every job is
+  time window if you like. New images wait 3 days first, risky ones (new
+  major version, breaking changes, new critical vulnerabilities) are held
+  for you, and fixes for vulnerabilities under attack go straight through. Every job is
   on the **History** page.
 - **Security audit.** Risky container settings, known vulnerabilities in
   your images (Trivy), failed SSH logins, pending OS updates, failing

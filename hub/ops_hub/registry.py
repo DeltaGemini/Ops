@@ -474,6 +474,17 @@ class Client:
         out["config"] = _config(data)
         return out
 
+    def labels(self, ref: ImageRef, config: str) -> dict[str, str]:
+        """An image's labels, from its config (a small JSON document)."""
+        resp = self._call(ref, "GET", f"blobs/{config}", "application/json")
+        if "sha256:" + hashlib.sha256(resp.body).hexdigest() != config:
+            raise RegistryError(f"{ref.registry} sent a different image config than asked for")
+        try:
+            labels = (json.loads(resp.body).get("config") or {}).get("Labels") or {}
+        except (ValueError, AttributeError):
+            raise RegistryError(f"{ref.registry} sent an unreadable image config") from None
+        return {str(k): str(v) for k, v in labels.items()} if isinstance(labels, dict) else {}
+
     def tags(self, ref: ImageRef) -> list[str]:
         """Every tag of the repository, following pagination (capped)."""
         found: list[str] = []

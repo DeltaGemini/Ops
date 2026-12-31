@@ -459,6 +459,7 @@ want. The standby follows the same choices.
 | New security findings of medium severity or worse | on |
 | An update or container action fails | on |
 | Containers are updated automatically | on |
+| An automatic update is held for you, or an urgent security update needs you | on |
 | A shutdown or reboot is sent from Ops | on |
 | New updates are waiting (ones Ops can apply and won't apply by itself) | off |
 | A new major version is available | off |
@@ -999,6 +1000,32 @@ newer tag, such as a new major version, is still done in your deploy
 backend. Only the primary runs them; a standby keeps the policies for a
 takeover. Ops's own agent and hub always stay manual.
 
+**Before an automatic update.** No check can prove an update is safe;
+these hold back the riskier ones. The Updates page says why each one waits
+or is held, and the preview shows the same points at the top.
+
+| What Ops finds | What happens |
+|---|---|
+| Nothing special | It waits 3 days from when the hub first saw the image (0 to 30, set on the Updates page). A newer image starts the wait again, but after three waits in all, 12 hours is enough. |
+| It fixes a vulnerability attackers are known to use ([CISA's list](https://www.cisa.gov/known-exploited-vulnerabilities-catalog)) | No wait. |
+| It fixes another critical vulnerability and adds none | It waits 1 day: most images fix some critical vulnerability in most releases, so skipping the wait would skip it for nearly everything. |
+| A new major version, release notes that mention breaking changes, or critical vulnerabilities the running image doesn't have | Held until you update it yourself, even when it is also urgent. |
+| The scanner worker couldn't scan it, or there is no scan to compare with | Never counts as urgent; held once the wait is over. |
+
+An urgent update that is held, waits for the time window or belongs to a
+container on the manual policy sends a high-priority alert at once; other
+held updates send one when their wait is over. An urgent update takes along
+the containers of its stack that are only waiting. Without the scanner
+worker there are no scans to compare, so only the wait, versions and release
+notes count, and nothing is treated as a security fix. Versions come from
+the image's version label and notes from GitHub releases; images without
+them aren't held for those reasons.
+
+If an updated container isn't running and healthy within 2 minutes (one
+without a health check must keep running for 30 seconds), Ops puts its
+previous image back. That doesn't undo changes the new version made to its
+data, so keep containers with important data on manual.
+
 **Time window.** Under the check schedule on the Updates page, choose
 "only between" and two hours (hub local time, for example 03:00 and 05:00,
 or 23:00 and 02:00 across midnight) to keep automatic updates to a quiet
@@ -1501,6 +1528,7 @@ Hub:
 | `OPS_BACKUP_KEEP` | `7` | daily database copies kept in the data volume's `backups` folder (0 to 60); `0` turns backups off |
 | `OPS_BACKUP_HOUR` | `3` | hour (hub local time, 0 to 23) after which the day's copy is made |
 | `OPS_SERVICE_CHECKS` | `on` | check once a minute that each running container's web address answers (shown on its tile, alert when it stops); `off` to stop |
+| `OPS_EXPLOITED_LIST` | `on` | download CISA's list of exploited vulnerabilities every 12 hours, to spot urgent updates; `off` to stop (nothing then skips the wait) |
 | `OPS_TAILSCALE_CLIENT_ID` | – | Tailscale OAuth client ID (devices read scope), to check the tailnet's devices |
 | `OPS_TAILSCALE_CLIENT_SECRET_FILE` | – | file holding that client's secret |
 | `OPS_TAILSCALE_TAILNET` | `-` | the tailnet to check; `-` means the client's own tailnet |
