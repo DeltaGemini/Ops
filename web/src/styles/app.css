@@ -878,9 +878,16 @@ a {
 .tile.has-link > :not(.tile-cover) {
   position: relative;
   z-index: 1;
+}
+
+/* Everything else lets clicks through to the link. :where() keeps this rule
+   weaker than the one below, which must also win for a button that sits
+   directly in the tile. Dialogs opened from a tile would inherit it. */
+.tile.has-link > :where(:not(.tile-cover)) {
   pointer-events: none;
 }
 
+.tile.has-link dialog,
 .tile.has-link button,
 .tile.has-link a:not(.tile-cover),
 .tile.has-link .menu,
