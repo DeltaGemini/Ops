@@ -367,7 +367,7 @@ a {
 }
 
 .banner[data-tone="critical"] {
-  background: var(--ops-color-critical-bg);
+  background: var(--ops-banner-critical-bg);
   color: var(--ops-color-critical);
 }
 
@@ -852,6 +852,10 @@ a {
   height: var(--ops-tile-band-height);
   background: var(--ops-tile-band);
   pointer-events: none;
+}
+
+.tile:has(.state-chip[data-health="critical"])::before {
+  background: var(--ops-tile-critical-band);
 }
 
 .tile.has-link:has(> .tile-cover:hover) {

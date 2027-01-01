@@ -9,7 +9,7 @@ A custom theme is a JSON file such as `my-theme.json`:
 
 Token names are the design-token CSS variables without the `--ops-` prefix.
 `base` is the built-in theme it builds on: light, dark (the default),
-jefferies, occupation, collective, island or vaporwave. See docs/themes.md for the tokens a theme can set.
+jefferies, occupation, collective, island, vaporwave or sortie. See docs/themes.md for the tokens a theme can set.
 """
 
 from __future__ import annotations
@@ -45,6 +45,10 @@ BUILTIN = [
     # sinking into a cyan grid, see-through tiles, neon pink, purple and cyan.
     {"id": "vaporwave", "label": "Vaporwave", "builtin": True,
      "swatches": ["#2b0b52", "#ff71ce", "#01cdfe", "#b967ff", "#05ffa1"]},
+    # Original command-room theme: amber line work on warm black over a faint
+    # honeycomb, hazard stripes, violet and mint; red only for trouble.
+    {"id": "sortie", "label": "Sortie", "builtin": True,
+     "swatches": ["#060405", "#f08724", "#a98bff", "#5ee39b", "#e31c18"]},
 ]
 # Old built-in ids a custom theme may still name as its base.
 _OLD_BASES = {"console": "jefferies"}

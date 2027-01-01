@@ -111,6 +111,10 @@
   --ops-tile-bg: var(--ops-color-surface);
   --ops-tile-band: none;
   --ops-tile-band-height: 0px;
+  /* The same band on a tile whose state is critical, and the background of
+     critical banners (a colour or gradients), so a theme can mark trouble. */
+  --ops-tile-critical-band: var(--ops-tile-band);
+  --ops-banner-critical-bg: var(--ops-color-critical-bg);
   /* Meter bars: height, corners, and an optional CSS mask that cuts them
      into segments (track and fill alike). */
   --ops-bar-height: 0.45rem;
@@ -766,4 +770,135 @@
   --ops-section-nav-gap: var(--ops-space-4);
   --ops-section-nav-radius: var(--ops-radius-sm);
   --ops-section-nav-text: #1a0933;
+}
+
+/*
+ * Sortie: an original dark theme after animated 1990s command rooms. Warm
+ * black behind a faint honeycomb, amber line work with bracketed tile
+ * corners, condensed uppercase lettering, hazard stripes trailing the
+ * section bars, and violet, mint and blue as second colours. Red is kept for
+ * trouble: critical tiles and banners get red hazard stripes. The amber,
+ * mint, red, blue and black values follow the palette documented by the
+ * MIT-licensed control-room component library at ff.bio; no code is copied
+ * from it. Font: Barlow Condensed (SIL Open Font License 1.1), bundled in
+ * /fonts.
+ */
+@font-face {
+  font-family: "Barlow Condensed";
+  src: url("/fonts/barlow-condensed-latin-500-normal.woff2") format("woff2");
+  font-weight: 400 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Barlow Condensed";
+  src: url("/fonts/barlow-condensed-latin-700-normal.woff2") format("woff2");
+  font-weight: 600 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root[data-theme="sortie"] {
+  color-scheme: dark;
+  --ops-font-display: "Barlow Condensed", "Arial Narrow", sans-serif-condensed, sans-serif;
+  --ops-font-body: "Barlow Condensed", "Arial Narrow", sans-serif-condensed, system-ui, sans-serif;
+  --ops-display-transform: uppercase;
+  --ops-display-weight: 700;
+  --ops-display-spacing: 0.06em;
+  /* The font runs small and narrow, so every size is a step up. */
+  --ops-text-xs: 0.875rem;
+  --ops-text-sm: 1rem;
+  --ops-text-md: 1.125rem;
+  --ops-text-lg: 1.375rem;
+
+  --ops-color-bg: #060405;
+  --ops-color-surface: #0b0607;
+  --ops-color-surface-2: #1a0f0c;
+  --ops-color-header: #060405;
+  --ops-color-text: #f4e8dc;
+  --ops-color-text-muted: #c4ab97;
+  --ops-color-border: #5c3618;
+  --ops-color-accent: #f08724;
+  --ops-color-accent-contrast: #060405;
+  --ops-color-focus: rgba(240, 135, 36, 0.55);
+  --ops-color-healthy: #5ee39b;
+  --ops-color-healthy-bg: rgba(94, 227, 155, 0.13);
+  --ops-color-warning: #ffd83d;
+  --ops-color-warning-bg: rgba(255, 216, 61, 0.14);
+  --ops-color-critical: #ff5a4a;
+  --ops-color-critical-bg: rgba(227, 28, 24, 0.2);
+  --ops-color-stopped: #b39c8a;
+  --ops-color-stopped-bg: rgba(179, 156, 138, 0.14);
+  --ops-color-offline: #998473;
+  --ops-color-group-frame: #f08724;
+  --ops-color-section-1: #f08724;
+  --ops-color-section-2: #a98bff;
+  --ops-color-section-3: #5ee39b;
+  --ops-color-section-4: #6aa8ff;
+  --ops-color-section-5: #ffb35c;
+  --ops-color-section-6: #c9b8ff;
+  --ops-color-section-7: #a5e86a;
+  --ops-color-section-8: #d9b08c;
+  --ops-color-cat-media: #a98bff;
+  --ops-color-cat-arr: #f08724;
+  --ops-color-cat-downloads: #5ee39b;
+  --ops-color-cat-network: #6aa8ff;
+  --ops-color-cat-monitoring: #c9b8ff;
+  --ops-color-cat-admin: #c4ab97;
+  --ops-color-cat-apps: #a5e86a;
+  --ops-color-cat-home: #ffb35c;
+  --ops-color-cat-other: #b39c8a;
+  --ops-shadow: none;
+  --ops-color-chart-temp: #f08724;
+  --ops-color-chart-fan-1: #6aa8ff;
+  --ops-color-chart-fan-2: #5ee39b;
+  --ops-color-chart-fan-3: #a98bff;
+  --ops-color-chart-fan-4: #ffd83d;
+  --ops-color-chart-grid: #2e1b10;
+  --ops-color-bar-track: #2e1b10;
+
+  --ops-radius-sm: 0;
+  --ops-radius-md: 0;
+  --ops-radius-lg: 0;
+  --ops-radius-pill: 0;
+  --ops-chart-radius: 0;
+
+  --ops-page-bg: url("./hexgrid.svg") fixed #060405;
+
+  /* Tiles: thin amber outline, with bright brackets on two corners. */
+  --ops-tile-bg:
+    linear-gradient(#f08724, #f08724) 0 0 / 14px 2px no-repeat,
+    linear-gradient(#f08724, #f08724) 0 0 / 2px 14px no-repeat,
+    linear-gradient(#f08724, #f08724) 100% 100% / 14px 2px no-repeat,
+    linear-gradient(#f08724, #f08724) 100% 100% / 2px 14px no-repeat,
+    #0b0607;
+  --ops-tile-band-height: 4px;
+  --ops-tile-critical-band: repeating-linear-gradient(120deg, #e31c18 0 9px, #060405 9px 16px);
+  --ops-banner-critical-bg: repeating-linear-gradient(120deg, #e31c18 0 9px, #060405 9px 16px) top / 100% 5px no-repeat, #2b0504;
+  --ops-stat-bg: #1a0f0c;
+  --ops-stat-value-color: #ffa64d;
+  --ops-bar-height: 0.6rem;
+  --ops-bar-mask: repeating-linear-gradient(90deg, #000 0 5px, transparent 5px 7px);
+  --ops-header-band: repeating-linear-gradient(120deg, #f08724 0 12px, #060405 12px 22px);
+  --ops-header-band-height: 4px;
+  --ops-logo-color: #f08724;
+  --ops-logo-shadow: 0 0 12px rgba(240, 135, 36, 0.42);
+
+  /* Sections: a solid title plate followed by a run of hazard stripes. */
+  --ops-group-frame-left: 2px;
+  --ops-group-padding: 0 0 0 var(--ops-space-3);
+  --ops-group-title-section: 100%;
+  --ops-group-title-grow: 0 1 auto;
+  --ops-group-title-color: #060405;
+  --ops-group-title-spacing: 0.1em;
+  --ops-group-title-padding: 0.15rem var(--ops-space-4);
+  --ops-group-head-mask: repeating-linear-gradient(120deg, #000 0 8px, transparent 8px 16px) center / 100% 0.6rem no-repeat;
+  --ops-group-head-pattern-opacity: 0.45;
+  --ops-group-head-link-bg: var(--ops-color-bg);
+  --ops-section-nav: block;
+  --ops-section-nav-width: 10.5rem;
+  --ops-section-nav-gap: var(--ops-space-4);
+  --ops-section-nav-radius: 0;
+  --ops-section-nav-text: #060405;
 }

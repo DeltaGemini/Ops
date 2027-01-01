@@ -1,15 +1,17 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Custom themes
 
-Ops ships with seven themes: Light, Dark, Jefferies (amber section bars, a
+Ops ships with eight themes: Light, Dark, Jefferies (amber section bars, a
 column of section buttons and cut corners), Occupation (colour blocks
 with black seams and segmented meters) and Collective (glowing green
 nodes, gold lines and beaded meters), all three original sci-fi looks,
 and Island Base (a light 1960s seaside-modern look: sand and cream,
 lagoon teal, coral and palm green, pill-shaped section bars and striped
-bands), and Vaporwave (a dark 1980s-revival look: a sunset sky with a
+bands), Vaporwave (a dark 1980s-revival look: a sunset sky with a
 striped sun sinking into a cyan grid, see-through tiles and neon pink,
-purple and cyan section bars). You can add your own as JSON files in a folder the hub reads:
+purple and cyan section bars), and Sortie (a black and amber command
+room: bracketed tiles over a faint honeycomb, hazard stripes, and red kept
+for trouble). You can add your own as JSON files in a folder the hub reads:
 
 ```yaml
     environment:
@@ -51,7 +53,8 @@ theme files aren't copied between hubs (the choice of theme is).
   thin gold lines, capsule shapes and beaded meters) or `island` (Light's
   layout in sand, cream, teal and coral, with striped bands) or `vaporwave`
   (Dark's layout over a sunset sky, sun and grid, in neon pink, purple and
-  cyan). Your tokens override
+  cyan) or `sortie` (a condensed font; amber outlines, square corners and
+  hazard stripes on black). Your tokens override
   the base's. Themes written for 0.11 with the base
   `console` get `jefferies`.
 - `swatches`: up to five colours shown in the menu.
@@ -85,6 +88,7 @@ Keep readable contrast for the healthy, warning and critical colours.
 | `stat-bg`, `stat-radius`, `stat-value-color` | the boxes service stats sit in |
 | `tile-bg` | the tile background: a colour or a CSS gradient |
 | `tile-band`, `tile-band-height` | a band along each tile's top edge (a colour or gradient); `0px` high by default |
+| `tile-critical-band`, `banner-critical-bg` | the band on tiles whose state is critical (the same as `tile-band` by default; needs a `tile-band-height`), and the background of critical banners |
 | `bar-height`, `bar-radius`, `bar-mask` | meter bars; `bar-mask` is a CSS mask such as `repeating-linear-gradient(110deg, #000 0 7px, transparent 7px 10px)` that cuts track and fill into segments |
 | `group-head-mask`, `group-head-pattern-opacity`, `group-head-link-bg` | a pattern in the section colour behind the section head, drawn through a CSS mask (shows beside the title when `group-title-grow` is `0 1 auto`), and a background for links in the head so they stay readable over it |
 | `header-band`, `header-band-height` | a band along the bottom of the header |
@@ -94,7 +98,8 @@ Keep readable contrast for the healthy, warning and critical colours.
 | `page-floor`, `page-floor-mask` | a floor below the horizon tilted away in perspective, such as two `repeating-linear-gradient`s for a grid, and a mask to fade it in. Off by default |
 
 Themes may use only fonts the browser already has or that Ops bundles
-(Antonio, through the jefferies or occupation base): Ops loads nothing from outside.
+(Antonio, through the jefferies or occupation base; Barlow Condensed,
+through the sortie base): Ops loads nothing from outside.
 Don't use other people's trademarks, logos or fonts in a theme you share.
 
 ## Background image
