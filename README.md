@@ -62,7 +62,8 @@ them back when you ask, and checks the whole setup for security problems.
   ([`docs/companion-api.md`](docs/companion-api.md)).
 - **Themes.** Light, Dark, the original sci-fi themes Jefferies,
   Occupation and Collective, Island Base (a light 1960s
-  seaside-modern look) and Vaporwave (neon over a sunset grid), plus your own ([`docs/themes.md`](docs/themes.md)). Compact
+  seaside-modern look), Vaporwave (neon over a sunset grid) and Sortie (an
+  amber command room with hazard stripes), plus your own ([`docs/themes.md`](docs/themes.md)). Compact
   or comfortable tiles, and an optional background image.
 
 Ops never sends telemetry and contacts nothing you haven't configured.

@@ -75,6 +75,7 @@ are trademarks of their owners and identify their service only.
 | Font | Used for | Licence | Source |
 |---|---|---|---|
 | Antonio (variable, Latin subset), © 2013 The Antonio Project Authors | the built-in Jefferies and Occupation themes | SIL Open Font License 1.1 (`web/public/fonts/Antonio-OFL.txt`) | https://github.com/googlefonts/antonioFont, packaged as `@fontsource-variable/antonio` 5.3.0 |
+| Barlow Condensed (weights 500 and 700, Latin subset), © 2017 The Barlow Project Authors | the built-in Sortie theme | SIL Open Font License 1.1 (`web/public/fonts/BarlowCondensed-OFL.txt`) | https://github.com/jpt/barlow, packaged as `@fontsource/barlow-condensed` 6.0.2 |
 
 ## Container base images
 
